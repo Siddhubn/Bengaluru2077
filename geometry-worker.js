@@ -14,9 +14,14 @@ function build(payload) {
     const b=blocks[layer]; b.p.push(...p1,...p2,...p3);
     b.a.push(...values[0],...values[1],...values[2]);
   }
-  function surface(layer, points, y, id, flag=0) {
-    for(const f of ShapeUtils.triangulateShape(points.map(q=>new Vector2(q[0],q[1])),[])) {
-      const q=f.map(i=>[points[i][0],y,points[i][1]]);
+  function tri(points, holes) {
+    const ring=ps=>ps.map(([x,z])=>new Vector2(x,z));
+    return ShapeUtils.triangulateShape(ring(points),holes.map(ring));
+  }
+  function surface(layer, points, y, id, flag=0, holes=[]) {
+    const footprint=points.concat(...holes);
+    for(const f of tri(points,holes)) {
+      const q=f.map(i=>[footprint[i][0],y,footprint[i][1]]);
       const v=[id,1,flag,0];
       triangle(layer,...q,[v,v,v]);
     }
@@ -46,16 +51,19 @@ function build(payload) {
     }
     const [centX,centZ] = points.reduce(([x,z],[p,q])=>[x+p/points.length,z+q/points.length],[0,0]);
     const centre=inverse(centX,centZ);
-    const isStation=(t.station==='subway'||t.railway==='station'||t.railway==='halt') && !!t.name;
+    const isStation=(t.station==='subway'||t.subway==='yes'||t.station==='light_rail') && !!t.name;
     if(isStation) stations.push({id:e.id, name:t.name, kn:t['name:kn'], type:e.type??(points.length===1?'node':'way'), ...centre});
-    const area=closed?polygonArea(points):0;
+    const holes=(e.holes??[]).map(ring=>ring.filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)).map(project))
+      .map(ring=>ring.length>3 && Math.hypot(ring[0][0]-ring.at(-1)[0],ring[0][1]-ring.at(-1)[1])<.3 ? ring.slice(0,-1):ring)
+      .filter(ring=>ring.length>=3);
+    const area=closed?Math.max(0,polygonArea(points)-holes.reduce((a,ring)=>a+polygonArea(ring),0)):0;
     const feature={id:e.id,type:e.type??(points.length===1?'node':'way'),tags:t,...centre,area};
     const index=features.length;
     if(t.building && t.building!=='no' && area>3 && area<1e6){
       const h=buildingHeight(t,area);Object.assign(feature,h,{layer:'buildings'});
       const key=[Math.floor(centX/150),Math.floor(centZ/150)].join(',');
       cells.set(key,(cells.get(key)||0)+1);
-      buildingRows.push({points,index,key,h:h.height});
+      buildingRows.push({points,holes,index,key,h:h.height});
     }else if(t.highway && points.length>1){
       const rank= inSet(t.highway,['motorway','trunk','primary','motorway_link','trunk_link','primary_link']) ? 2 :
         inSet(t.highway,['secondary','secondary_link','tertiary','tertiary_link'])?1:0;
@@ -64,25 +72,26 @@ function build(payload) {
       feature.layer='roads';
     }else if(t.railway && points.length>1){
       let status= t['atlas:rail_status']==='construction'||t.railway==='construction'?1:t['atlas:rail_status']==='proposed'||t.railway==='proposed'?2:0;
-      ribbon('metro',points,2.7,2.8,index,status);feature.layer='metro';
+      const metro=t.railway==='subway'||t.railway==='light_rail'||t.construction==='subway'||t.proposed==='subway'||t.subway==='yes';
+      ribbon('metro',points,metro?2.7:1.8,2.8,index,status || (metro?0:3));feature.layer='metro';
     }else if(closed && area>20 && (t.natural==='water'||t.water||t.waterway==='riverbank')){
-      surface('water',points,.15,index);feature.layer='water';
+      surface('water',points,.15,index,0,holes);feature.layer='water';
     }else if(closed && area>20 && (t.leisure||t.landuse||t.natural==='wood')){
-      surface('green',points,.18,index);feature.layer='green';
+      surface('green',points,.18,index,0,holes);feature.layer='green';
     }else continue;
     features.push(feature);
   }
   let built=0;
   for(const row of buildingRows) {
-    const {points,index,key,h}=row;
-    const faces=ShapeUtils.triangulateShape(points.map(([x,z])=>new Vector2(x,z)),[]);
+    const {points,holes,index,key,h}=row;
+    const faces=tri(points,holes),footprint=points.concat(...holes);
     if(!faces.length)continue;
     built++;
     const intensity=Math.min(1,cells.get(key)/66), y=Math.min(350,h);
     const value=[index,1,intensity,y];
-    for(const f of faces) triangle('buildings',...f.map(i=>[points[i][0],y,points[i][1]]),[value,value,value]);
-    for(let i=0;i<points.length;i++){
-      const [x,z]=points[i],[X,Z]=points[(i+1)%points.length];
+    for(const f of faces) triangle('buildings',...f.map(i=>[footprint[i][0],y,footprint[i][1]]),[value,value,value]);
+    for(const ring of [points,...holes]) for(let i=0;i<ring.length;i++){
+      const [x,z]=ring[i],[X,Z]=ring[(i+1)%ring.length];
       if(Math.hypot(X-x,Z-z)<.15)continue;
       const a=[x,0,z],b=[X,0,Z],c=[X,y,Z],d=[x,y,z];
       const side=[index,0,intensity,y];

@@ -26,7 +26,13 @@ export async function getTile(tile,version,signal) {
   if(existing)return {payload:existing,cached:true};
   const response=await fetch(new URL(tile.url,document.baseURI),{signal:AbortSignal.any([signal,AbortSignal.timeout(16000)])});
   if(!response.ok)throw new Error('Map HTTP '+response.status);
-  const payload=await response.json();signal.throwIfAborted();
+  const bytes=new Uint8Array(await response.arrayBuffer());signal.throwIfAborted();
+  let decoded;
+  if(bytes[0]===0x1f && bytes[1]===0x8b){
+    if(typeof DecompressionStream!=='function')throw new Error('This browser cannot open compressed map data');
+    decoded=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  }else decoded=new TextDecoder().decode(bytes);
+  const payload=JSON.parse(decoded);signal.throwIfAborted();
   if(!Array.isArray(payload.elements??payload.features))throw new Error('Invalid map tile');
   void write(key,payload);
   return {payload,cached:false};

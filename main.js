@@ -70,12 +70,12 @@ async function getSurface(){
 function reportPlace(p) {
   put('location-title',p.name);
   put('location-coordinates',p.lat.toFixed(4)+'° N  /  '+p.lon.toFixed(4)+'° E');
-  const stations=[...cache.values()].flatMap(t=>t.stations).map(s=>({s,d:distance(p,s)})).sort((a,b)=>a.d-b.d);
+  const stations=atlas.places.filter(p=>p.category==='metro').map(s=>({s,d:distance(p,s)})).sort((a,b)=>a.d-b.d);
   const nearest=stations[0];
   selectionPanel(p.name,p.kn||p.category||'Mapped location',[
     ['Coordinates',p.lat.toFixed(5)+', '+p.lon.toFixed(5)],
     ...(elevationAt(p)!=null?[['Surface elevation',elevationAt(p)+' m (coarse DSM)']]:[]),
-    ['Nearest mapped station',nearest?nearest.s.name+' · '+(nearest.d/1000).toFixed(2)+' km straight line':'Not found in loaded tiles']
+    ['Nearest indexed metro station',nearest?nearest.s.name+' · '+(nearest.d/1000).toFixed(2)+' km straight line':'Not found in loaded tiles']
   ],p.sourceUrl);
 }
 function locate(p,move=true) {
@@ -103,9 +103,21 @@ function setMode(id){
   if(!modes.includes(id))return;
   lastMove=clock();mode=id;const i=modes.indexOf(id);palette(i);
   document.body.dataset.mode=id;
+  put('mode-legend',[
+    'Mapped footprints, quieter colors, and approximate building proportions.',
+    'Emissive city geometry. Light pulses are stylized, not live traffic.',
+    'Translucent buildings with animated height scans.',
+    'Building height gradient. Select a feature to see the source.',
+    'Solid: mapped rail; dashed: tagged construction or proposal. Not service status.',
+    'Wider lines mark major streets; pulses do not represent vehicles.',
+    'Warm cells contain more mapped footprints per 150 m square.',
+    'Parks, green spaces and water are emphasized; coverage is incomplete.',
+    'Technical grid with Copernicus surface contours where available.',
+    'Copernicus surface shading, not satellite imagery.',
+  ][i]);
   if($('surface-credit'))$('surface-credit').hidden=!(surface && ['natural','blueprint'].includes(id));
   if(renderer && ['natural','blueprint'].includes(id))void getSurface();
-  document.querySelectorAll('[data-mode]').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.mode===id)));
+  document.querySelectorAll('button[data-mode]').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.mode===id)));
   if($('mode')?.tagName==='SELECT')$('mode').value=id;
   if(scene)scene.background.setHex(palettes[i][0]).multiplyScalar(.58);
   syncLayers();
@@ -158,7 +170,7 @@ async function load(tile){
   if(!build||cache.has(tile.id)||busy.has(tile.id)||(tileErrors.get(tile.id)??0)>Date.now())return;
   const abort=new AbortController();busy.set(tile.id,abort);
   try{
-    const {payload,cached}=await getTile(tile,atlas.snapshot,abort.signal);
+    const {payload,cached}=await getTile(tile,atlas.version??atlas.snapshot,abort.signal);
     if(cached)tileHits++;
     const {geom,features,stations,counts}=await build(payload,abort.signal);
     if(abort.signal.aborted)return;
@@ -188,9 +200,10 @@ function tileDistance(tile,at){
   return distance(at,{lat:T.MathUtils.clamp(at.lat,s,n),lon:T.MathUtils.clamp(at.lon,w,e)});
 }
 function seek(at){
+  if(!firstFrame && busy.has(central.id))return;
   const all=atlas.tiles.filter(t=>!t.overview);
   const max=matchMedia('(pointer: coarse)').matches?3:5;
-  const range=camera.position.distanceTo(orbit.target)>5000?1700:700;
+  const range=camera.position.distanceTo(orbit.target)>5000?1300:160;
   const needed=all.filter(t=>tileDistance(t,at)<=range || t.id===central.id && !firstFrame).sort((a,b)=>tileDistance(a,at)-tileDistance(b,at)).slice(0,max);
   const want=new Set(needed.map(t=>t.id));
   atlas.tiles.filter(t=>t.overview).forEach(t=>want.add(t.id));
@@ -199,7 +212,7 @@ function seek(at){
   const stale=[...cache.values()].filter(t=>!want.has(t.tile.id)).sort((a,b)=>tileDistance(b.tile,at)-tileDistance(a.tile,at));
   while(cache.size+busy.size>=max+2 && stale.length){const t=stale.shift();removeTile(t.tile.id,t);}
   for(const tile of atlas.tiles)if(tile.overview)void load(tile);
-  needed.slice(0,2).forEach(t=>void load(t));
+  if(busy.size<2)needed.filter(t=>!cache.has(t.id)&&!busy.has(t.id)).slice(0,1).forEach(t=>void load(t));
 }
 function selectAt(clientX,clientY){
   if(!renderer||!cache.size)return;
@@ -218,6 +231,7 @@ function selectAt(clientX,clientY){
   const index=hit.object.geometry.attributes.details.getX(hit.face.a);
   const f=cache.get(id).features[index];if(!f)return;
   stage.place=null;selected.key=id;selected.index=index;shared.uSelected.value=index;
+  lastMove=clock();
   const title=f.tags.name??(layerNames[f.layer]+' #'+f.id);
   const rows=[['Coordinates',f.lat.toFixed(5)+', '+f.lon.toFixed(5)]];
   if(f.area>0)rows.push(['Footprint',Math.round(f.area).toLocaleString()+' m² (approx.)']);
@@ -228,6 +242,7 @@ function selectAt(clientX,clientY){
 }
 const showFallback=reason=>{
   put('fallback-reason',reason);if($('fallback'))$('fallback').hidden=false;status(reason);document.body.dataset.fallback='true';
+  if(!renderer)document.querySelectorAll('#intro,#pulse,#measure,#reset,#fullscreen,#postcard,#tour,#tour-toggle,#quality,#tilt,#sun,#xray,[data-mode],[data-layer]').forEach(el=>{el.disabled=true;});
 };
 function map2d(){
   const c=$('minimap');if(!c?.getContext||!atlas)return;
@@ -247,7 +262,7 @@ function map2d(){
     ctx.strokeStyle=cache.has(tile.id)?'#5fbbc8':'#46616a';ctx.strokeRect(x,y,X-x,Y-y);
   }
   ctx.fillStyle='#e5ce9a';
-  for(const p of atlas.places){const [x,y]=xy(p);ctx.fillRect(x-1,y-1,2,2);}
+  for(const p of atlas.places.filter(p=>p.featured)){const [x,y]=xy(p);ctx.fillRect(x-1,y-1,2,2);}
   const [x,y]=xy(here),az=orbit?.getAzimuthalAngle()??0;
   ctx.save();ctx.translate(x,y);ctx.rotate(-az);ctx.fillStyle='#ecfdfc';ctx.beginPath();ctx.moveTo(0,-7);ctx.lineTo(4,5);ctx.lineTo(0,2);ctx.lineTo(-4,5);ctx.closePath();ctx.fill();ctx.restore();
   c.onclick=e=>{
@@ -257,11 +272,12 @@ function map2d(){
 }
 let measureLine;
 function updateMeasure(){
-  if(measureLine){scene.remove(measureLine);measureLine.geometry.dispose();measureLine.material.dispose();measureLine=null;}
+  if(measureLine){scene.remove(measureLine);measureLine.geometry.dispose();measureLine.material.dispose();measureLine=null;lastMove=clock();}
   if(!measured.length)return;
   const points=measured.map(p=>p.clone().setY(4));
   if(points.length>2)points.push(points[0]);
   const geo=new T.BufferGeometry().setFromPoints(points);
+  lastMove=clock();
   measureLine=new T.Line(geo,new T.LineBasicMaterial({color:0xffc466,depthTest:false}));measureLine.renderOrder=4;scene.add(measureLine);
   const lng=measured.map(p=>worldPoint(p.x,p.z));
   const rows=lng.length>=2?[['Last segment',distance(lng.at(-2),lng.at(-1)).toFixed(1)+' m']]:[];
@@ -281,7 +297,7 @@ function matches(){
   list.removeAttribute('hidden');
 }
 function loadSearch(){
-  const locations=atlas.places.filter(p=>p.featured!==false && p.category!=='metro');
+  const locations=atlas.places.filter(p=>p.featured && p.category!=='metro');
   for(const p of locations){
     const o=textEl('option',p.name+(p.kn?' · '+p.kn:'')); o.value=p.id;$('place')?.append(o);
   }
@@ -320,12 +336,12 @@ function updateLabels(){
   const w=viewport.clientWidth,h=viewport.clientHeight, candidates=[];
   for(const p of atlas.places){
     if(p.category==='metro' && mode!=='metro')continue;
-    if(p.featured===false && p.category!=='metro')continue;
+    if(!p.featured && p.category!=='metro')continue;
     const pos=worldPos(p);const dist=orbit.target.distanceTo(pos);
     if(dist>Math.min(11000,camera.position.distanceTo(orbit.target)*1.8))continue;
     pos.y=32;pos.project(camera);
     const x=(pos.x+1)*w/2,y=(1-pos.y)*h/2;
-    if(pos.z>1||x<w*.19||x>w*.79||y<68||y>h-65)continue;
+    if(pos.z>1||x<w*(w>760?.23:.16)||x>w*(w>760?.73:.84)||y<68||y>h-65)continue;
     candidates.push({p,x,y,dist});
   }
   const active=new Set(),taken=[];
@@ -334,7 +350,7 @@ function updateLabels(){
     taken.push({x,y});active.add(p.id);
     let btn=labelMap.get(p.id);
     if(!btn){btn=textEl('button',p.name,'map-pin');btn.type='button';btn.tabIndex=-1;btn.onclick=()=>locate(p);labels.append(btn);labelMap.set(p.id,btn);}
-    btn.hidden=false;btn.style.transform='translate('+x+'px,'+y+'px)';
+    btn.hidden=false;btn.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-50%)';
   }
   for(const [id,btn] of labelMap)if(!active.has(id))btn.hidden=true;
 }
@@ -373,7 +389,7 @@ function showStats(now){
   const sum=k=>values.reduce((a,b)=>a+(b.counts[k]??0),0);
   const fmt=x=>x.toLocaleString();
   put('stat-buildings',fmt(sum('buildings')));put('stat-roads',fmt(sum('roads')));
-  put('stat-tiles',fmt(values.length));put('stat-metro',fmt(new Set(values.flatMap(t=>t.stations.map(s=>s.id))).size));
+  put('stat-tiles',fmt(values.length));put('stat-metro',fmt(atlas.places.filter(p=>p.category==='metro' && (p.tile ? cache.has(p.tile) : values.some(t=>t.tile.overview))).length));
   put('stat-draws',fmt(renderer.info.render.calls));put('stat-triangles',fmt(renderer.info.render.triangles));
   const fps=Math.round(frames/Math.max(.01,now-lastStats));
   put('stat-fps',fps||'–');
@@ -415,11 +431,11 @@ function frame(){
   shared.uPulse.value=pulseStarted<0||now-pulseStarted>5?-1:(now-pulseStarted)*660;
   shared.uReveal.value=introStarted<0?1:Math.min(1,Math.max(.01,(now-introStarted)/3.3));
   const animated=!reduced && (['neon','hologram','metro','roads'].includes(mode) || shared.uPulse.value>=0 || shared.uReveal.value<1);
-  if((animated && now-renderedAt>=1/42)||now-lastMove<.65||positionTween||now-lastStats>=.95||!firstFrame){
-    renderer.render(scene,camera);frames++;renderedAt=now;
+  if(cache.size && ((animated && now-renderedAt>=1/42)||lastMove>renderedAt||positionTween||!firstFrame)){
+    renderer.render(scene,camera);frames++;renderedAt=clock();
+    if(!firstFrame)firstFrame=renderedAt;
   }
   updateLabels();
-  if(cache.size&&!firstFrame) firstFrame=now;
   if(now-lastStats>=.95)showStats(now);
 }
 const fallbackAtlas={snapshot:'Dec 18, 2026',tiles:[{id:'central',label:'Central Bengaluru',url:'bengaluru-osm.json',bbox:[12.960,77.582,12.984,77.608]}],places:[]};
@@ -433,6 +449,7 @@ async function start(){
   central=atlas.tiles.find(t=>t.id==='central')??atlas.tiles.find(t=>!t.overview)??atlas.tiles[0];
   put('snapshot-date',atlas.snapshot);
   loadSearch();setMode(mode);setHour(when);
+  $('minimap')?.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){e.preventDefault();$('place')?.focus();} });
   try{renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});}
   catch{showFallback('WebGL 2 is unavailable. Search mapped places and open them on OpenStreetMap.');return;}
   const canvas=renderer.domElement;canvas.setAttribute('aria-label','Interactive 3D map of Bengaluru');viewport.prepend(canvas);
@@ -476,7 +493,7 @@ async function start(){
   });
   on('pulse','click',()=>{if(reduced){status('Reduced motion is enabled.');return;}pulseStarted=clock();});
   on('measure','click',()=>{
-    measure=!measure;measured=[];updateMeasure();
+    measure=!measure;stage.place=null;positionTween=null;measured=[];updateMeasure();
     $('measure').setAttribute('aria-pressed',String(measure));viewport.classList.toggle('measuring',measure);
     if(measure)selectionPanel('Measure map','Click two points for distance, or three to four for area.');
   });
@@ -488,7 +505,7 @@ async function start(){
   void load(central);
 }
 on('mode','change',e=>setMode(e.target.value));
-document.querySelectorAll('[data-mode]').forEach(btn=>btn.addEventListener('click',()=>setMode(btn.dataset.mode)));
+document.querySelectorAll('button[data-mode]').forEach(btn=>btn.addEventListener('click',()=>setMode(btn.dataset.mode)));
 on('layers','change',syncLayers);on('xray','change',syncLayers);
 on('sun','input',e=>setHour(e.target.value));
 on('share','click',async()=>{

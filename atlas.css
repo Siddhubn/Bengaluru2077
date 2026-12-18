@@ -185,3 +185,6 @@ input[type="range"] { width: 100%; margin: 1px 0; }
 .surface-credit{position:absolute;right:calc(var(--rail) + 34px);bottom:42px;max-width:min(320px,42vw);font:9px/1.25 ui-monospace,monospace;padding:4px 6px;color:#d2e6df;background:#081521eb;border:1px solid #30565b;border-radius:4px}
 .surface-credit a{color:inherit}
 @media (max-width:760px){.surface-credit{right:14px;bottom:70px;max-width:72vw;font-size:8px}}
+button:disabled, select:disabled, input:disabled{opacity:.5;cursor:not-allowed}
+.mode-legend{font:11px/1.35 var(--mono);color:#a5b9ba;margin:0;padding:1px 12px 10px}
+.measuring .map-pin{pointer-events:none}

@@ -118,9 +118,10 @@ export function material(layer) {
       }
       if(uLayer==3) {
         if(uReveal<.62)discard;
-        if(v.z>.5 && fract(v.w/21.)>.55) discard;
+        if(v.z>.5 && v.z<2.5 && fract(v.w/21.)>.55) discard;
         float pulse=pow(1.-abs(fract(v.w/170.-uTime*.23*uMotion)*2.-1.),18.);
         c=uRail*(uMode==4?.92:.55)+uRail*pulse*(uMode==4?.7:.30);
+        if(v.z>2.5)c=mix(c,uRoad*.52,.67);
       }
       if(uLayer==4){
         c=uGreen*(.62+.38*sin(world.x*.021+cos(world.z*.03))*sin(world.z*.024));
