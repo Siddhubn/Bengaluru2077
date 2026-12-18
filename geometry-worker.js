@@ -1,7 +1,7 @@
 import {ShapeUtils,Vector2} from './three.module.js';
 import {project, inverse, polygonArea, buildingHeight} from './geo.js';
 
-const kinds=['buildings','roads','metro','green','water','density'];
+const kinds=['buildings','roads','metro','green','water','density','edges'];
 const inSet=(value, choices)=>choices.includes(value);
 function build(payload) {
   const data=payload.elements??payload.features;
@@ -13,6 +13,10 @@ function build(payload) {
   function triangle(layer,p1,p2,p3,values) {
     const b=blocks[layer]; b.p.push(...p1,...p2,...p3);
     b.a.push(...values[0],...values[1],...values[2]);
+  }
+  function boundary(a,b,v){
+    const e=blocks.edges;
+    e.p.push(...a,...b);e.a.push(...v,...v);
   }
   function tri(points, holes) {
     const ring=ps=>ps.map(([x,z])=>new Vector2(x,z));
@@ -60,7 +64,10 @@ function build(payload) {
     const feature={id:e.id,type:e.type??(points.length===1?'node':'way'),tags:t,...centre,area};
     const index=features.length;
     if(t.building && t.building!=='no' && area>3 && area<1e6){
-      const h=buildingHeight(t,area);Object.assign(feature,h,{layer:'buildings'});
+      const h=buildingHeight(t,area);
+      const bounds=points.reduce((b,[x,z])=>[Math.min(b[0],x),Math.min(b[1],z),Math.max(b[2],x),Math.max(b[3],z)],
+        [Infinity,Infinity,-Infinity,-Infinity]);
+      Object.assign(feature,h,{layer:'buildings',bounds});
       const key=[Math.floor(centX/150),Math.floor(centZ/150)].join(',');
       cells.set(key,(cells.get(key)||0)+1);
       buildingRows.push({points,holes,index,key,h:h.height});
@@ -95,6 +102,12 @@ function build(payload) {
       if(Math.hypot(X-x,Z-z)<.15)continue;
       const a=[x,0,z],b=[X,0,Z],c=[X,y,Z],d=[x,y,z];
       const side=[index,0,intensity,y];
+      boundary(d,c,side);
+      // Close rooftop volume with one vertical seam per distinct corner (no diagonals).
+      const prev=ring[(i+ring.length-1)%ring.length];
+      const l=Math.hypot(x-prev[0],z-prev[1]),r=Math.hypot(X-x,Z-z);
+      if(l>.15&&r>.15&&(Math.abs((x-prev[0])*(Z-z)-(z-prev[1])*(X-x))/(l*r))>.22)
+        boundary(a,d,[index,1,intensity,y]);
       triangle('buildings',a,c,b,[side,side,side]);triangle('buildings',a,d,c,[side,side,side]);
     }
   }
