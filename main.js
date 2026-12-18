@@ -1,203 +1,503 @@
 import * as T from 'three';
-import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
-import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
-import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
-const uniforms={time:{value:0},mode:{value:0}};
-const mat=new T.ShaderMaterial({uniforms,vertexShader:`varying vec3 p; varying vec3 n; varying float density; attribute float localDensity; void main(){p=position;n=normal;density=localDensity;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,fragmentShader:`uniform float time;uniform int mode;varying vec3 p;varying vec3 n;varying float density;void main(){float roof=abs(n.y);float stripe=pow(1.-abs(sin(p.y*.32)),18.);float scan=exp(-abs(mod(p.x+p.z-time*350.+6000.,1800.)-900.)*.025);vec3 c=mix(vec3(.015,.09,.17),vec3(.03,.65,.85),roof*.5+stripe*.22);if(mode==1)c=vec3(.025,.45,.75)*(stripe+.12);if(mode==2)c*=.18;if(mode==3)c=mix(vec3(.03,.12,.55),vec3(1.,.12,.025),density);gl_FragColor=vec4(c+scan*vec3(.1,.6,.8),1.);}`});
-
-const status = document.querySelector('#status');
-const modeButtons = [...document.querySelectorAll('[data-mode]')];
-const flyButton = document.querySelector('#fly');
-const reloadButton = document.querySelector('#reload');
-const clock = new T.Clock();
-const center = [12.9716, 77.5946];
-const project = ({lat, lon}) => [(lon - center[1]) * 108500, -(lat - center[0]) * 111320];
-const cellAt = point => project(point).map(v => Math.floor(v / 200)).join(',');
-const viewHeight = () => Math.max(1, window.innerHeight);
-const viewWidth = () => Math.max(1, window.innerWidth);
-
-function makeLines(ways, color, elevation) {
-  const positions = [];
-  for (const {geometry} of ways) {
-    for (let i = 1; i < geometry.length; i++) {
-      for (const point of [geometry[i - 1], geometry[i]]) {
-        const [x, z] = project(point);
-        positions.push(x, elevation, z);
-      }
-    }
-  }
-  const geo = new T.BufferGeometry();
-  geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
-  return new T.LineSegments(geo, new T.LineBasicMaterial({color, transparent: true, opacity: .8}));
+import {OrbitControls} from './OrbitControls.js';
+import {ORIGIN,project,inverse,distance,polygonArea,inside} from './geo.js';
+import {getTile,workerClient} from './tile-store.js';
+import {material,modes,palette,shared,palettes} from './shaders.js';
+const $=id=>document.getElementById(id), on=(id,type,fn)=>$(id)?.addEventListener(type,fn);
+const put=(id,value)=>{if($(id))$(id).textContent=value;};
+const status=s=>put('status',s);
+const viewport=$('viewport');
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+shared.uMotion.value=reduced?0:1;
+const q=new URLSearchParams(location.search);
+const num=(v,d,min,max)=>v!=null && v!=='' && Number.isFinite(Number(v)) ? Math.max(min,Math.min(max,Number(v))):d;
+let mode=modes.includes(q.get('mode'))?q.get('mode'):'neon';
+let when=num(q.get('hour'),20,0,24);
+const location0={lat:num(q.get('lat'),ORIGIN[0],12.73,13.25),lon:num(q.get('lon'),ORIGIN[1],77.36,77.89)};
+const selected={key:null,index:-1};
+const cache=new Map(), busy=new Map(), tileErrors=new Map();
+let surface,atlas, central, renderer, orbit,camera,scene, build, positionTween,touring,introStarted=-1,pulseStarted=-1;
+let autoScale=1,slowIntervals=0,renderedAt=0,last=0,lastSeek=-Infinity,lastStats=-Infinity,lastMove=0,frames=0,tileHits=0,firstFrame=null,previousMapKey='';
+let measure=false, measured=[], dragDistance=0, pointerDown=null,contextLost=false;
+const layerNames={buildings:'Building',roads:'Road',metro:'Rail corridor',green:'Green space',water:'Water feature'};
+const stage={lng:0,lat:0};
+const worldPos=p=>{const [x,z]=project(p);return new T.Vector3(x,0,z);};
+const layers=()=>new Set([...document.querySelectorAll('input[data-layer]:checked')].map(x=>x.dataset.layer));
+const worldPoint=(x,z)=>inverse(x,z);
+const labels=document.createElement('div');labels.className='map-labels';viewport.append(labels);
+const labelMap=new Map();
+const clock=()=>performance.now()/1000;
+function textEl(tag,value,className){
+ const e=document.createElement(tag);e.textContent=value;if(className)e.className=className;return e;
 }
-
-function makeCity(data) {
-  if (!Array.isArray(data.elements)) throw new Error('Invalid map snapshot');
-  const ways = data.elements.filter(w => Array.isArray(w.geometry) && w.geometry.length > 1);
-  const buildings = ways.filter(w => w.tags?.building && w.geometry.length > 3);
-  const roadWays = ways.filter(w => w.tags?.highway);
-  const railWays = ways.filter(w => w.tags?.railway);
-  if (!buildings.length || !roadWays.length || !railWays.length) throw new Error('Incomplete map snapshot');
-
-  const cells = new Map();
-  for (const w of buildings) {
-    const key = cellAt(w.geometry[0]);
-    cells.set(key, (cells.get(key) || 0) + 1);
+function selectionPanel(title,subtitle,rows=[],link){
+  const p=$('inspector');if(!p)return;
+  p.replaceChildren(textEl('h3',title),textEl('p',subtitle,'inspect-subtitle'));
+  if($('details-rail')?.querySelector('details')) $('details-rail').querySelector('details').open=true;
+  const dl=document.createElement('dl');for(const [key,value] of rows)dl.append(textEl('dt',key),textEl('dd',value));
+  p.append(dl);
+  if(link && /^https:\/\/(www\.)?openstreetmap\.org\//.test(link)){
+    const a=textEl('a','View on OpenStreetMap ↗');a.href=link;a.target='_blank';a.rel='noopener noreferrer';p.append(a);
   }
-  const group = new T.Group();
-  let rendered = 0;
-  for (let start = 0; start < buildings.length; start += 256) {
-    const batch = [];
-    for (const w of buildings.slice(start, start + 256)) {
-      const points = w.geometry.slice(0, -1).map(project);
-      const area = points.reduce((sum, [x,z], i) => {
-        const [nx,nz] = points[(i + 1) % points.length];
-        return sum + x * nz - z * nx;
-      }, 0);
-      if (Math.abs(area) < 1) continue;
-      const shape = new T.Shape(points.map(([x,z]) => new T.Vector2(x, -z)));
-      const height = Math.min(220, Math.max(3, parseFloat(w.tags.height) ||
-        parseFloat(w.tags['building:levels']) * 3.2 || 6 + (w.id % 7) * 3));
-      const geometry = new T.ExtrudeGeometry(shape, {depth: height, bevelEnabled: false});
-      geometry.rotateX(-Math.PI / 2);
-      const density = Math.min(1, cells.get(cellAt(w.geometry[0])) / 35);
-      geometry.setAttribute('localDensity', new T.Float32BufferAttribute(
-        new Float32Array(geometry.attributes.position.count).fill(density), 1));
-      batch.push(geometry);
-    }
-    if (!batch.length) continue;
-    const merged = mergeGeometries(batch);
-    batch.forEach(g => g.dispose());
-    if (merged) {
-      group.add(new T.Mesh(merged, mat));
-      rendered += batch.length;
-    }
-  }
-  if (!rendered) throw new Error('No building meshes could be rendered');
-  const roads = makeLines(roadWays, 0x167c99, 1);
-  const metro = makeLines(railWays, 0x9b36ef, 5);
-  group.add(roads, metro,
-    makeLines(ways.filter(w => w.tags?.natural === 'water'), 0x217fff, 1),
-    makeLines(ways.filter(w => w.tags?.leisure === 'park'), 0x18a56b, 1));
-  return {group, roads, metro, rendered, roadCount: roadWays.length, railCount: railWays.length};
 }
-
-async function init() {
-  const scene = new T.Scene();
-  scene.background = new T.Color(0x030810);
-  scene.fog = new T.FogExp2(0x030810, .00012);
-  const camera = new T.PerspectiveCamera(48, viewWidth() / viewHeight(), 5, 30000);
-  camera.position.set(1800, 1750, 2000);
-  let renderer;
+function elevationAt(p) {
+  if(!surface||!inside(p,surface.bbox))return null;
+  const [s,w,n,e]=surface.bbox,x=Math.min(surface.width-1,Math.floor((p.lon-w)/(e-w)*surface.width)),
+    y=Math.min(surface.height-1,Math.floor((n-p.lat)/(n-s)*surface.height));
+  return surface.metres[y*surface.width+x];
+}
+async function getSurface(){
+  if(surface || getSurface.loading)return;
+  getSurface.loading=true;
   try {
-    renderer = new T.WebGLRenderer({antialias: true});
-  } catch {
-    status.textContent = 'WebGL 2 is unavailable. Enable hardware acceleration or try a browser with WebGL 2.';
-    return;
-  }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-  renderer.setSize(viewWidth(), viewHeight());
-  renderer.domElement.tabIndex = 0;
-  renderer.domElement.setAttribute('aria-label', 'Interactive 3D map of Bengaluru');
-  document.body.prepend(renderer.domElement);
-  const orbit = new OrbitControls(camera, renderer.domElement);
-  orbit.enableDamping = true;
-  orbit.maxPolarAngle = Math.PI * .48;
-  orbit.minDistance = 100;
-  orbit.maxDistance = 11000;
-  orbit.listenToKeyEvents(renderer.domElement);
-  const composer = new EffectComposer(renderer);
-  composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(new UnrealBloomPass(new T.Vector2(viewWidth(), viewHeight()), .75, .5, .3));
-  const grid = new T.GridHelper(14000, 140, 0x16576a, 0x102631);
-  grid.position.y = -3;
-  scene.add(grid);
-
-  let city, flying = false, flyStart = 0, flyAngle = 0;
-  const setMode = mode => {
-    uniforms.mode.value = mode;
-    document.body.dataset.mode = ['cyberpunk', 'hologram', 'metro', 'density'][mode];
-    for (const button of modeButtons) {
-      const selected = Number(button.dataset.mode) === mode;
-      button.classList.toggle('active', selected);
-      button.setAttribute('aria-pressed', String(selected));
-    }
-    if (!city) return;
-    city.roads.material.opacity = mode === 2 ? .15 : .8;
-    city.metro.material.color.set(mode === 2 ? 0xff55ff : 0x9b36ef);
-  };
-  modeButtons.forEach(button => button.addEventListener('click', () => setMode(Number(button.dataset.mode))));
-  function setFlying(enabled) {
-    flying = enabled;
-    orbit.enabled = !enabled;
-    flyStart = clock.getElapsedTime();
-    flyAngle = Math.atan2(camera.position.z, camera.position.x);
-    flyButton.classList.toggle('active', flying);
-    flyButton.setAttribute('aria-pressed', String(flying));
-  }
-  flyButton.addEventListener('click', () => setFlying(!flying));
-  window.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && flying) setFlying(false);
-  });
-  reloadButton.addEventListener('click', () => loadCity(true));
-
-  async function loadCity(reload = false) {
-    reloadButton.disabled = true;
-    status.textContent = 'Loading OpenStreetMap geometry…';
-    try {
-      const response = await fetch(new URL('./bengaluru-osm.json', import.meta.url), {
-        cache: reload ? 'reload' : 'default', signal: AbortSignal.timeout(20000),
-      });
-      if (!response.ok) throw new Error(`Map HTTP ${response.status}`);
-      const next = makeCity(await response.json());
-      if (city) {
-        scene.remove(city.group);
-        city.group.traverse(obj => {
-          obj.geometry?.dispose();
-          if (obj.material && obj.material !== mat) obj.material.dispose();
-        });
-      }
-      city = next;
-      scene.add(city.group);
-      setMode(uniforms.mode.value);
-      modeButtons.forEach(button => { button.disabled = false; });
-      flyButton.disabled = false;
-      status.textContent = `${city.rendered.toLocaleString()} buildings · ${city.roadCount.toLocaleString()} road ways · ${city.railCount.toLocaleString()} metro ways`;
-    } catch (error) {
-      console.error('City data could not load:', error);
-      status.textContent = city ? 'Reload failed. Keeping the previous map.' : 'Map could not load. Use Reload map to retry.';
-    } finally {
-      reloadButton.disabled = false;
-    }
-  }
-
-  window.addEventListener('resize', () => {
-    camera.aspect = viewWidth() / viewHeight();
-    camera.updateProjectionMatrix();
-    renderer.setSize(viewWidth(), viewHeight());
-    composer.setSize(viewWidth(), viewHeight());
-  });
-  renderer.domElement.addEventListener('webglcontextlost', () => {
-    status.textContent = 'Graphics context lost. Reload the page to restart the renderer.';
-  });
-  renderer.setAnimationLoop(() => {
-    const t = clock.getElapsedTime();
-    uniforms.time.value = t;
-    if (flying) {
-      const elapsed = t - flyStart;
-      const angle = flyAngle + elapsed * .18;
-      camera.position.set(Math.cos(angle) * 2700, 1450 + Math.sin(elapsed * .35) * 350, Math.sin(angle) * 2700);
-      orbit.target.set(0, 0, 0);
-    }
-    orbit.update();
-    composer.render();
-  });
-  await loadCity();
+    const response=await fetch('./surface.json',{signal:AbortSignal.timeout(10000)});
+    if(!response.ok)throw new Error('Missing elevation data');
+    const x=await response.json();
+    if(x.metres.length!==x.width*x.height)throw new Error('Invalid elevation data');
+    const bytes=Uint8Array.from(x.metres,v=>Math.round((v-x.minimum)/(x.maximum-x.minimum)*255));
+    const texture=new T.DataTexture(bytes,x.width,x.height,T.RedFormat);
+    texture.minFilter=T.LinearFilter;texture.magFilter=T.LinearFilter;texture.needsUpdate=true;
+    const [s,w,n,e]=x.bbox;
+    shared.uSurfaceBounds.value.set(...project({lat:n,lon:w}),...project({lat:s,lon:e}));
+    shared.uSurface.value=texture;shared.uElevationOn.value=1;surface=x;
+    const credit=$('surface-credit');
+    if(credit){credit.querySelector('a').textContent=x.attribution;credit.hidden=!['natural','blueprint'].includes(mode);}
+    if(stage.place)reportPlace(stage.place);
+    lastMove=clock();
+  }catch {status('Elevation tiles are unavailable. Map geometry remains usable.');}
+  finally{getSurface.loading=false;}
 }
-
-init().catch(error => {
-  console.error('Renderer initialization failed:', error);
-  status.textContent = 'Could not initialize the city renderer. Try reloading this page.';
+function reportPlace(p) {
+  put('location-title',p.name);
+  put('location-coordinates',p.lat.toFixed(4)+'° N  /  '+p.lon.toFixed(4)+'° E');
+  const stations=[...cache.values()].flatMap(t=>t.stations).map(s=>({s,d:distance(p,s)})).sort((a,b)=>a.d-b.d);
+  const nearest=stations[0];
+  selectionPanel(p.name,p.kn||p.category||'Mapped location',[
+    ['Coordinates',p.lat.toFixed(5)+', '+p.lon.toFixed(5)],
+    ...(elevationAt(p)!=null?[['Surface elevation',elevationAt(p)+' m (coarse DSM)']]:[]),
+    ['Nearest mapped station',nearest?nearest.s.name+' · '+(nearest.d/1000).toFixed(2)+' km straight line':'Not found in loaded tiles']
+  ],p.sourceUrl);
+}
+function locate(p,move=true) {
+  stage.place=p;selected.key=null;shared.uSelected.value=-1;
+  reportPlace(p);if($('place'))$('place').value=p.id;
+  if(move&&orbit){
+    focus(worldPos(p),p.tile&&p.tile!==central?.id?1550:1150,0.4);
+    if (p.tile) {const tile=atlas?.tiles.find(t=>t.id===p.tile);if(tile)void load(tile);}
+  }
+}
+function syncLayers(){
+  lastMove=clock();const enabled=layers(), isolate=$('xray')?.value??'all';
+  for (const tile of cache.values()) for(const mesh of tile.group.children){
+    const k=mesh.userData.layer;
+    mesh.visible=k==='density'?mode==='density'&&isolate==='all':enabled.has(k)&&(isolate==='all'||isolate===k);
+    if(k==='buildings'){
+      mesh.material.transparent=mode==='hologram';
+      mesh.material.depthWrite=mode!=='hologram';
+      mesh.material.needsUpdate=false;
+    }
+  }
+  if($('layers'))$('layers').dataset.isolated=isolate;
+}
+function setMode(id){
+  if(!modes.includes(id))return;
+  lastMove=clock();mode=id;const i=modes.indexOf(id);palette(i);
+  document.body.dataset.mode=id;
+  if($('surface-credit'))$('surface-credit').hidden=!(surface && ['natural','blueprint'].includes(id));
+  if(renderer && ['natural','blueprint'].includes(id))void getSurface();
+  document.querySelectorAll('[data-mode]').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.mode===id)));
+  if($('mode')?.tagName==='SELECT')$('mode').value=id;
+  if(scene)scene.background.setHex(palettes[i][0]).multiplyScalar(.58);
+  syncLayers();
+}
+function setHour(value){
+  lastMove=clock();when=Number(value);
+  shared.uDay.value=Math.max(.02,Math.sin((when-6)/12*Math.PI));
+  if($('sun'))$('sun').value=when;
+  const minutes=Math.round(when*60);
+  put('sun-text',String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0'));
+}
+function quality() {
+  if(!renderer)return;
+  const chosen=$('quality')?.value||'auto';
+  const touch=matchMedia('(pointer: coarse)').matches;
+  const limit=({low:.75,medium:1,high:1.5,ultra:2.25})[chosen]??(touch?1:1.4);
+  const ratio=Math.min(limit,devicePixelRatio||1)*(chosen==='auto'?autoScale:1);
+  renderer.setPixelRatio(ratio);
+  renderer.setSize(viewport.clientWidth,viewport.clientHeight,false);
+}
+function focus(target,d=1450,az=orbit.getAzimuthalAngle(),tilt=Number($('tilt')?.value??55)){
+  const theta=(90-tilt)*Math.PI/180+.23;
+  const delta=new T.Vector3().setFromSphericalCoords(d,theta,az);
+  const end=target.clone().add(delta);
+  positionTween={start:clock(),time:reduced?.001:1.12,from:orbit.target.clone(),to:target.clone(),cameraFrom:camera.position.clone(),cameraTo:end};
+}
+function gotoHome(){
+  if(!orbit)return;
+  touring=null;put('tour-toggle','Start tour');selected.key=null;shared.uSelected.value=-1;
+  stage.place=null;focus(worldPos({lat:ORIGIN[0],lon:ORIGIN[1]}),2200,.62,48);
+  put('location-title','Central Bengaluru');put('location-coordinates','12.9716° N  /  77.5946° E');
+  selectionPanel('Explore the city','Select a building or search for a landmark.');
+}
+function removeTile(id,tile){
+  scene.remove(tile.group);tile.group.traverse(obj=>{obj.geometry?.dispose();obj.material?.dispose();});
+  cache.delete(id); if(selected.key===id){selected.key=null;shared.uSelected.value=-1;}
+}
+function meshFor(layer,buff,id){
+  const geom=new T.BufferGeometry();
+  geom.setAttribute('position',new T.BufferAttribute(buff.p,3));
+  geom.setAttribute('details',new T.BufferAttribute(buff.a,4));geom.computeBoundingSphere();
+  const mesh=new T.Mesh(geom,material(layer));mesh.userData={layer,id};
+  mesh.onBeforeRender=()=>{
+    mesh.material.uniforms.uActive.value=selected.key===id?1:0;
+    mesh.material.uniformsNeedUpdate=true;
+  };
+  return mesh;
+}
+async function load(tile){
+  if(!build||cache.has(tile.id)||busy.has(tile.id)||(tileErrors.get(tile.id)??0)>Date.now())return;
+  const abort=new AbortController();busy.set(tile.id,abort);
+  try{
+    const {payload,cached}=await getTile(tile,atlas.snapshot,abort.signal);
+    if(cached)tileHits++;
+    const {geom,features,stations,counts}=await build(payload,abort.signal);
+    if(abort.signal.aborted)return;
+    const group=new T.Group();
+    for(const [layer,buff] of Object.entries(geom))if(buff.p.length){
+      const mesh=meshFor(layer,buff,tile.id);
+      if(tile.overview && ['roads','metro','green','water'].includes(layer))mesh.position.y=-.1;
+      group.add(mesh);
+    }
+    if(!group.children.length)throw new Error('No usable features in tile');
+    scene.add(group);lastMove=clock();
+    cache.set(tile.id,{group,features,stations,counts,tile});
+    syncLayers();
+    if(stage.place)reportPlace(stage.place);
+    if($('retry'))$('retry').hidden=true;
+    status(cache.size+' map '+(cache.size===1?'tile':'tiles')+' loaded · static OSM snapshot');
+  }catch(error){
+    if(abort.signal.aborted)return;
+    tileErrors.set(tile.id,Date.now()+12000);
+    status(cache.size?'A map tile is unavailable. Loaded coverage remains usable.':'Map data could not load. Retry to restore the map.');
+    if($('retry'))$('retry').hidden=false;
+    console.warn('Bengaluru atlas tile '+tile.id,error.message);
+  }finally{busy.delete(tile.id);}
+}
+function tileDistance(tile,at){
+  const [s,w,n,e]=tile.bbox;
+  return distance(at,{lat:T.MathUtils.clamp(at.lat,s,n),lon:T.MathUtils.clamp(at.lon,w,e)});
+}
+function seek(at){
+  const all=atlas.tiles.filter(t=>!t.overview);
+  const max=matchMedia('(pointer: coarse)').matches?3:5;
+  const range=camera.position.distanceTo(orbit.target)>5000?1700:700;
+  const needed=all.filter(t=>tileDistance(t,at)<=range || t.id===central.id && !firstFrame).sort((a,b)=>tileDistance(a,at)-tileDistance(b,at)).slice(0,max);
+  const want=new Set(needed.map(t=>t.id));
+  atlas.tiles.filter(t=>t.overview).forEach(t=>want.add(t.id));
+  if(stage.place?.tile && positionTween)want.add(stage.place.tile);
+  for(const [id,abort] of busy)if(!want.has(id))abort.abort();
+  const stale=[...cache.values()].filter(t=>!want.has(t.tile.id)).sort((a,b)=>tileDistance(b.tile,at)-tileDistance(a.tile,at));
+  while(cache.size+busy.size>=max+2 && stale.length){const t=stale.shift();removeTile(t.tile.id,t);}
+  for(const tile of atlas.tiles)if(tile.overview)void load(tile);
+  needed.slice(0,2).forEach(t=>void load(t));
+}
+function selectAt(clientX,clientY){
+  if(!renderer||!cache.size)return;
+  const rect=renderer.domElement.getBoundingClientRect(),r=new T.Raycaster();
+  r.setFromCamera(new T.Vector2((clientX-rect.left)/rect.width*2-1,1-(clientY-rect.top)/rect.height*2),camera);
+  if(measure){
+    const hit=r.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),0),new T.Vector3());
+    if(!hit)return;
+    if(measured.length===4)measured=[];
+    measured.push(hit);
+    updateMeasure();return;
+  }
+  const meshes=[...cache.values()].flatMap(t=>t.group.children.filter(o=>o.visible && o.userData.layer!=='density'));
+  const hit=r.intersectObjects(meshes,false)[0];if(!hit)return;
+  const id=hit.object.userData.id;
+  const index=hit.object.geometry.attributes.details.getX(hit.face.a);
+  const f=cache.get(id).features[index];if(!f)return;
+  stage.place=null;selected.key=id;selected.index=index;shared.uSelected.value=index;
+  const title=f.tags.name??(layerNames[f.layer]+' #'+f.id);
+  const rows=[['Coordinates',f.lat.toFixed(5)+', '+f.lon.toFixed(5)]];
+  if(f.area>0)rows.push(['Footprint',Math.round(f.area).toLocaleString()+' m² (approx.)']);
+  if(f.height)rows.push(['Height',f.height.toFixed(1)+' m'],['Height source',f.basis],['Floors',f.tags['building:levels']??'Not tagged']);
+  if(f.tags.highway)rows.push(['Road class',f.tags.highway.replaceAll('_',' ')]);
+  if(f.tags.railway)rows.push(['OSM rail tag',f.tags.railway],['Service status','Not independently verified']);
+  selectionPanel(title,layerNames[f.layer]||'Mapped feature',rows,'https://www.openstreetmap.org/'+f.type+'/'+f.id);
+}
+const showFallback=reason=>{
+  put('fallback-reason',reason);if($('fallback'))$('fallback').hidden=false;status(reason);document.body.dataset.fallback='true';
+};
+function map2d(){
+  const c=$('minimap');if(!c?.getContext||!atlas)return;
+  const ctx=c.getContext('2d');
+  const w=c.width,h=c.height,maxRect=[12.78,77.46,13.24,77.78];
+  const xy=({lat,lon})=>[(lon-maxRect[1])/(maxRect[3]-maxRect[1])*w,(maxRect[2]-lat)/(maxRect[2]-maxRect[0])*h];
+  const here=orbit?worldPoint(orbit.target.x,orbit.target.z):location0;
+  const keys=Math.round(here.lat*2800)+':'+Math.round(here.lon*2800)+':'+[...cache.keys()].join()+':'+(orbit?.getAzimuthalAngle()??0).toFixed(1);
+  if(keys===previousMapKey)return;previousMapKey=keys;
+  ctx.fillStyle='#08141c';ctx.fillRect(0,0,w,h);
+  ctx.strokeStyle='#153642';ctx.lineWidth=.7;
+  for(let i=0;i<w;i+=15){ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,h);ctx.stroke();}
+  for(let i=0;i<h;i+=15){ctx.beginPath();ctx.moveTo(0,i);ctx.lineTo(w,i);ctx.stroke();}
+  for(const tile of atlas.tiles.filter(t=>!t.overview)){
+    const [s,a,n,b]=tile.bbox,[x,y]=xy({lat:n,lon:a}),[X,Y]=xy({lat:s,lon:b});
+    ctx.fillStyle=cache.has(tile.id)?'#28646d':'#223941';ctx.fillRect(x,y,X-x,Y-y);
+    ctx.strokeStyle=cache.has(tile.id)?'#5fbbc8':'#46616a';ctx.strokeRect(x,y,X-x,Y-y);
+  }
+  ctx.fillStyle='#e5ce9a';
+  for(const p of atlas.places){const [x,y]=xy(p);ctx.fillRect(x-1,y-1,2,2);}
+  const [x,y]=xy(here),az=orbit?.getAzimuthalAngle()??0;
+  ctx.save();ctx.translate(x,y);ctx.rotate(-az);ctx.fillStyle='#ecfdfc';ctx.beginPath();ctx.moveTo(0,-7);ctx.lineTo(4,5);ctx.lineTo(0,2);ctx.lineTo(-4,5);ctx.closePath();ctx.fill();ctx.restore();
+  c.onclick=e=>{
+    const r=c.getBoundingClientRect(),lat=maxRect[2]-(e.clientY-r.top)/r.height*(maxRect[2]-maxRect[0]),lon=maxRect[1]+(e.clientX-r.left)/r.width*(maxRect[3]-maxRect[1]);
+    if(orbit)focus(worldPos({lat,lon}),2400);
+  };
+}
+let measureLine;
+function updateMeasure(){
+  if(measureLine){scene.remove(measureLine);measureLine.geometry.dispose();measureLine.material.dispose();measureLine=null;}
+  if(!measured.length)return;
+  const points=measured.map(p=>p.clone().setY(4));
+  if(points.length>2)points.push(points[0]);
+  const geo=new T.BufferGeometry().setFromPoints(points);
+  measureLine=new T.Line(geo,new T.LineBasicMaterial({color:0xffc466,depthTest:false}));measureLine.renderOrder=4;scene.add(measureLine);
+  const lng=measured.map(p=>worldPoint(p.x,p.z));
+  const rows=lng.length>=2?[['Last segment',distance(lng.at(-2),lng.at(-1)).toFixed(1)+' m']]:[];
+  if(lng.length>=3)rows.push(['Area',Math.round(polygonArea(measured.map(p=>[p.x,p.z]))).toLocaleString()+' m² (approx.)']);
+  selectionPanel('Measure map','Click up to four points. This is not a navigable route.',rows);
+}
+function matches(){
+  const key=($('search')?.value??'').trim().toLowerCase();
+  if(!key || !atlas){$('results')?.setAttribute('hidden','');return;}
+  const list=$('results');list.replaceChildren();
+  for(const p of atlas.places.filter(p=>[p.name,p.kn,p.category].some(label=>label?.toLowerCase().includes(key))).slice(0,8)){
+    const row=document.createElement('li'), b=textEl('button',p.name+(p.kn?' · '+p.kn:''));b.type='button';
+    b.onclick=()=>{locate(p);list.setAttribute('hidden','');$('search').value=p.name;viewport.focus();};
+    row.append(b);list.append(row);
+  }
+  if(!list.children.length)list.append(textEl('li','No matches in this snapshot.'));
+  list.removeAttribute('hidden');
+}
+function loadSearch(){
+  const locations=atlas.places.filter(p=>p.featured!==false && p.category!=='metro');
+  for(const p of locations){
+    const o=textEl('option',p.name+(p.kn?' · '+p.kn:'')); o.value=p.id;$('place')?.append(o);
+  }
+  on('search','input',matches);
+  on('search','keydown',e=>{
+    const results=$('results');
+    if(e.key==='ArrowDown'){const first=results?.querySelector('button');if(first){e.preventDefault();first.focus();}}
+    if(e.key==='Enter'&&!results?.hidden){const first=results?.querySelector('button');if(first){e.preventDefault();first.click();}}
+    if(e.key==='Escape')results?.setAttribute('hidden','');
+  });
+  on('results','keydown',e=>{
+    const btns=[...$('results').querySelectorAll('button')],i=btns.indexOf(e.target);
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();(btns[i+(e.key==='ArrowDown'?1:-1)]??$('search')).focus();}
+    if(e.key==='Escape'){$('results').hidden=true;$('search').focus();}
+  });
+  on('place','change',e=>{const p=atlas.places.find(p=>p.id===e.target.value);if(p)locate(p);});
+  const tours=[
+    ['Garden City','cubbon|lalbagh|ulsoor|bellandur','green'],
+    ['Technology Corridor','manyata|whitefield|electronic|silk board','intel'],
+    ['On the Metro Map','majestic|mg road|indiranagar|kr puram','metro'],
+    ['Historic Bengaluru','vidhana|palace|museum|lalbagh','real'],
+    ['Bengaluru After Dark','cubbon|ub city|koramangala|whitefield','neon'],
+  ].map(([name,key,mode])=>({name,m:mode,cues:locations.filter(p=>new RegExp(key,'i').test(p.name)).slice(0,6)})).filter(x=>x.cues.length>1);
+  for(const [i,tour] of tours.entries()){const o=textEl('option',tour.name);o.value=i;$('tour')?.append(o);}
+  on('tour-toggle','click',()=>{
+    if(!orbit)return;
+    if(touring){touring=null;put('tour-toggle','Start tour');return;}
+    const index=Number($('tour').value||0), tour=tours[index];if(!tour)return;
+    setMode(tour.m);touring={tour,index:0,at:clock()+5};locate(tour.cues[0]);put('tour-toggle','Stop tour');
+  });
+  if(atlas.places.length)map2d();
+  for(const id of ['tour','tour-toggle'])if($(id))$(id).disabled=!tours.length;
+}
+function updateLabels(){
+  if(!orbit || !atlas)return;
+  const w=viewport.clientWidth,h=viewport.clientHeight, candidates=[];
+  for(const p of atlas.places){
+    if(p.category==='metro' && mode!=='metro')continue;
+    if(p.featured===false && p.category!=='metro')continue;
+    const pos=worldPos(p);const dist=orbit.target.distanceTo(pos);
+    if(dist>Math.min(11000,camera.position.distanceTo(orbit.target)*1.8))continue;
+    pos.y=32;pos.project(camera);
+    const x=(pos.x+1)*w/2,y=(1-pos.y)*h/2;
+    if(pos.z>1||x<w*.19||x>w*.79||y<68||y>h-65)continue;
+    candidates.push({p,x,y,dist});
+  }
+  const active=new Set(),taken=[];
+  for(const {p,x,y} of candidates.sort((a,b)=>a.dist-b.dist)){
+    if(taken.length>=6||taken.some(a=>Math.abs(a.x-x)<126&&Math.abs(a.y-y)<40)) continue;
+    taken.push({x,y});active.add(p.id);
+    let btn=labelMap.get(p.id);
+    if(!btn){btn=textEl('button',p.name,'map-pin');btn.type='button';btn.tabIndex=-1;btn.onclick=()=>locate(p);labels.append(btn);labelMap.set(p.id,btn);}
+    btn.hidden=false;btn.style.transform='translate('+x+'px,'+y+'px)';
+  }
+  for(const [id,btn] of labelMap)if(!active.has(id))btn.hidden=true;
+}
+function getShare(){
+  const url=new URL(location.pathname,location.origin),here=orbit?worldPoint(orbit.target.x,orbit.target.z):location0;
+  url.searchParams.set('lat',here.lat.toFixed(6));url.searchParams.set('lon',here.lon.toFixed(6));
+  url.searchParams.set('mode',mode);url.searchParams.set('hour',when);
+  if(orbit){
+    url.searchParams.set('az',orbit.getAzimuthalAngle().toFixed(4));
+    url.searchParams.set('polar',orbit.getPolarAngle().toFixed(4));
+    url.searchParams.set('distance',camera.position.distanceTo(orbit.target).toFixed(1));
+  }
+  return url.href;
+}
+function postcard(){
+  if(!renderer||contextLost||!firstFrame)return;
+  renderer.render(scene,camera);
+  const source=renderer.domElement,c=document.createElement('canvas');
+  c.width=source.width;c.height=source.height;const a=c.getContext('2d');a.drawImage(source,0,0);
+  const hasElevation=surface && ['natural','blueprint'].includes(mode);
+  const panelHeight=Math.max(hasElevation?110:64,Math.floor(c.height/9)),x=Math.max(12,c.width/38);
+  a.fillStyle='#09141e';a.fillRect(0,c.height-panelHeight,c.width,panelHeight);
+  a.fillStyle='#8ef2ea';a.font='bold '+Math.min(28,Math.floor(c.width/24))+'px monospace';a.fillText('BENGALURU 2077  /  '+mode.toUpperCase(),x,c.height-panelHeight*.62);
+  a.fillStyle='#f6ebd5';a.font=Math.min(17,Math.max(10,Math.floor(c.width/45)))+'px sans-serif';
+  const p=worldPoint(orbit.target.x,orbit.target.z);
+  a.fillText(p.lat.toFixed(4)+'° N, '+p.lon.toFixed(4)+'° E  ·  © OpenStreetMap contributors',x,c.height-panelHeight*.36);
+  if(hasElevation) {
+    a.font='10px sans-serif';const parts=surface.attribution.split(' ');let line='',base=c.height-panelHeight*.22;
+    for(const word of parts){if(a.measureText(line+' '+word).width>c.width-2*x){a.fillText(line,x,base);line=word;base+=11;}else line+=(line?' ':'')+word;}
+    a.fillText(line,x,base);
+  }
+  c.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='bengaluru2077-postcard.png';link.click();setTimeout(()=>URL.revokeObjectURL(url),6000);},'image/png');
+}
+function showStats(now){
+  const values=[...cache.values()];
+  const sum=k=>values.reduce((a,b)=>a+(b.counts[k]??0),0);
+  const fmt=x=>x.toLocaleString();
+  put('stat-buildings',fmt(sum('buildings')));put('stat-roads',fmt(sum('roads')));
+  put('stat-tiles',fmt(values.length));put('stat-metro',fmt(new Set(values.flatMap(t=>t.stations.map(s=>s.id))).size));
+  put('stat-draws',fmt(renderer.info.render.calls));put('stat-triangles',fmt(renderer.info.render.triangles));
+  const fps=Math.round(frames/Math.max(.01,now-lastStats));
+  put('stat-fps',fps||'–');
+  if(firstFrame && $('quality')?.value==='auto' && !reduced){
+    slowIntervals=(fps<24 && fps>0)?slowIntervals+1:0;
+    if(slowIntervals>=3 && autoScale>.7){autoScale=Math.max(.7,autoScale-.15);slowIntervals=0;quality();}
+  }
+  lastStats=now;frames=0;
+  document.body.dataset.tileCount=values.length;document.body.dataset.cacheHits=tileHits;
+  document.body.dataset.renderTriangles=renderer.info.render.triangles;
+  if(firstFrame)document.body.dataset.firstFrame=Math.round(firstFrame*1000);
+}
+function frame(){
+  if(contextLost||document.hidden)return;
+  const now=clock();if(now-last<.013)return;last=now;
+  if(positionTween){
+    const q=T.MathUtils.clamp((now-positionTween.start)/positionTween.time,0,1),t=q*q*(3-2*q);
+    orbit.target.lerpVectors(positionTween.from,positionTween.to,t);
+    camera.position.lerpVectors(positionTween.cameraFrom,positionTween.cameraTo,t);
+    if(q>=1)positionTween=null;
+  }
+  if(touring && now>=touring.at){
+    const p=touring.tour.cues[++touring.index];
+    if(p){locate(p);touring.at=now+5;}
+    else{touring=null;put('tour-toggle','Start tour');}
+  }
+  orbit.update();
+  if(now-lastSeek>.36){
+    const at=worldPoint(orbit.target.x,orbit.target.z);seek(at);map2d();lastSeek=now;
+    if(!stage.place){
+      put('location-coordinates',at.lat.toFixed(4)+'° N  /  '+at.lon.toFixed(4)+'° E');
+      put('location-title',atlas.tiles.find(t=>!t.overview&&inside(at,t.bbox))?.label??'Bengaluru overview');
+    }
+    const heading=(360-Math.round(orbit.getAzimuthalAngle()*180/Math.PI)+360)%360;
+    put('compass-heading',heading+'°');
+  }
+  shared.uTime.value=now;
+  shared.uCenter.value.set(orbit.target.x,orbit.target.z);
+  shared.uPulse.value=pulseStarted<0||now-pulseStarted>5?-1:(now-pulseStarted)*660;
+  shared.uReveal.value=introStarted<0?1:Math.min(1,Math.max(.01,(now-introStarted)/3.3));
+  const animated=!reduced && (['neon','hologram','metro','roads'].includes(mode) || shared.uPulse.value>=0 || shared.uReveal.value<1);
+  if((animated && now-renderedAt>=1/42)||now-lastMove<.65||positionTween||now-lastStats>=.95||!firstFrame){
+    renderer.render(scene,camera);frames++;renderedAt=now;
+  }
+  updateLabels();
+  if(cache.size&&!firstFrame) firstFrame=now;
+  if(now-lastStats>=.95)showStats(now);
+}
+const fallbackAtlas={snapshot:'Dec 18, 2026',tiles:[{id:'central',label:'Central Bengaluru',url:'bengaluru-osm.json',bbox:[12.960,77.582,12.984,77.608]}],places:[]};
+async function start(){
+  try{
+    const response=await fetch('./atlas-data.json',{signal:AbortSignal.timeout(8000)});
+    if(!response.ok)throw new Error('Manifest unavailable');
+    atlas=await response.json();
+    if(!atlas.tiles?.length || !Array.isArray(atlas.places))throw new Error('Invalid manifest');
+  }catch{atlas=fallbackAtlas;}
+  central=atlas.tiles.find(t=>t.id==='central')??atlas.tiles.find(t=>!t.overview)??atlas.tiles[0];
+  put('snapshot-date',atlas.snapshot);
+  loadSearch();setMode(mode);setHour(when);
+  try{renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});}
+  catch{showFallback('WebGL 2 is unavailable. Search mapped places and open them on OpenStreetMap.');return;}
+  const canvas=renderer.domElement;canvas.setAttribute('aria-label','Interactive 3D map of Bengaluru');viewport.prepend(canvas);
+  scene=new T.Scene();scene.background=new T.Color();camera=new T.PerspectiveCamera(46,1,4,85000);
+  orbit=new OrbitControls(camera,canvas);orbit.enableDamping=true;orbit.dampingFactor=.095;
+  orbit.minDistance=80;orbit.maxDistance=42000;orbit.maxPolarAngle=Math.PI*.482;
+  orbit.target.copy(worldPos(location0));
+  camera.position.copy(orbit.target).add(new T.Vector3().setFromSphericalCoords(num(q.get('distance'),2450,80,42000),num(q.get('polar'),.99,.02,Math.PI*.482),num(q.get('az'),.62,-Math.PI,Math.PI)));
+  orbit.update();setMode(mode);
+  const ground=new T.Mesh(new T.PlaneGeometry(160000,160000).rotateX(-Math.PI/2),material('ground'));
+  ground.position.y=-.5;scene.add(ground);
+  const resize=()=>{camera.aspect=Math.max(1,viewport.clientWidth)/Math.max(1,viewport.clientHeight);camera.updateProjectionMatrix();quality();lastMove=clock();};
+  new ResizeObserver(resize).observe(viewport);resize();
+  build=workerClient();
+  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();contextLost=true;showFallback('Graphics context lost. The map will resume if your browser restores the context.');});
+  canvas.addEventListener('webglcontextrestored',()=>{contextLost=false;if($('fallback'))$('fallback').hidden=true;delete document.body.dataset.fallback;status('Graphics restored.');lastMove=clock();});
+  canvas.addEventListener('pointerdown',e=>{pointerDown=[e.clientX,e.clientY];dragDistance=0;});
+  canvas.addEventListener('pointermove',e=>{if(pointerDown)dragDistance=Math.max(dragDistance,Math.hypot(e.clientX-pointerDown[0],e.clientY-pointerDown[1]));});
+  canvas.addEventListener('pointerup',e=>{if(pointerDown&&dragDistance<5&&e.button===0)selectAt(e.clientX,e.clientY);pointerDown=null;});
+  canvas.addEventListener('pointercancel',()=>{pointerDown=null;});
+  orbit.addEventListener('start',()=>{positionTween=null;stage.place=null;touring=null;put('tour-toggle','Start tour');});
+  orbit.addEventListener('change',()=>{lastMove=clock();});
+  viewport.addEventListener('keydown',e=>{
+    if(e.target!==viewport)return;
+    if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','+','-','='].includes(e.key)){
+      e.preventDefault();const delta=camera.position.distanceTo(orbit.target)*.065;
+      if(e.key==='+'||e.key==='='||e.key==='-')camera.position.lerp(orbit.target,e.key==='-'?-.17:.17);
+      else{
+        const x=e.key==='ArrowLeft'?-delta:e.key==='ArrowRight'?delta:0,z=e.key==='ArrowUp'?-delta:e.key==='ArrowDown'?delta:0;
+        camera.position.add(new T.Vector3(x,0,z));orbit.target.add(new T.Vector3(x,0,z));
+      }
+    }
+  });
+  on('reset','click',gotoHome);
+  on('tilt','input',e=>focus(orbit.target,camera.position.distanceTo(orbit.target),orbit.getAzimuthalAngle(),Number(e.target.value)));
+  on('quality','change',quality);
+  on('intro','click',()=>{
+    if(reduced){status('Reduced motion is enabled. The static city view stays visible.');return;}
+    if(introStarted>0&&clock()-introStarted<4){introStarted=-1;pulseStarted=-1;status('Intro skipped.');return;}
+    introStarted=clock();pulseStarted=introStarted+.75;gotoHome();status('City Awakens · click again or press Escape to skip.');
+  });
+  on('pulse','click',()=>{if(reduced){status('Reduced motion is enabled.');return;}pulseStarted=clock();});
+  on('measure','click',()=>{
+    measure=!measure;measured=[];updateMeasure();
+    $('measure').setAttribute('aria-pressed',String(measure));viewport.classList.toggle('measuring',measure);
+    if(measure)selectionPanel('Measure map','Click two points for distance, or three to four for area.');
+  });
+  on('retry','click',()=>{tileErrors.clear();$('retry').hidden=true;if(!cache.size)void load(central);});
+  on('postcard','click',postcard);
+  on('fullscreen','click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{status('Fullscreen is unavailable in this browser.');}});
+  renderer.setAnimationLoop(frame);
+  status('Loading Bengaluru map geometry…');
+  void load(central);
+}
+on('mode','change',e=>setMode(e.target.value));
+document.querySelectorAll('[data-mode]').forEach(btn=>btn.addEventListener('click',()=>setMode(btn.dataset.mode)));
+on('layers','change',syncLayers);on('xray','change',syncLayers);
+on('sun','input',e=>setHour(e.target.value));
+on('share','click',async()=>{
+  const url=getShare();
+  try{await navigator.clipboard.writeText(url);status('Copied the current map view link.');}
+  catch{selectionPanel('Share this map','Copy this URL to share the current view.',[['Link',url]]);}
 });
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('search')?.focus();}
+  if(e.key==='Escape'){touring=null;introStarted=-1;pulseStarted=-1;put('tour-toggle','Start tour');if($('results'))$('results').hidden=true;}
+});
+start().catch(error=>{showFallback('The atlas could not initialize. Reload to retry.');console.error(error);});

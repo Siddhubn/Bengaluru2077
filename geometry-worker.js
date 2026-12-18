@@ -1,0 +1,105 @@
+import {ShapeUtils,Vector2} from './three.module.js';
+import {project, inverse, polygonArea, buildingHeight} from './geo.js';
+
+const kinds=['buildings','roads','metro','green','water','density'];
+const inSet=(value, choices)=>choices.includes(value);
+function build(payload) {
+  const data=payload.elements??payload.features;
+  if(!Array.isArray(data)) throw new Error('Invalid map tile');
+  const blocks=Object.fromEntries(kinds.map(k=>[k,{p:[],a:[]}]));
+  const features=[], stations=[];
+  const cells=new Map();
+  const buildingRows=[];
+  function triangle(layer,p1,p2,p3,values) {
+    const b=blocks[layer]; b.p.push(...p1,...p2,...p3);
+    b.a.push(...values[0],...values[1],...values[2]);
+  }
+  function surface(layer, points, y, id, flag=0) {
+    for(const f of ShapeUtils.triangulateShape(points.map(q=>new Vector2(q[0],q[1])),[])) {
+      const q=f.map(i=>[points[i][0],y,points[i][1]]);
+      const v=[id,1,flag,0];
+      triangle(layer,...q,[v,v,v]);
+    }
+  }
+  function ribbon(layer, points, halfWidth, y, id, rank) {
+    let d=0;
+    for(let i=1;i<points.length;i++){
+      const [x,z]=points[i-1], [X,Z]=points[i], dx=X-x,dz=Z-z,l=Math.hypot(dx,dz);
+      if(l<.1)continue;
+      const u=dz/l*halfWidth,v=-dx/l*halfWidth;
+      const a=[x-u,y,z-v],b=[x+u,y,z+v],c=[X+u,y,Z+v],e=[X-u,y,Z-v];
+      const D=d+l;
+      const l0=[id,0,rank,d],r0=[id,1,rank,d],r1=[id,1,rank,D],l1=[id,0,rank,D];
+      triangle(layer,a,b,c,[l0,r0,r1]);triangle(layer,a,c,e,[l0,r1,l1]);d=D;
+    }
+  }
+  for(const e of data){
+    const t=e.tags??e.properties??{};
+    const shape=e.geometry??e.points??(Number.isFinite(e.lat)?[{lat:e.lat,lon:e.lon}]:[]);
+    if(!Array.isArray(shape) || !shape.length)continue;
+    const co=shape.map(p=>Array.isArray(p)?{lat:p[0],lon:p[1]}:p)
+      .filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon));
+    if(!co.length)continue;
+    let points=co.map(project),closed=false;
+    if(points.length>3 && Math.hypot(points[0][0]-points.at(-1)[0],points[0][1]-points.at(-1)[1])<.3) {
+      closed=true;points=points.slice(0,-1);
+    }
+    const [centX,centZ] = points.reduce(([x,z],[p,q])=>[x+p/points.length,z+q/points.length],[0,0]);
+    const centre=inverse(centX,centZ);
+    const isStation=(t.station==='subway'||t.railway==='station'||t.railway==='halt') && !!t.name;
+    if(isStation) stations.push({id:e.id, name:t.name, kn:t['name:kn'], type:e.type??(points.length===1?'node':'way'), ...centre});
+    const area=closed?polygonArea(points):0;
+    const feature={id:e.id,type:e.type??(points.length===1?'node':'way'),tags:t,...centre,area};
+    const index=features.length;
+    if(t.building && t.building!=='no' && area>3 && area<1e6){
+      const h=buildingHeight(t,area);Object.assign(feature,h,{layer:'buildings'});
+      const key=[Math.floor(centX/150),Math.floor(centZ/150)].join(',');
+      cells.set(key,(cells.get(key)||0)+1);
+      buildingRows.push({points,index,key,h:h.height});
+    }else if(t.highway && points.length>1){
+      const rank= inSet(t.highway,['motorway','trunk','primary','motorway_link','trunk_link','primary_link']) ? 2 :
+        inSet(t.highway,['secondary','secondary_link','tertiary','tertiary_link'])?1:0;
+      const grade=t.bridge && t.bridge!=='no'? 4:0;
+      ribbon('roads',closed?[...points,points[0]]:points,[1.7,3.5,6][rank],.45+rank*.14+grade,index,rank);
+      feature.layer='roads';
+    }else if(t.railway && points.length>1){
+      let status= t['atlas:rail_status']==='construction'||t.railway==='construction'?1:t['atlas:rail_status']==='proposed'||t.railway==='proposed'?2:0;
+      ribbon('metro',points,2.7,2.8,index,status);feature.layer='metro';
+    }else if(closed && area>20 && (t.natural==='water'||t.water||t.waterway==='riverbank')){
+      surface('water',points,.15,index);feature.layer='water';
+    }else if(closed && area>20 && (t.leisure||t.landuse||t.natural==='wood')){
+      surface('green',points,.18,index);feature.layer='green';
+    }else continue;
+    features.push(feature);
+  }
+  let built=0;
+  for(const row of buildingRows) {
+    const {points,index,key,h}=row;
+    const faces=ShapeUtils.triangulateShape(points.map(([x,z])=>new Vector2(x,z)),[]);
+    if(!faces.length)continue;
+    built++;
+    const intensity=Math.min(1,cells.get(key)/66), y=Math.min(350,h);
+    const value=[index,1,intensity,y];
+    for(const f of faces) triangle('buildings',...f.map(i=>[points[i][0],y,points[i][1]]),[value,value,value]);
+    for(let i=0;i<points.length;i++){
+      const [x,z]=points[i],[X,Z]=points[(i+1)%points.length];
+      if(Math.hypot(X-x,Z-z)<.15)continue;
+      const a=[x,0,z],b=[X,0,Z],c=[X,y,Z],d=[x,y,z];
+      const side=[index,0,intensity,y];
+      triangle('buildings',a,c,b,[side,side,side]);triangle('buildings',a,d,c,[side,side,side]);
+    }
+  }
+  for(const [key,n] of cells) {
+    const [x,z]=key.split(',').map(v=>Number(v)*150);
+    const a=[x,.25,z],b=[x+150,.25,z],c=[x+150,.25,z+150],d=[x,.25,z+150],v=[-1,0,Math.min(1,n/80),n];
+    triangle('density',a,b,c,[v,v,v]);triangle('density',a,c,d,[v,v,v]);
+  }
+  const entries=Object.entries(blocks).map(([k,v])=>[k,{p:new Float32Array(v.p),a:new Float32Array(v.a)}]);
+  const geom=Object.fromEntries(entries);
+  return {geom, transfer:entries.flatMap(([,v])=>[v.p.buffer,v.a.buffer]),features,stations,counts:{buildings:built,
+    roads:features.filter(x=>x.layer==='roads').length, rail:features.filter(x=>x.layer==='metro').length}};
+}
+self.onmessage=({data:{id, payload}})=>{
+  try {const {transfer,...out}=build(payload); self.postMessage({id,...out},transfer);}
+  catch(e){self.postMessage({id,error:e.message});}
+};
