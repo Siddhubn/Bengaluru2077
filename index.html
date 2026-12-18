@@ -1,1 +1,126 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bengaluru 2077</title><style>*{box-sizing:border-box}body{margin:0;background:#030810;color:#b9faff;font:13px monospace}canvas{display:block;position:fixed;inset:0;touch-action:none}button:focus-visible,a:focus-visible,canvas:focus-visible{outline:2px solid #adf6ff;outline-offset:-2px}button:disabled{opacity:.55;cursor:wait}header,aside,footer{position:fixed;z-index:2;background:#06121cdd;border:1px solid #23616d;padding:18px}header{top:20px;left:20px}h1{margin:0;font-size:30px;letter-spacing:4px}small{color:#70a8b7}aside{right:20px;top:20px;display:grid;gap:8px}button{background:#0b2330;color:#9ffaff;border:1px solid #296878;padding:10px;cursor:pointer;font:inherit}button:hover,button.active{background:#205463}footer{bottom:20px;left:20px;max-width:85vw}a{color:#8dfaff}#status{max-width:300px;line-height:1.5}@media(max-width:600px){header{left:8px;top:8px;padding:10px}h1{font-size:19px}aside{right:8px;top:107px;padding:6px;gap:4px}aside button{padding:6px;font-size:10px}header{max-width:calc(100vw - 16px)}#status{margin:6px 0 0;min-height:32px}footer{left:8px;bottom:8px;padding:8px;font-size:10px}}</style><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script></head><body><header><small>URBAN INTELLIGENCE / 12.9716 N · 77.5946 E</small><h1>BENGALURU 2077</h1><p id="status" role="status" aria-live="polite">Starting 3D renderer…</p></header><aside aria-label="Map controls"><button type="button" disabled aria-pressed="true" data-mode="0" class="active">01 / CYBERPUNK</button><button type="button" disabled aria-pressed="false" data-mode="1">02 / HOLOGRAM</button><button type="button" disabled aria-pressed="false" data-mode="2">03 / METRO</button><button type="button" disabled aria-pressed="false" data-mode="3">04 / DENSITY</button><button type="button" disabled aria-pressed="false" id="fly">05 / FLY THROUGH</button><button type="button" disabled id="reload">RELOAD MAP</button></aside><footer>DRAG / ORBIT · SCROLL / ZOOM · RIGHT DRAG / PAN<br>Central Bengaluru · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a><br>ODbL map snapshot · Missing building heights estimated.</footer><noscript>JavaScript and WebGL 2 are required to view the city.</noscript><script type="module">import("./main.js").catch(error => { console.error(error); document.querySelector("#status").textContent = "Could not load the 3D engine. Check your connection and reload."; });</script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080c11">
+  <meta name="description" content="Explore Bengaluru from above in an interactive 3D atlas built on OpenStreetMap.">
+  <title>Bengaluru 2077 · City Atlas</title>
+  <link rel="stylesheet" href="./atlas.css">
+  <script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
+</head>
+<body>
+  <a class="skip" href="#viewport">Skip to 3D map</a>
+  <header class="topbar">
+    <div class="identity">
+      <span class="mark" aria-hidden="true"><svg viewBox="0 0 36 36"><path d="M9 20 18 14 27 20 18 26zM9 14l9-6 9 6-9 6zM9 26l9 6 9-6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span>
+      <div class="wordmark"><h1>Bengaluru<span>2077</span></h1><div class="identity-sub">ಬೆಂಗಳೂರು <span></span> CITY ATLAS</div></div>
+    </div>
+    <div class="top-status"><span class="status-light" aria-hidden="true"></span><p id="status" role="status">Opening the city atlas…</p></div>
+    <div class="top-actions">
+      <button id="share" type="button" class="icontext" title="Copy a link to the current view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12h8m-5-4 2-2a4 4 0 0 1 6 6l-2 2m-4 2-2 2a4 4 0 0 1-6-6l2-2"/></svg><span>Share</span></button>
+      <button id="postcard" type="button" class="icontext primary" title="Download an attributed image of this view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Postcard</span></button>
+    </div>
+  </header>
+  <main class="frame">
+    <section class="scene" aria-label="Bengaluru city view">
+      <div id="viewport" tabindex="0" aria-label="Interactive 3D map. Drag to orbit, right-drag to pan, scroll to zoom."></div>
+      <div class="scene-cross" aria-hidden="true"><span></span><span></span></div>
+      <div class="scene-title">
+        <div class="eyebrow"><span class="live-dot"></span> BENGALURU ATLAS <span class="coord-tick">/</span> KARNATAKA, INDIA</div>
+        <h2 id="location-title">Central Bengaluru</h2>
+        <p id="location-coordinates">12.972° N · 77.595° E</p>
+      </div>
+      <section id="fallback" class="fallback panel" hidden aria-labelledby="fallback-title">
+        <div class="eyebrow">RENDERER OFFLINE</div><h2 id="fallback-title">The 3D view is unavailable.</h2>
+        <p id="fallback-reason">This atlas needs a browser with WebGL 2.</p>
+        <a href="https://www.openstreetmap.org/#map=13/12.972/77.595" target="_blank" rel="noopener noreferrer">Explore Bengaluru on OpenStreetMap ↗</a>
+      </section>
+      <div class="map-tools" role="group" aria-label="Map tools">
+        <button id="intro" type="button" title="Play The City Awakens"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 10 6-10 6zM4 8v8"/></svg><span>Intro</span></button>
+        <button id="pulse" type="button" title="Send a scan wave across the city"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg><span>Pulse</span></button>
+        <button id="measure" type="button" aria-pressed="false" title="Measure straight-line distance between two map points"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15 11-11 5 5L9 20zm8-8 2 2m-5 1 2 2m-5 1 2 2"/></svg><span>Measure</span></button>
+        <button id="reset" type="button" title="Reset the map camera"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10a7 7 0 1 1 1 7M5 5v5h5"/></svg><span>Reset</span></button>
+        <button id="fullscreen" type="button" title="Enter or exit fullscreen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg><span>Expand</span></button>
+      </div>
+      <div class="surface-credit" id="surface-credit" hidden><a href="https://registry.opendata.aws/copernicus-dem/">Copernicus digital surface model</a></div>
+      <p class="attribution map-credit">Map data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a><span> · ODbL</span></p>
+    </section>
+    <aside class="controls panel" aria-label="Atlas controls">
+      <div class="panel-heading"><span>01</span><h2>Explore</h2><span class="edge-word">NAVIGATION</span></div>
+      <div class="panel-body">
+        <label class="field-label" for="search">Find a location <span class="keyhint">⌘ / Ctrl K</span></label>
+        <div class="search-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="search" type="search" autocomplete="off" placeholder="Search landmarks or areas" aria-controls="results"></div>
+        <ul id="results" aria-label="Search results" hidden></ul>
+        <label for="place" class="field-label">Neighbourhood</label>
+        <select id="place"><option value="" disabled selected>Choose a mapped area</option></select>
+      </div>
+      <div class="panel-heading separated"><span>02</span><h2>Map style</h2><span class="edge-word">VIEW</span></div>
+      <div class="mode-grid" id="mode" role="group" aria-label="Map visualization style">
+        <button data-mode="real" type="button" aria-pressed="false"><i aria-hidden="true"></i>Reality</button>
+        <button data-mode="neon" type="button" aria-pressed="true"><i aria-hidden="true"></i>After dark</button>
+        <button data-mode="hologram" type="button" aria-pressed="false"><i aria-hidden="true"></i>Hologram</button>
+        <button data-mode="intel" type="button" aria-pressed="false"><i aria-hidden="true"></i>Intelligence</button>
+        <button data-mode="metro" type="button" aria-pressed="false"><i aria-hidden="true"></i>Metro</button>
+        <button data-mode="roads" type="button" aria-pressed="false"><i aria-hidden="true"></i>Street grid</button>
+        <button data-mode="density" type="button" aria-pressed="false"><i aria-hidden="true"></i>Density</button>
+        <button data-mode="green" type="button" aria-pressed="false"><i aria-hidden="true"></i>Green city</button>
+        <button data-mode="blueprint" type="button" aria-pressed="false"><i aria-hidden="true"></i>Blueprint</button>
+        <button data-mode="natural" type="button" aria-pressed="false"><i aria-hidden="true"></i>Natural</button>
+      </div>
+      <p id="mode-legend" class="mode-legend">Emissive city geometry. Light pulses are stylized, not live traffic.</p>
+      <details class="fold" open>
+        <summary>Layers &amp; X-ray</summary>
+        <div id="layers" class="layers" role="group" aria-label="Visible map layers">
+          <label><input data-layer="buildings" type="checkbox" checked>Buildings</label>
+          <label><input data-layer="roads" type="checkbox" checked>Roads</label>
+          <label><input data-layer="metro" type="checkbox" checked>Rail &amp; metro</label>
+          <label><input data-layer="green" type="checkbox" checked>Green space</label>
+          <label><input data-layer="water" type="checkbox" checked>Water</label>
+        </div>
+        <label for="xray" class="field-label">Isolate a layer</label>
+        <select id="xray">
+          <option value="all">All visible layers</option><option value="buildings">Buildings only</option><option value="roads">Roads only</option><option value="metro">Rail &amp; metro only</option><option value="green">Green space only</option><option value="water">Water only</option>
+        </select>
+      </details>
+      <details class="fold">
+        <summary>Camera &amp; lighting</summary>
+        <label for="sun" class="field-label">Time of day <output id="sun-text" for="sun">21:00</output></label>
+        <input id="sun" type="range" min="0" max="24" step=".25" value="21">
+        <label for="tilt" class="field-label">Camera tilt</label>
+        <input id="tilt" type="range" min="15" max="80" step="1" value="55">
+        <label for="quality" class="field-label">Rendering quality</label>
+        <select id="quality"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select>
+      </details>
+      <details class="fold">
+        <summary>Cinematic tours</summary>
+        <label class="field-label" for="tour">Tour route</label>
+        <select id="tour"><option value="" disabled selected>Choose a route</option></select>
+        <button id="tour-toggle" class="tour-button" type="button">Start tour</button>
+      </details>
+    </aside>
+    <aside class="details-rail" aria-label="Selected feature and map overview">
+      <section class="feature-panel panel" aria-labelledby="feature-title">
+        <div class="panel-heading"><span>03</span><h2 id="feature-title">Feature inspector</h2></div>
+        <div id="inspector">
+          <div class="eyebrow">OPENSTREETMAP DATA</div>
+          <h3>Look closer.</h3>
+          <p>Select a building, landmark or road to see what’s mapped and what’s estimated.</p>
+        </div>
+      </section>
+      <section class="mini-panel panel" aria-labelledby="mini-title">
+        <div class="panel-heading"><span>04</span><h2 id="mini-title">Coverage map</h2><span class="north" title="Camera heading">↑ N · <span id="compass-heading">0°</span></span></div>
+        <canvas id="minimap" width="484" height="286" tabindex="0" aria-label="Bengaluru coverage map; the neighbourhood menu provides the same locations.">Use the neighbourhood menu to switch mapped areas.</canvas>
+      </section>
+    </aside>
+  </main>
+  <footer class="footbar">
+    <dl class="telemetry" aria-label="Live rendering statistics">
+      <div><dt>Buildings</dt><dd id="stat-buildings">–</dd></div><div><dt>Roads</dt><dd id="stat-roads">–</dd></div><div><dt>Metro</dt><dd id="stat-metro">–</dd></div><div><dt>Tiles</dt><dd id="stat-tiles">–</dd></div><div><dt>FPS</dt><dd id="stat-fps">–</dd></div><div><dt>Draw calls</dt><dd id="stat-draws">–</dd></div><div><dt>Triangles</dt><dd id="stat-triangles">–</dd></div>
+    </dl>
+    <p class="telemetry-note">OSM SNAPSHOT <time id="snapshot-date">2026-12-18</time> <button id="retry" type="button" hidden>Retry map</button></p>
+  </footer>
+  <noscript><p class="noscript">Enable JavaScript to explore this 3D atlas, or <a href="https://www.openstreetmap.org/#map=13/12.972/77.595">open Bengaluru on OpenStreetMap</a>.</p></noscript>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

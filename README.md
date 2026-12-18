@@ -1,32 +1,39 @@
-# Bengaluru 2077
+**[Explore Bengaluru 2077 live](https://siddhubn.github.io/Bengaluru2077/)**
 
-**[Open the live 3D demo](https://siddhubn.github.io/Bengaluru2077/)**
+# Bengaluru 2077 · City Atlas
 
-Explore central Bengaluru as a neon 3D city. Three.js renders buildings extruded from OpenStreetMap footprints, with WebGL 2, custom GLSL building materials, and bloom. Switch between Cyberpunk, Hologram, Metro, and Density, or start the guided fly-through.
+Explore Bengaluru’s real street grid, buildings, metro corridors, lakes and parks in a real-time 3D atlas. Switch from geographic colors to a neon night view, inspect mapped features, or follow a landmark tour.
 
-## Run locally
+- **Compare views:** Ten styles include Reality, After Dark, Hologram, Metro, Green City and Density. City Awakens and Urban Pulse animate the map, not a video.
+- **Find places:** Search mapped landmarks and stations by source labels, including Kannada where available. Inspect building tags and measure straight-line distances or approximate areas.
+- **Keep the view:** Share the camera and mode in a link, or download an attributed PNG postcard. Natural and Blueprint can show surface relief from Copernicus DEM.
 
-```sh
-python3 -m http.server 8000
-```
+![The interactive atlas in After Dark mode](atlas-after-dark.jpg)
 
-Open [localhost:8000](http://localhost:8000/). Use a browser with WebGL 2. The app has no backend or API keys. It loads pinned Three.js modules from jsDelivr; map geometry is served from this repository.
+[See the Natural view with Copernicus surface shading](atlas-natural.jpg).
 
-## Controls
+## Run it
 
-- Drag to orbit, scroll or pinch to zoom, and right-drag to pan.
-- Use the four view buttons to change the shader and map emphasis.
-- Toggle **Fly Through** to orbit the city automatically. Press **Esc** to stop.
-- **Reload Map** reloads the bundled data without changing the current mode.
+    python3 -m http.server 8000
 
-## Map data
+Open [localhost:8000](http://localhost:8000/) with WebGL 2. Drag to orbit, right-drag to pan, and scroll or pinch to zoom. Focus the map to use the arrow keys; **Ctrl/Cmd + K** opens search. Press **Escape** to stop a tour or skip the intro. If WebGL is unavailable, place search and source links still work.
 
-[© OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The bundled `bengaluru-osm.json` data is available under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). It is a central Bengaluru snapshot, not a real-time feed; buildings with missing height tags are estimated, Density shows footprint concentration, and Metro shows mapped railway geometry, not train positions.
+No API keys, backend, package installation or build step are required to serve the site. GitHub Pages automatically publishes the repository root from main.
 
-To regenerate the snapshot, download OpenStreetMap API 0.6 map XML for the four adjacent tiles whose edges are latitudes **12.960, 12.972, 12.984** and longitudes **77.582, 77.595, 77.608**, then run:
+## How it works
 
-```sh
-python3 prepare-map.py tile-*.osm --date YYYY-MM-DD
-```
+Three.js r170 batches OpenStreetMap geometry into WebGL 2 meshes. A module worker projects coordinates and triangulates buildings. Custom GLSL handles lighting, rail and road accents, radar, elevation shading and density. The app progressively loads detail windows, caches data in IndexedDB, and releases inactive geometry. A generalized network connects the windows without downloading the entire raw map.
 
-GitHub Pages publishes the repository root from `main`.
+## Data and limits
+
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Elevation attribution appears in elevation views and their exported postcards. See [data provenance and rebuild instructions](Map-data.md) and [architecture and measurements](Atlas-report.md).
+
+This is a **dated snapshot**, not a navigable street-level replica or live traffic, train or satellite feed. Full 3D detail is limited to published windows. Some footprints and building heights are missing; the inspector distinguishes tagged heights from estimates. Surface elevations are coarse DSM values, not ground-survey measurements.
+
+## Verify
+
+    npm run check
+    npm test
+    python3 -m pip install playwright
+    python3 -m playwright install chromium
+    python3 verify-atlas-browser.py --url http://localhost:8000/
