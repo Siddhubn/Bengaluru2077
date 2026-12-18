@@ -91,7 +91,10 @@ function locate(p,move=true) {
   stage.place=p;selected.key=null;shared.uSelected.value=-1;
   reportPlace(p);if($('place'))$('place').value=p.id;
   if(move&&orbit){
-    focus(worldPos(p),p.tile&&p.tile!==central?.id?1550:1150,0.4);
+    const model=mode==='signal'&&p.name===GLASSHOUSE.name?GLASSHOUSE:mode==='signal'&&p.name===VIDHANA.name?VIDHANA:null;
+    const target=worldPos(model??p);
+    if(model)target.y=model===VIDHANA?19:5;
+    focus(target,model===VIDHANA?285:model===GLASSHOUSE?155:p.tile&&p.tile!==central?.id?1550:1150,model===VIDHANA?.81:.4,model?31:undefined);
     if (p.tile) {const tile=atlas?.tiles.find(t=>t.id===p.tile);if(tile)void load(tile);}
   }
 }
@@ -190,7 +193,7 @@ async function load(tile){
     if(cached)tileHits++;
     const {geom,features,stations,counts}=await build(payload,abort.signal);
     if(abort.signal.aborted)return;
-    const group=new T.Group();activity?.ingest(tile,payload);canopy?.ingest(tile.id,payload);metroSignal?.ingest(tile,payload);
+    const group=new T.Group();activity?.ingest(tile,payload);canopy?.ingest(tile.id,payload);metroSignal?.ingest(tile,payload,atlas.places);
     const hero=features.findIndex(f=>f.type==='relation'&&f.id===VIDHANA.osmId||f.type==='way'&&f.id===31226326);
     for(const [layer,buff] of Object.entries(geom))if(buff.p.length){
       const mesh=meshFor(layer,buff,tile.id);
@@ -308,7 +311,8 @@ function matches(){
   const key=($('search')?.value??'').trim().toLowerCase();
   if(!key || !atlas){$('results')?.setAttribute('hidden','');return;}
   const list=$('results');list.replaceChildren();
-  for(const p of atlas.places.filter(p=>[p.name,p.kn,p.category].some(label=>label?.toLowerCase().includes(key))).slice(0,8)){
+  const rank=p=>p.name.toLowerCase()===key||p.kn?.toLowerCase()===key?0:p.name.toLowerCase().startsWith(key)?1:p.featured?2:3;
+  for(const p of atlas.places.filter(p=>[p.name,p.kn,p.category].some(label=>label?.toLowerCase().includes(key))).sort((a,b)=>rank(a)-rank(b)).slice(0,8)){
     const row=document.createElement('li'), b=textEl('button',p.name+(p.kn?' · '+p.kn:''));b.type='button';
     b.onclick=()=>{locate(p);list.setAttribute('hidden','');$('search').value=p.name;viewport.focus();};
     row.append(b);list.append(row);
@@ -517,6 +521,10 @@ async function start(){
     atlas=await response.json();
     if(!atlas.tiles?.length || !Array.isArray(atlas.places))throw new Error('Invalid manifest');
   }catch{atlas=fallbackAtlas;}
+  if(atlas.tiles.some(t=>t.id==='lalbagh')){
+    const mapped=atlas.places.find(p=>p.id==='node-'+GLASSHOUSE.node);
+    if(mapped){mapped.name=GLASSHOUSE.name;mapped.featured=true;}
+  }
   central=atlas.tiles.find(t=>t.id==='central')??atlas.tiles.find(t=>!t.overview)??atlas.tiles[0];
   put('snapshot-date',atlas.snapshot);
   loadSearch();setMode(mode);setHour(when);

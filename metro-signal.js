@@ -20,11 +20,14 @@ export function prepareMetroLines(elements){
   if(!f.geometry||(!['subway','light_rail'].includes(rail)&&!['construction','proposed'].includes(rail)))continue;
   if((rail==='construction'||rail==='proposed')&&!kind&&!/metro|mallige|kanaka/i.test(t.name??''))continue;
   if(t.service==='yard'||t.service==='siding'||t.service==='spur')continue;
-  const paused=t['atlas:rail_status']==='construction'||t['atlas:rail_status']==='proposed'||rail==='construction'||rail==='proposed';
-  const w=paused?17:kind?29:18;
+  const notMapped=t['atlas:rail_status']==='construction'||t['atlas:rail_status']==='proposed'||rail==='construction'||rail==='proposed';
   const pts=f.geometry.map(project);let d=0;
   for(let i=1;i<pts.length;i++){
    const [x,z]=pts[i-1],[X,Z]=pts[i],dx=X-x,dz=Z-z,l=Math.hypot(dx,dz);if(l<.25)continue;
+   // BMRCL listed passenger Pink service only south of Suddaguntepalya on the review date.
+   const northPink=kind===4&&(f.geometry[i-1].lat+f.geometry[i].lat)/2>12.929498;
+   const paused=notMapped||northPink||/phase\s*2[ab]\b/i.test(t.name??'');
+   const w=paused?25:kind?49:29;
    const u=dz/l*w,v=-dx/l*w;
    const a=[x-u,15,z-v],b=[x+u,15,z+v],c=[X+u,15,Z+v],e=[X-u,15,Z-v];
    const A=[kind,paused?1:0,0,d],B=[kind,paused?1:0,1,d],C=[kind,paused?1:0,1,d+l],E=[kind,paused?1:0,0,d+l];
@@ -35,8 +38,8 @@ export function prepareMetroLines(elements){
  return {positions,details,segmentCount,labelled};
 }
 export function createMetroSignal(scene){
- const time={value:0};let mesh;
- function ingest(tile,payload){
+ const time={value:0};let mesh,stations;
+ function ingest(tile,payload,places=[]){
   if(tile.id!=='network'||mesh)return;
   const {positions,details,segmentCount,labelled}=prepareMetroLines(payload.elements??[]);
   if(!positions.length)return;
@@ -61,7 +64,13 @@ export function createMetroSignal(scene){
     }`});
   mesh=new T.Mesh(g,m);mesh.visible=false;mesh.renderOrder=2;
   mesh.userData={segmentCount,labelled};scene.add(mesh);
+  const unique=places.filter(p=>p.category==='metro');
+  const geo=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(unique.flatMap(p=>{const [x,z]=project(p);return [x,18,z];}),3));
+  const dots=new T.ShaderMaterial({transparent:true,depthWrite:false,vertexShader:
+   'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_PointSize=4.2;}',
+   fragmentShader:'void main(){float a=1.-smoothstep(.26,.48,length(gl_PointCoord-.5));gl_FragColor=vec4(vec3(.92,.91,.87),a*.68);}'});
+  stations=new T.Points(geo,dots);stations.renderOrder=3;stations.visible=false;scene.add(stations);
  }
- function update(enable,t){if(mesh){mesh.visible=enable;time.value=t;}}
+ function update(enable,t){if(mesh){mesh.visible=enable;stations.visible=enable;time.value=t;}}
  return {ingest,update,get counts(){return mesh?.userData??{segmentCount:0,labelled:0};}};
 }

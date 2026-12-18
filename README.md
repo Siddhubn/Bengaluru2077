@@ -1,16 +1,16 @@
-**[Explore Bengaluru 2077 live](https://siddhubn.github.io/Bengaluru2077/)**
+**[Watch City Signal live](https://siddhubn.github.io/Bengaluru2077/)** · **[Open the interactive atlas](https://siddhubn.github.io/Bengaluru2077/?view=explore)**
 
-# Bengaluru 2077 · City Atlas
+# Bengaluru 2077 · City Signal
 
-Explore Bengaluru’s real street grid, buildings, metro corridors, lakes and parks in a real-time 3D atlas. Switch from geographic colors to a neon night view, inspect mapped features, or follow a landmark tour.
+Watch Bengaluru assemble layer by layer in a nine-chapter, 125-second film rendered in your browser. Follow the streets of Whitefield and MG Road, look across the metro network and Ulsoor Lake, then approach a detailed exterior of Vidhana Soudha. Pause, scrub, or leave the film and explore the same map.
 
-- **Compare views:** Ten styles include Reality, After Dark, Hologram, Metro, Green City and Density. City Awakens and Urban Pulse animate the map, not a video.
-- **Find places:** Search mapped landmarks and stations by source labels, including Kannada where available. Inspect building tags and measure straight-line distances or approximate areas.
-- **Keep the view:** Share the camera and mode in a link, or download an attributed PNG postcard. Natural and Blueprint can show surface relief from Copernicus DEM.
+![Vidhana Soudha in the City Signal browser renderer](signal-vidhana-soudha.jpg)
 
-![The interactive atlas in After Dark mode](atlas-after-dark.jpg)
+- **Watch:** Play the film or jump to a chapter. **Frame** downloads an attributed PNG. Reduced-motion settings give you still chapters with no autoplay.
+- **Explore:** Search 4,877 mapped places, inspect buildings, switch styles, measure distances or approximate areas, and share the current view. Architectural Scan adds fine footprint edges and procedural landmark detail.
+- **Built on real geography:** Three.js, WebGL 2, custom GLSL and compressed OpenStreetMap data. The film does not play a video and uses no live map API.
 
-[See the Natural view with Copernicus surface shading](atlas-natural.jpg).
+[Scene gallery and technical notes](CITY-SIGNAL.md) · [Architecture and measurements](Atlas-report.md) · [Data provenance](Map-data.md)
 
 ## Run it
 
@@ -36,4 +36,5 @@ This is a **dated snapshot**, not a navigable street-level replica or live traff
     npm test
     python3 -m pip install playwright
     python3 -m playwright install chromium
-    python3 verify-atlas-browser.py --url http://localhost:8000/
+    python3 verify-city-signal.py --url http://localhost:8000/
+    python3 verify-atlas-browser.py --url http://localhost:8000/?view=explore
