@@ -52,7 +52,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  const camera=new T.PerspectiveCamera(61,1,.06,1050);const fog=new T.FogExp2(0x99aba0,.0021);scene.fog=fog;
  const sun=new T.DirectionalLight(0xffe9b2,3.0);sun.position.set(-190,150,-110);scene.add(sun);
  const ambient=new T.HemisphereLight(0xc9e3d4,0x726657,2.15);scene.add(ambient);
- const surfaces=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.97,side:T.DoubleSide});
+ const surfaces=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.97,side:T.DoubleSide,polygonOffset:!!city,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
  surfaces.onBeforeCompile=shader=>{
   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vAsphalt;').replace('#include <begin_vertex>','#include <begin_vertex>\nvAsphalt=position.xz;');
   shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vAsphalt;').replace('#include <color_fragment>',`#include <color_fragment>
@@ -63,7 +63,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   diffuseColor.rgb *= 1.0 + (grain-.5)*.14*fade + asphaltTone*.034;
   `);
  };
- const marking=new T.MeshBasicMaterial({color:0xcec7a4,side:T.DoubleSide});
+ const marking=new T.MeshBasicMaterial({color:0xcec7a4,side:T.DoubleSide,polygonOffset:!!city,polygonOffsetFactor:-2,polygonOffsetUnits:-4});
  const buildings=new T.MeshStandardMaterial({vertexColors:true,roughness:.9});
  buildings.onBeforeCompile=shader=>{
   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nattribute float facadeStyle; varying float vFacade; varying vec3 vRidePosition; varying vec3 vRideNormal;').replace('#include <begin_vertex>','#include <begin_vertex>\nvRidePosition=position; vRideNormal=normal; vFacade=facadeStyle;');
@@ -89,7 +89,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  const [minX,minZ,maxX,maxZ]=world.bounds, step=city?10000:30;
  const plane=new T.PlaneGeometry(maxX-minX+360,maxZ-minZ+360,Math.ceil((maxX-minX+360)/step),Math.ceil((maxZ-minZ+360)/step));
  plane.rotateX(-Math.PI/2);plane.translate((minX+maxX)/2,0,(minZ+maxZ)/2);
- const points=plane.getAttribute('position');for(let i=0;i<points.count;i++)points.setY(i,heightAt(points.getX(i),points.getZ(i))-.055);
+ const points=plane.getAttribute('position');for(let i=0;i<points.count;i++)points.setY(i,heightAt(points.getX(i),points.getZ(i))-(city?.28:.055));
  plane.computeVertexNormals();
  const groundMaterial=new T.MeshStandardMaterial({color:0x65745a,roughness:1});
  // Terrain openings are local to mapped receivable underpass decks. Other
@@ -360,7 +360,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   landscape(t.greens,0x526b43,.002,group);landscape(t.water,0x376474,.023,group);
   drawDecks(t,line);
   if(line.m.length)group.add(mesh(line.m,marking));
-  if(line.r.length)group.add(mesh(line.r,surfaces,line.rc));
+  if(line.r.length){const asphalt=mesh(line.r,surfaces,line.rc);asphalt.frustumCulled=false;group.add(asphalt);}
   scene.add(group);district.set(t.id,{tile:t,group});
  }
  function prepareShells(t:BuildingTile){
