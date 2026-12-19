@@ -93,7 +93,7 @@ export function createParkCanopy(scene){
     group,
     ingest(id,data){
       if (!accepted.has(id)||tiles.has(id))return 0;
-      const trees=sampleParkCanopy(data);
+      const trees=Array.isArray(data.samples)?data.samples:sampleParkCanopy(data);
       if(!trees.length)return 0;
       const parts=new T.Group(),crown=new T.InstancedMesh(leaves,material,trees.length*2),
         bark=new T.InstancedMesh(trunk,material,trees.length);

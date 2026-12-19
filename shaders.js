@@ -32,7 +32,7 @@ export function palette(i){
 export function material(layer) {
   const id=['ground','buildings','roads','metro','green','water','density','edges'].indexOf(layer);
   return new T.ShaderMaterial({
-    side:T.DoubleSide, uniforms:{...shared,uLayer:{value:id},uActive:{value:0},uHideDetail:{value:-1}},
+    side:T.DoubleSide, uniforms:{...shared,uLayer:{value:id},uEconomy:{value:0},uActive:{value:0},uHideDetail:{value:-1}},
     transparent:false,
     vertexShader:`
     attribute vec4 details;
@@ -60,7 +60,7 @@ export function material(layer) {
       gl_Position=projectionMatrix*view;
     }`,
     fragmentShader:`
-    uniform float uTime,uDay,uMotion,uReveal,uPulse,uSelected,uActive,uHideDetail;
+    uniform float uTime,uDay,uMotion,uReveal,uPulse,uSelected,uActive,uHideDetail,uEconomy;
     uniform int uLayer,uMode;
     uniform vec3 uLand,uBase,uAccent,uRoad,uRail,uGreen,uWater,uFog;
     uniform vec2 uCenter;
@@ -164,7 +164,7 @@ export function material(layer) {
         c+=silver*glint*.145;
       }
       if(uLayer==6)c=mix(dark,fire(v.z),.43)+silver*grid(150.)*.075;
-      float shell=exp(-abs(r-uPulse)*.024)*step(0.,uPulse);
+      float shell=uPulse>=0.?exp(-abs(r-uPulse)*.024):0.;
       float born=uSignalPhase<.999&&uLayer!=0?exp(-max(0.,p)*18.)*.75:0.;
       c+=warm*(shell*.48+born*.36);
       if(uSelected>=0. && uActive>.5 && abs(v.x-uSelected)<.2)c=mix(c,warm,.72);
@@ -187,7 +187,7 @@ export function material(layer) {
       vec3 c=uLand;
       float alpha=1.;
       float dist=length(world.xz-uCenter);
-      float sweep=exp(-abs(dist-uPulse)*.016)*step(0.,uPulse);
+      float sweep=uPulse>=0.?exp(-abs(dist-uPulse)*.016):0.;
       float night=1.-uDay;
       if(uLayer==0){
         float large=grid(250.);float small=grid(50.);
@@ -217,17 +217,24 @@ export function material(layer) {
         }
         float roof=v.y;
         float height=clamp(v.w/65.,0.,1.);
-        float horizontal=1.-smoothstep(.08,.25,abs(fract(world.y/3.1)-.5));
-        float vertical=1.-smoothstep(.10,.26,abs(fract((world.x+world.z*.73)/4.4)-.5));
-        float windows=horizontal*vertical*step(5.5,world.y)*step(.25,fract(sin(floor((world.x+world.z*.73)/4.4)*12.9898+floor(world.y/3.1)*.7)*43758.5));
         float lip=1.-smoothstep(.4,1.8,v.w-world.y);
         c=mix(uBase*.60,uAccent,roof*.48+height*.18)*light;
         if(uMode==1) {
           c*=.66+uDay*.35;
+          float windows=0.;
+          // Windows are only visible on nearby neon facades; skipping the
+          // sub-pixel patterns at distance also removes temporal shimmer.
+          if(uEconomy<.5&&roof<.99&&world.y>=5.5&&dep<1900.){
+            float row=world.y/3.1,col=(world.x+world.z*.73)/4.4;
+            float horizontal=1.-smoothstep(.08,.25,abs(fract(row)-.5));
+            float vertical=1.-smoothstep(.10,.26,abs(fract(col)-.5));
+            windows=horizontal*vertical*step(.25,fract(sin(floor(col)*12.9898+floor(row)*.7)*43758.5))*(1.-smoothstep(900.,1900.,dep));
+          }
           c+=uAccent*(windows*(1.-roof)*(.12+.33*night)+lip*(1.-roof)*.68);
           c+=vec3(.15,.31,.38)*roof*.18;
         }
         if(uMode==2) {
+          float horizontal=1.-smoothstep(.08,.25,abs(fract(world.y/3.1)-.5));
           c+=uAccent*(lip*.85+horizontal*.24+exp(-abs(mod(world.y-uTime*8.*uMotion,34.)-17.)*.30)*.38);
           alpha=mix(.58,.83,lip);
         }

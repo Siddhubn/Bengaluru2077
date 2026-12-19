@@ -21,3 +21,7 @@ for tile in manifest["tiles"]:
     tile["url"]=after
 manifest["version"]=digest.hexdigest()[:16]
 (args.output/"atlas-data.json").write_text(json.dumps(manifest,ensure_ascii=False,separators=(",",":"))+"\n")
+
+# Progressive boot: the full place index is not needed to display the first map.
+layout={**manifest,"places":[p for p in manifest["places"] if p.get("featured") or p.get("category")=="metro"]}
+(args.output/"atlas-layout.json").write_text(json.dumps(layout,ensure_ascii=False,separators=(",",":"))+"\n")
