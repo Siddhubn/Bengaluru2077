@@ -1,0 +1,68 @@
+/* Input and layout are independent: a phone with a keyboard can use either layout. */
+.ride {
+ --ride-left: max(10px, env(safe-area-inset-left, 0px));
+ --ride-right: max(10px, env(safe-area-inset-right, 0px));
+ --ride-bottom: max(8px, env(safe-area-inset-bottom, 0px));
+}
+.ride[data-input=touch] {--touch-bottom:calc(var(--ride-bottom) + 26px);--above-touch:calc(var(--touch-bottom) + 72px)}
+.ride[data-input=touch] .touch {
+ position:absolute;left:var(--ride-left);right:var(--ride-right);bottom:var(--touch-bottom);
+ display:flex;align-items:end;justify-content:space-between;gap:7px;pointer-events:none;z-index:1;
+}
+.ride[data-input=touch] .touch>div {display:flex;gap:6px;pointer-events:auto;}
+.ride[data-input=touch] .touch button {
+ pointer-events:auto;touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;
+ display:grid;align-content:center;justify-items:center;flex-shrink:0;
+ min-width:clamp(48px,13vw,76px);min-height:62px!important;padding:3px 8px!important;
+ border:1px solid #a7c2ad9b;border-radius:10px;color:#eefcee;background:#182820ec;line-height:1.05;
+}
+.ride[data-input=touch] .touch button:focus-visible {outline:2px solid #fdffdf;outline-offset:2px}
+.ride[data-input=touch] .touch button[data-action=left],
+.ride[data-input=touch] .touch button[data-action=right] {font-size:1.47rem}
+.ride[data-input=touch] .touch button[data-action=go] {background:#bbf798;color:#102419;font-weight:750;font-size:1.1rem}
+.ride[data-input=touch] .touch button[data-action=brake-reverse] {background:#452b23;color:#ffdbc6;border-color:#cf997da1;font-weight:680}
+.ride[data-input=touch] .touch button[data-action=brake-reverse] small {font-size:.61rem;margin-top:3px;color:#ffdbc6}
+.ride[data-input=touch] .touch button[data-held=true] {box-shadow:inset 0 0 0 2px #eafaaf;filter:brightness(.84)}
+.ride[data-input=touch] .touch button:disabled {opacity:.46}
+.ride[data-input=touch] .touch button.touch-recover {min-width:44px;min-height:44px!important;font-size:1.35rem}
+.ride[data-input=touch] .instructions {display:none}
+.ride[data-input=keyboard] .instructions {display:block}
+.ride[data-input=touch] .speed,.ride[data-input=touch] .navmap {bottom:var(--above-touch)}
+.ride[data-input=touch] .speed {left:var(--ride-left)}
+.ride[data-input=touch] .navmap,.ride .ride-credit {right:var(--ride-right)}
+.ride[data-input=touch] .ride-boundary {bottom:var(--above-touch)}
+.ride[data-input=touch] .ride-credit {bottom:var(--ride-bottom);max-width:calc(100% - var(--ride-left) - var(--ride-right));line-height:1.15;text-align:right}
+.ride[data-input=touch] .ride-canvas {touch-action:none}
+.ride[data-input=touch] .building-view-banner {bottom:var(--above-touch)}
+.ride[data-input=touch] .ride-setup {z-index:3;overflow:auto}
+
+@media (max-width:759px) {
+ .ride {min-height:420px;--ride-top:8px}
+ .ride .sector-tag {top:var(--ride-top);left:var(--ride-left);max-width:38%;}
+ .ride .road-nearby {margin:4px 0;font-size:.65rem}
+ .ride .ride-actions {top:var(--ride-top);right:var(--ride-right);max-width:calc(60% - var(--ride-right));gap:4px}
+ .ride[data-input=touch] .ride-actions button,.ride[data-input=touch] .ride-actions a {
+  min-height:44px!important;padding:3px 6px!important;font-size:.69rem;line-height:1.08;
+ }
+ .ride[data-input=touch] .ride-setup,.ride[data-input=touch] .street-details {
+  top:140px;right:var(--ride-right);max-height:calc(100% - 224px);width:min(315px,calc(100% - var(--ride-left) - var(--ride-right)));
+ }
+ .ride[data-input=touch] .ride-setup select,.ride[data-input=touch] .navmap select {min-height:32px;font-size:16px}
+ .ride[data-input=touch] .navmap {width:min(140px,37%);}
+ .ride[data-input=keyboard] .instructions {left:var(--ride-left);right:var(--ride-right);bottom:30px;line-height:1.6}
+ .ride[data-input=keyboard] .speed,.ride[data-input=keyboard] .navmap {bottom:112px}
+}
+@media (orientation:landscape) and (max-height:519px) {
+ .ride[data-input=touch] {min-height:275px;height:calc(100dvh - 54px);}
+ .ride[data-input=touch] .ride-actions {top:8px;right:var(--ride-right);max-width:56%}
+ .ride[data-input=touch] .ride-actions button,.ride[data-input=touch] .ride-actions a {min-height:44px!important}
+ .ride[data-input=touch] .sector-tag {left:var(--ride-left);top:8px;max-width:38%}
+ .ride[data-input=touch] .ride-setup,.ride[data-input=touch] .street-details {
+  top:102px;right:var(--ride-right);max-height:calc(100% - 120px);overflow:auto;
+ }
+ .ride[data-input=touch] .navmap {width:116px;}
+ .ride[data-input=touch] .navmap canvas {max-height:75px;object-fit:contain}
+ .ride[data-input=touch] .navmap small,.ride[data-input=touch] .sector-tag .road-nearby {display:none}
+ .ride[data-input=touch] .touch button {min-height:55px!important}
+ .ride[data-input=touch] .touch button.touch-recover {min-height:44px!important}
+}
