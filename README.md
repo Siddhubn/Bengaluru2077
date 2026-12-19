@@ -1,28 +1,31 @@
 **[Watch City Signal live](https://siddhubn.github.io/Bengaluru2077/)** · **[Open the interactive atlas](https://siddhubn.github.io/Bengaluru2077/?view=explore)**
 
-# Bengaluru 2077 · City Signal
+# Bengaluru 2077
 
 Watch Bengaluru assemble layer by layer in a nine-chapter, 125-second film rendered in your browser. Follow the streets of Whitefield and MG Road, look across the metro network and Ulsoor Lake, then approach a detailed exterior of Vidhana Soudha. Pause, scrub, or leave the film and explore the same map.
 
 ![Vidhana Soudha in the City Signal browser renderer](signal-vidhana-soudha.jpg)
 
 - **Watch:** Play the film or jump to a chapter. **Frame** downloads an attributed PNG. Reduced-motion settings give you still chapters with no autoplay.
-- **Explore:** Search 4,877 mapped places, inspect buildings, switch styles, measure distances or approximate areas, and share the current view. Architectural Scan adds fine footprint edges and procedural landmark detail.
+- **Explore:** Orbit, fly a drone camera, walk a rendered street reconstruction, or switch to a north-up orthographic map. Search 4,877 indexed places and coordinates. Share the camera, view and visible layers.
+- **Inspect and measure:** Check OSM IDs and height provenance, measure a path or polygon and export GeoJSON. Compare two mapped sectors or find indexed amenities within a straight-line radius.
+- **Try a concept:** Draw hypothetical corridors, stations and parks over an unchanged source map. Toggle, undo, redo, and import or export the overlay.
+- **Bengaluru now:** Match local daylight or request an attributed Open-Meteo forecast-model sample. Neither is a live traffic or train feed.
 - **Built on real geography:** Three.js, WebGL 2, custom GLSL and compressed OpenStreetMap data. The film does not play a video and uses no live map API.
 
-[Scene gallery and technical notes](CITY-SIGNAL.md) · [Architecture and measurements](Atlas-report.md) · [Data provenance](Map-data.md)
+[Scene gallery and technical notes](CITY-SIGNAL.md) · [Digital twin coverage and validation](DIGITAL-TWIN.md) · [Architecture](Atlas-report.md) · [Data provenance](Map-data.md)
 
 ## Run it
 
     python3 -m http.server 8000
 
-Open [localhost:8000](http://localhost:8000/) with WebGL 2. Drag to orbit, right-drag to pan, and scroll or pinch to zoom. Focus the map to use the arrow keys; **Ctrl/Cmd + K** opens search. Press **Escape** to stop a tour or skip the intro. If WebGL is unavailable, place search and source links still work.
+Open [localhost:8000](http://localhost:8000/) with WebGL 2. Drag to orbit, right-drag to pan, and scroll or pinch to zoom. Focus the map to use the arrow keys; **Ctrl/Cmd + K** opens search. Press **Escape** to stop a tour or skip the intro. If WebGL is unavailable, place search, sector comparison, source links and a film excerpt are still available.
 
 No API keys, backend, package installation or build step are required to serve the site. GitHub Pages automatically publishes the repository root from main.
 
 ## How it works
 
-Three.js r170 batches OpenStreetMap geometry into WebGL 2 meshes. A module worker projects coordinates and triangulates buildings. Custom GLSL handles lighting, rail and road accents, radar, elevation shading and density. The app progressively loads detail windows, caches data in IndexedDB, and releases inactive geometry. A generalized network connects the windows without downloading the entire raw map.
+Three.js r170 batches OpenStreetMap geometry into WebGL 2 meshes with continuous road and rail strips and relative bridge/tunnel separation. A module worker projects coordinates and triangulates buildings. Custom GLSL handles lighting, rail and road accents, radar, elevation shading and density. The app progressively loads detail windows, caches data in IndexedDB, and releases inactive geometry. A generalized network connects the windows without downloading the entire raw map.
 
 ## Data and limits
 
@@ -37,4 +40,5 @@ This is a **dated snapshot**, not a navigable street-level replica or live traff
     python3 -m pip install playwright
     python3 -m playwright install chromium
     python3 verify-city-signal.py --url http://localhost:8000/
+    python3 verify-digital-twin.py --url http://localhost:8000/
     python3 verify-atlas-browser.py --url http://localhost:8000/?view=explore

@@ -3,6 +3,11 @@ import {OrbitControls} from './OrbitControls.js';
 import {ORIGIN,project,inverse,distance,polygonArea,inside} from './geo.js';
 import {getTile,workerClient} from './tile-store.js';
 import {material,modes,palette,shared,palettes} from './shaders.js';
+import {parseCoordinates, measurePath, measurePolygon, measurementGeoJSON, discoverNearby} from './twin-analysis.js';
+import {createSectorPanel} from './twin-sector-panel.js';
+import {createTwinCamera,encodeTwinView,readTwinView} from './twin-camera.js';
+import {createWeatherFeed,formatLocalTime,localSunHour,solarPosition,WEATHER_ATTRIBUTION} from './twin-weather.js';
+import {createSketchbook,validateSketch,SCENARIO_POINTS} from './twin-scenario.js';
 import {createCitySignal} from './signal.js';
 import {createCityActivity} from './signal-activity.js';
 import {createParkCanopy} from './park-canopy.js';
@@ -16,6 +21,9 @@ const viewport=$('viewport');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 shared.uMotion.value=reduced?0:1;
 const q=new URLSearchParams(location.search);
+const layerInputs=[...document.querySelectorAll('[data-layer]')];
+const sharedView=readTwinView(q,layerInputs.map(input=>input.dataset.layer));
+if(sharedView.layers)layerInputs.forEach(input=>{input.checked=sharedView.layers.has(input.dataset.layer);});
 const num=(v,d,min,max)=>v!=null && v!=='' && Number.isFinite(Number(v)) ? Math.max(min,Math.min(max,Number(v))):d;
 document.body.dataset.signal=q.has('view')||q.has('mode')||q.has('lat')||q.has('lon')?'explore':'ready';
 let mode=[...modes,'signal'].includes(q.get('mode'))?q.get('mode'):'neon';
@@ -23,7 +31,9 @@ let when=num(q.get('hour'),20,0,24);
 const location0={lat:num(q.get('lat'),ORIGIN[0],12.73,13.25),lon:num(q.get('lon'),ORIGIN[1],77.36,77.89)};
 const selected={key:null,index:-1};
 const cache=new Map(), busy=new Map(), tileErrors=new Map();
-let surface,atlas, central, renderer, orbit,camera,scene, build, signal,landmark,glasshouse,activity,canopy,metroSignal,positionTween,touring,introStarted=-1,pulseStarted=-1;
+let scenarioActive=false,scenarioDraft=[],scenarioMesh;
+const sketches=createSketchbook();
+let navigation,surface,atlas, central, renderer, orbit,camera,scene, build, signal,landmark,glasshouse,activity,canopy,metroSignal,positionTween,touring,introStarted=-1,pulseStarted=-1;
 let autoScale=1,slowIntervals=0,renderedAt=0,last=0,lastSeek=-Infinity,lastStats=-Infinity,lastMove=0,frames=0,tileHits=0,firstFrame=null,previousMapKey='';
 let measure=false, measured=[], dragDistance=0, pointerDown=null,contextLost=false;
 const layerNames={buildings:'Building',roads:'Road',metro:'Rail corridor',green:'Green space',water:'Water feature'};
@@ -140,9 +150,9 @@ function setMode(id){
   if(scene){if(shared.uSignal.value>0)scene.background.setHex(0x040405);else scene.background.setHex(palettes[i][0]).multiplyScalar(.58);}
   syncLayers();
 }
-function setHour(value){
+function setHour(value,daylight){
   lastMove=clock();when=Number(value);
-  shared.uDay.value=Math.max(.02,Math.sin((when-6)/12*Math.PI));
+  shared.uDay.value=daylight??Math.max(.02,Math.sin((when-6)/12*Math.PI));
   if($('sun'))$('sun').value=when;
   const minutes=Math.round(when*60);
   put('sun-text',String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0'));
@@ -151,12 +161,13 @@ function quality() {
   if(!renderer)return;
   const chosen=$('quality')?.value||'auto';
   const touch=matchMedia('(pointer: coarse)').matches;
-  const limit=({low:.75,medium:1,high:1.5,ultra:2.25})[chosen]??(touch?1:1.4);
+  const limit=({battery:.55,low:.75,medium:1,high:1.5,ultra:2.25})[chosen]??(touch?1:1.4);
   const ratio=Math.min(limit,devicePixelRatio||1)*(chosen==='auto'?autoScale:1);
   renderer.setPixelRatio(ratio);
   renderer.setSize(viewport.clientWidth,viewport.clientHeight,false);
 }
 function focus(target,d=1450,az=orbit.getAzimuthalAngle(),tilt=Number($('tilt')?.value??55)){
+  if(['street','drone'].includes(navigation?.mode))setCameraMode('orbit');
   const theta=(90-tilt)*Math.PI/180+.23;
   const delta=new T.Vector3().setFromSphericalCoords(d,theta,az);
   const end=target.clone().add(delta);
@@ -238,11 +249,18 @@ function seek(at){
 function selectAt(clientX,clientY){
   if(!renderer||!cache.size)return;
   const rect=renderer.domElement.getBoundingClientRect(),r=new T.Raycaster();
-  r.setFromCamera(new T.Vector2((clientX-rect.left)/rect.width*2-1,1-(clientY-rect.top)/rect.height*2),camera);
-  if(measure){
+  r.setFromCamera(new T.Vector2((clientX-rect.left)/rect.width*2-1,1-(clientY-rect.top)/rect.height*2),navigation.renderCamera());
+  if(measure||scenarioActive){
     const hit=r.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),0),new T.Vector3());
     if(!hit)return;
-    if(measured.length===4)measured=[];
+    if(scenarioActive){
+      const here=worldPoint(hit.x,hit.z);
+      if(!inside(here,[12.73,77.36,13.25,77.89])){put('scenario-status','Stay inside the Bengaluru atlas extent.');return;}
+      if($('scenario-kind').value==='station')scenarioDraft=[here];
+      else if(scenarioDraft.length<SCENARIO_POINTS)scenarioDraft.push(here);
+      drawScenario();return;
+    }
+    if(measured.length>=48){status('Measurement is limited to 48 points. Undo or start again.');return;}
     measured.push(hit);
     updateMeasure();return;
   }
@@ -257,15 +275,28 @@ function selectAt(clientX,clientY){
   const rows=[['Coordinates',f.lat.toFixed(5)+', '+f.lon.toFixed(5)]];
   if(f.type==='relation'&&f.id===VIDHANA.osmId&&shared.uSignal.value>0)rows.push(['3D model',VIDHANA.label]);
   if(f.area>0)rows.push(['Footprint',Math.round(f.area).toLocaleString()+' m² (approx.)']);
+  const sourceTile=cache.get(id).tile;
+  rows.push(['Source','OpenStreetMap snapshot · '+String(atlas.snapshot)],['Source ID',f.type+' '+f.id]);
+  if(f.heightConfidence)rows.push(['Height confidence',f.heightConfidence]);
+  if(f.minHeight>0)rows.push(['Minimum height',f.minHeight.toFixed(1)+' m']);
+  if(f.roofShape)rows.push(['Roof',f.roofShape+(f.roofRendered===f.roofShape?' · '+(f.roofHeightBasis??'representative form'):' · tag only')]);
+  if(f.width>0)rows.push(['Corridor width',f.width.toFixed(1)+' m · '+f.widthBasis]);
+  if(f.grade&&f.grade!=='Surface')rows.push(['Vertical position',f.grade+' · '+f.y.toFixed(1)+' m relative · '+f.gradeBasis]);
+  if(f.length>0)rows.push(['Geometry length',f.length.toFixed(0)+' m · not a route']);
+  if(sourceTile?.label)rows.push(['Coverage window',sourceTile.label]);
   if(f.height)rows.push(['Height',f.height.toFixed(1)+' m'],['Height source',f.basis],['Floors',f.tags['building:levels']??'Not tagged']);
-  if(f.tags.highway)rows.push(['Road class',f.tags.highway.replaceAll('_',' ')]);
+  if(f.tags.highway)rows.push(
+    ['Road class',f.tags.highway.replaceAll('_',' ')],['Surface',f.tags.surface??'Not in this snapshot'],
+    ['One way',f.tags.oneway??'Not in this snapshot'],['Lanes',f.tags.lanes??'Not in this snapshot'],
+    ['Speed limit',f.tags.maxspeed??'Not in this snapshot'],
+    ['Structure',f.tags.bridge&&f.tags.bridge!=='no'?'Bridge tag':f.tags.tunnel&&f.tags.tunnel!=='no'?'Tunnel tag':'Not tagged']);
   if(f.tags.railway)rows.push(['OSM rail tag',f.tags.railway],['Service status','Not independently verified']);
   selectionPanel(title,layerNames[f.layer]||'Mapped feature',rows,'https://www.openstreetmap.org/'+f.type+'/'+f.id);
 }
 const showFallback=reason=>{
   if(!renderer){document.body.dataset.signal='explore';$('signal-open').disabled=true;}
   put('fallback-reason',reason);if($('fallback'))$('fallback').hidden=false;status(reason);document.body.dataset.fallback='true';
-  if(!renderer)document.querySelectorAll('#intro,#pulse,#measure,#reset,#fullscreen,#postcard,#tour,#tour-toggle,#quality,#tilt,#sun,#xray,[data-mode],[data-layer]').forEach(el=>{el.disabled=true;});
+  if(!renderer)document.querySelectorAll('#intro,#pulse,#measure,#measure-start,#reset,#fullscreen,#postcard,#tour,#tour-toggle,#quality,#tilt,#sun,#xray,#camera-mode,#camera-fov,#confidence,#scenario-draw,#scenario-import,[data-mode],[data-layer]').forEach(el=>{el.disabled=true;});
 };
 function map2d(){
   const c=$('minimap');if(!c?.getContext||!atlas)return;
@@ -294,23 +325,148 @@ function map2d(){
   };
 }
 let measureLine;
+function measurementPoints(){return measured.map(p=>worldPoint(p.x,p.z));}
+function toggleMeasure(enabled){
+  if(!renderer)return;
+  if(enabled&&scenarioActive)cancelScenario();
+  measure=enabled;stage.place=null;positionTween=null;measured=[];
+  $('measure').setAttribute('aria-pressed',String(measure));viewport.classList.toggle('measuring',measure);
+  put('measure-start',measure?'Finish':'Start');updateMeasure();
+}
 function updateMeasure(){
-  if(measureLine){scene.remove(measureLine);measureLine.geometry.dispose();measureLine.material.dispose();measureLine=null;lastMove=clock();}
-  if(!measured.length)return;
-  const points=measured.map(p=>p.clone().setY(4));
-  if(points.length>2)points.push(points[0]);
-  const geo=new T.BufferGeometry().setFromPoints(points);
+  if(measureLine){scene.remove(measureLine);measureLine.geometry.dispose();measureLine.material.dispose();measureLine=null;}
   lastMove=clock();
-  measureLine=new T.Line(geo,new T.LineBasicMaterial({color:0xffc466,depthTest:false}));measureLine.renderOrder=4;scene.add(measureLine);
-  const lng=measured.map(p=>worldPoint(p.x,p.z));
-  const rows=lng.length>=2?[['Last segment',distance(lng.at(-2),lng.at(-1)).toFixed(1)+' m']]:[];
-  if(lng.length>=3)rows.push(['Area',Math.round(polygonArea(measured.map(p=>[p.x,p.z]))).toLocaleString()+' m² (approx.)']);
-  selectionPanel('Measure map','Click up to four points. This is not a navigable route.',rows);
+  if(!renderer)return;
+  const polygon=$('measure-kind').value==='area',lng=measurementPoints();
+  const path=measurePath(lng),area=polygon?measurePolygon(lng):null;
+  $('measure-undo').disabled=!measured.length;
+  $('measure-export').disabled=polygon?!(area?.areaM2>0):measured.length<2;
+  if(!measured.length){if(measure)selectionPanel('Measure map','Click the map or focus it and press Enter to add a point at the screen centre. Up to 48. Straight-line geometry, not routing.');return;}
+  const points=measured.map(p=>p.clone().setY(4));if(polygon&&points.length>2)points.push(points[0]);
+  measureLine=new T.Line(new T.BufferGeometry().setFromPoints(points),new T.LineBasicMaterial({color:0xffc466,depthTest:false}));measureLine.renderOrder=4;scene.add(measureLine);
+  const fmt=m=>m>=1000?(m/1000).toFixed(3)+' km':m.toFixed(1)+' m';
+  const rows=[['Points',String(lng.length)],['Last coordinate',lng.at(-1).lat.toFixed(6)+', '+lng.at(-1).lon.toFixed(6)]];
+  if(lng.length>=2){
+    rows.push(['Path distance',fmt(path.totalM)]);
+    if(Number.isFinite(path.bearingDeg))rows.push(['Last-segment bearing',path.bearingDeg.toFixed(1)+'°']);
+    const a=elevationAt(lng[0]),b=elevationAt(lng.at(-1));
+    if(a!=null&&b!=null)rows.push(['Surface difference',(b-a).toFixed(0)+' m (Copernicus DSM)']);
+  }
+  if(polygon&&lng.length>=3){
+    rows.push(['Polygon area',area?.areaM2!=null?Math.round(area.areaM2).toLocaleString()+' m² (approx.)':'Invalid polygon: check for crossing segments']);
+    if(area?.areaM2!=null)rows.push(['Perimeter',fmt(area.perimeterM)]);
+  }
+  selectionPanel('Measure map','Straight-line geometry. Surface samples include buildings and vegetation.',rows);
+}
+function exportMeasurement(){
+  const data=measurementGeoJSON(measurementPoints(),{polygon:$('measure-kind').value==='area'});
+  if(!data)return;
+  saveGeoJSON(data,'bengaluru2077-measurement.geojson');
+}
+function saveGeoJSON(data,filename){
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/geo+json'}));
+  const link=document.createElement('a');link.href=url;link.download=filename;link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),5000);
+}
+function cancelScenario(){
+  scenarioActive=false;scenarioDraft=[];
+  viewport.classList.toggle('measuring',measure);
+  drawScenario();
+}
+function setupScenario(){
+  scenarioMesh=new T.Group();scene.add(scenarioMesh);
+  const badge=textEl('span','HYPOTHETICAL OVERLAY','twin-scenario-badge');
+  badge.id='scenario-badge';badge.hidden=true;viewport.append(badge);
+  on('scenario-draw','click',()=>{
+    if(scenarioActive){cancelScenario();return;}
+    if(measure)toggleMeasure(false);
+    $('scenario-visible').checked=true;scenarioActive=true;
+    viewport.classList.add('measuring');drawScenario();
+  });
+  on('scenario-kind','change',()=>{scenarioDraft=[];drawScenario();});
+  on('scenario-add','click',()=>{
+    const kind=$('scenario-kind').value;
+    if(!sketches.add(kind,scenarioDraft)){put('scenario-status','Cannot add the geometry, or this scenario already has 30 concepts.');return;}
+    cancelScenario();
+  });
+  on('scenario-back','click',()=>{scenarioDraft.pop();drawScenario();});
+  on('scenario-undo','click',()=>{sketches.undo();drawScenario();});
+  on('scenario-redo','click',()=>{sketches.redo();drawScenario();});
+  on('scenario-reset','click',()=>{sketches.reset();cancelScenario();});
+  on('scenario-visible','change',()=>{if(!$('scenario-visible').checked&&scenarioActive)cancelScenario();else drawScenario();});
+  on('scenario-export','click',()=>saveGeoJSON(sketches.export(),'bengaluru2077-hypothetical.geojson'));
+  on('scenario-import','change',async e=>{
+    const f=e.target.files?.[0];if(!f)return;e.target.value='';
+    try{
+      if(f.size>240000)throw new Error('Use an exported GeoJSON under 240 KB.');
+      sketches.replace(JSON.parse(await f.text()));$('scenario-visible').checked=true;cancelScenario();
+    }catch(e){put('scenario-status',e instanceof SyntaxError?'This file is not valid GeoJSON.':e.message);}
+  });
+}
+function drawScenario(){
+  if(!scenarioMesh)return;
+  lastMove=clock();
+  for(const obj of [...scenarioMesh.children]){
+    scenarioMesh.remove(obj);obj.geometry.dispose();obj.material.dispose();
+  }
+  const kind=$('scenario-kind').value,visible=$('scenario-visible').checked;
+  const all=[...sketches.features.map(f=>({...f,draft:false})),
+    ...(scenarioDraft.length?[{kind,points:scenarioDraft,draft:true}]:[])];
+  for(const feature of all){
+    const coords=feature.points.map(p=>worldPos(p).setY(6));
+    const color=feature.draft?0xffd5fb:0xf28bff;
+    if(feature.kind==='station'||coords.length===1){
+      const m=new T.Mesh(new T.RingGeometry(6,10,24).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color,side:T.DoubleSide,depthTest:false,depthWrite:false}));
+      m.position.copy(coords[0]);m.renderOrder=13;scenarioMesh.add(m);continue;
+    }
+    const polygon=feature.kind==='park'&&validateSketch('park',feature.points);
+    if(polygon&&!feature.draft){
+      const xy=coords.map(p=>new T.Vector2(p.x,p.z));
+      const positions=T.ShapeUtils.triangulateShape(xy,[]).flatMap(tri=>tri.flatMap(i=>[coords[i].x,6,coords[i].z]));
+      const fill=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(positions,3));
+      const polygonMesh=new T.Mesh(fill,new T.MeshBasicMaterial({color,transparent:true,opacity:.17,side:T.DoubleSide,depthTest:false,depthWrite:false}));
+      polygonMesh.renderOrder=12;scenarioMesh.add(polygonMesh);
+    }
+    if(polygon)coords.push(coords[0]);
+    const line=new T.Line(new T.BufferGeometry().setFromPoints(coords),
+      new T.LineDashedMaterial({color,dashSize:10,gapSize:4,depthTest:false,depthWrite:false}));
+    line.computeLineDistances();line.renderOrder=13;scenarioMesh.add(line);
+  }
+  scenarioMesh.visible=visible; $('scenario-badge').hidden=!visible||!all.length;
+  const count=sketches.features.length;
+  put('scenario-draw',scenarioActive?'Cancel drawing':'Draw');
+  put('scenario-status',scenarioActive?'Click the map to sketch · '+scenarioDraft.length+' point(s).':
+    count?count+' hypothetical concept(s) · '+(visible?'overlay visible':'source map only'):'No concepts drawn.');
+  $('scenario-add').disabled=!scenarioActive||!validateSketch(kind,scenarioDraft);
+  $('scenario-back').disabled=!scenarioDraft.length;
+  $('scenario-undo').disabled=!sketches.undoable;$('scenario-redo').disabled=!sketches.redoable;
+  $('scenario-reset').disabled=!count;$('scenario-export').disabled=!count;
+}
+function discover(){
+  const list=$('discover-list'),center=orbit?worldPoint(orbit.target.x,orbit.target.z):stage.place??location0;
+  list.replaceChildren();
+  const items=discoverNearby(atlas.places,center,{
+    radiusM:Number($('discover-radius').value),category:$('discover-category').value||undefined,limit:8
+  });
+  if(!items.length)list.append(textEl('li','No indexed places within this radius.'));
+  for(const p of items){
+    const item=document.createElement('li'),button=textEl('button',p.name+' · '+Math.round(p.distanceM)+' m');
+    button.type='button';button.onclick=()=>locate(p);item.append(button);list.append(item);
+  }
 }
 function matches(){
   const key=($('search')?.value??'').trim().toLowerCase();
   if(!key || !atlas){$('results')?.setAttribute('hidden','');return;}
   const list=$('results');list.replaceChildren();
+  const coords=parseCoordinates(key);
+  if(coords){
+    const covered=inside(coords,[12.73,77.36,13.25,77.89]);
+    const row=document.createElement('li');
+    if(covered){const b=textEl('button','Go to '+coords.lat.toFixed(5)+', '+coords.lon.toFixed(5));b.type='button';
+      b.onclick=()=>{locate({...coords,name:'Custom location',category:'Coordinates'});list.hidden=true;viewport.focus();};row.append(b);
+    }else row.textContent='Coordinates are outside this Bengaluru atlas.';
+    list.append(row);list.hidden=false;return;
+  }
   const rank=p=>p.name.toLowerCase()===key||p.kn?.toLowerCase()===key?0:p.name.toLowerCase().startsWith(key)?1:p.featured?2:3;
   for(const p of atlas.places.filter(p=>[p.name,p.kn,p.category].some(label=>label?.toLowerCase().includes(key))).sort((a,b)=>rank(a)-rank(b)).slice(0,8)){
     const row=document.createElement('li'), b=textEl('button',p.name+(p.kn?' · '+p.kn:''));b.type='button';
@@ -357,13 +513,13 @@ function loadSearch(){
 }
 function updateLabels(){
   if(!orbit || !atlas)return;
-  const w=viewport.clientWidth,h=viewport.clientHeight, candidates=[];
+  const w=viewport.clientWidth,h=viewport.clientHeight, candidates=[],displayCamera=navigation.renderCamera();
   for(const p of atlas.places){
     if(p.category==='metro' && mode!=='metro')continue;
     if(!p.featured && p.category!=='metro')continue;
     const pos=worldPos(p);const dist=orbit.target.distanceTo(pos);
     if(dist>Math.min(11000,camera.position.distanceTo(orbit.target)*1.8))continue;
-    pos.y=32;pos.project(camera);
+    pos.y=32;pos.project(displayCamera);
     const x=(pos.x+1)*w/2,y=(1-pos.y)*h/2;
     if(pos.z>1||x<w*(w>760?.23:.16)||x>w*(w>760?.73:.84)||y<68||y>h-65)continue;
     candidates.push({p,x,y,dist});
@@ -388,11 +544,14 @@ function getShare(){
     url.searchParams.set('polar',orbit.getPolarAngle().toFixed(4));
     url.searchParams.set('distance',camera.position.distanceTo(orbit.target).toFixed(1));
   }
-  return url.href;
+  return (navigation?encodeTwinView(url,{...navigation.capture(),layers:layers()}):url).href;
 }
 function postcard(){
   if(!renderer||contextLost||!firstFrame)return;
-  renderer.render(scene,camera);
+  const showScenario=scenarioMesh?.visible;
+  if(scenarioMesh)scenarioMesh.visible=false;
+  renderer.render(scene,signal?.active?camera:navigation.renderCamera());
+  if(scenarioMesh)scenarioMesh.visible=showScenario;
   const source=renderer.domElement,c=document.createElement('canvas');
   c.width=source.width;c.height=source.height;const a=c.getContext('2d');a.drawImage(source,0,0);
   const hasElevation=surface && ['natural','blueprint'].includes(mode);
@@ -441,6 +600,14 @@ function blockIndex(features){
  }
  return bins;
 }
+function streetBlocked(x,z,y){
+  const key=Math.floor(x/64)+':'+Math.floor(z/64);
+  for(const t of cache.values())for(const f of t.blocks.get(key)??[]){
+    const [a,b,c,d]=f.bounds;
+    if(x>a+.25&&x<c-.25&&z>b+.25&&z<d-.25&&y<f.height&&y>=(f.minHeight??0))return true;
+  }
+  return false;
+}
 function guardCamera(p){
  const v=p.clone();
  if(v.y>380)return v;
@@ -477,7 +644,7 @@ function frame(){
     if(p){locate(p);touring.at=now+5;}
     else{touring=null;put('tour-toggle','Start tour');}
   }
-  if(!cin)orbit.update();
+  if(!cin){navigation.tick(now);orbit.update();}
   if(!cin&&now-lastSeek>.36){
     const at=worldPoint(orbit.target.x,orbit.target.z);seek(at);map2d();lastSeek=now;
     if(!stage.place){
@@ -502,8 +669,9 @@ function frame(){
   if(cin?.s?.key==='network')put('signal-data',metroSignal?.counts.segmentCount.toLocaleString()+' metro alignment segments');
   else if(cin?.refresh)put('signal-data',renderer.info.render.triangles.toLocaleString()+' rendered triangles');
 
-  if(cache.size && (cin?.refresh || (animated && now-renderedAt>=1/42)||lastMove>renderedAt||positionTween||!firstFrame)){
-    renderer.render(scene,camera);frames++;renderedAt=clock();
+  const battery=$('quality')?.value==='battery';
+  if(cache.size && (!battery||cin||now-renderedAt>=1/24) && (cin?.refresh || (animated && now-renderedAt>=1/42)||lastMove>renderedAt||positionTween||!firstFrame)){
+    renderer.render(scene,cin?camera:navigation.renderCamera());frames++;renderedAt=clock();
     if(!firstFrame){
       firstFrame=renderedAt;
       if($('signal-watch'))$('signal-watch').disabled=false;
@@ -512,6 +680,59 @@ function frame(){
   }
   if(!cin&&document.body.dataset.signal==='explore')updateLabels();
   if(now-lastStats>=.95)showStats(now);
+}
+function refreshCameraControls(){
+  const id=navigation.mode;
+  $('camera-mode').value=id;document.body.dataset.camera=id;
+  $('twin-motion').hidden=!['street','drone'].includes(id);
+  $('altitude-control').hidden=id!=='drone';
+  if(id==='drone')$('camera-altitude').value=Math.round(camera.position.y);
+  document.querySelectorAll('[data-move="up"],[data-move="down"]').forEach(b=>{b.hidden=id==='street';});
+  $('tilt').disabled=id!=='orbit';
+  put('camera-help',{
+    orbit:'Drag to orbit, right-drag to pan, scroll to zoom.',
+    map:'Orthographic and north-up. Drag to pan, scroll or pinch to zoom.',
+    drone:'Drag to look. Focus the map and use WASD to fly, Q/E to lower or raise altitude.',
+    street:'Rendered street level, not photographs or routing. Drag to look; use WASD or the arrows to move. Obstacles are approximate.'
+  }[id]);
+}
+function setCameraMode(id){
+  if(!navigation)return;
+  positionTween=null;
+  if(navigation.mode!==id)navigation.setMode(id);
+  refreshCameraControls();lastMove=clock();
+}
+function setupConditions(){
+  const feed=createWeatherFeed(), output=$('weather-result');
+  const source=textEl('a',WEATHER_ATTRIBUTION.source);source.href=WEATHER_ATTRIBUTION.sourceUrl;source.rel='noopener noreferrer';
+  const license=textEl('a',WEATHER_ATTRIBUTION.license);license.href=WEATHER_ATTRIBUTION.licenseUrl;
+  function showWeather(value){
+    if(value.status==='not requested')return;
+    if(value.status==='loading'){output.textContent='Requesting an attributed model estimate…';return;}
+    const d=value.data;
+    output.replaceChildren(textEl('p',d?
+      d.condition+' · '+d.temperature.toFixed(1)+' °C · '+d.windSpeed.toFixed(1)+' km/h wind · '+d.precipitation.toFixed(1)+' mm precipitation':
+      'Weather unavailable. The atlas and film work without it.'));
+    if(d)output.append(textEl('p','Central Bengaluru model · '+formatLocalTime(d.modelTime,true)+' · '+value.ageMinutes+' min old · '+(value.fresh?'fresh':value.status==='available'?'stale':value.status)));
+    output.append('Source: ',source,' · ',license,' · forecast model, not a live sensor.');
+    put('weather-fetch',d?'Refresh conditions':'Retry conditions');
+  }
+  const update=()=>{
+    const now=new Date();put('city-clock','Local clock · '+formatLocalTime(now,true));
+    if(shared.uSunOn)shared.uSunOn.value=$('sun-sync').checked?1:0;
+    if($('sun-sync').checked){
+      const sun=solarPosition(now);
+      setHour(localSunHour(now),Math.max(.02,Math.min(1,(sun.elevation+6)/35)));
+      if(shared.uSunDir)shared.uSunDir.value.set(...sun.direction);
+    }
+    lastMove=clock();showWeather(feed.describe());
+  };
+  update();setInterval(update,30000);on('sun-sync','change',update);
+  on('weather-fetch','click',async()=>{
+    $('weather-fetch').disabled=true;
+    const request=feed.refresh();showWeather(feed.describe());
+    try{showWeather(await request);}finally{$('weather-fetch').disabled=false;}
+  });
 }
 const fallbackAtlas={snapshot:'Dec 18, 2026',tiles:[{id:'central',label:'Central Bengaluru',url:'bengaluru-osm.json',bbox:[12.960,77.582,12.984,77.608]}],places:[]};
 async function start(){
@@ -527,7 +748,7 @@ async function start(){
   }
   central=atlas.tiles.find(t=>t.id==='central')??atlas.tiles.find(t=>!t.overview)??atlas.tiles[0];
   put('snapshot-date',atlas.snapshot);
-  loadSearch();setMode(mode);setHour(when);
+  loadSearch();createSectorPanel(atlas);setupConditions();on('discover-run','click',discover);setMode(mode);setHour(when);
   $('minimap')?.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){e.preventDefault();$('place')?.focus();} });
   try{renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});}
   catch{showFallback('WebGL 2 is unavailable. Search mapped places and open them on OpenStreetMap.');return;}
@@ -535,20 +756,31 @@ async function start(){
   scene=new T.Scene();scene.background=new T.Color();camera=new T.PerspectiveCamera(46,1,4,85000);
   orbit=new OrbitControls(camera,canvas);orbit.enableDamping=true;orbit.dampingFactor=.095;
   orbit.minDistance=80;orbit.maxDistance=42000;orbit.maxPolarAngle=Math.PI*.482;
-  orbit.target.copy(worldPos(location0));
-  camera.position.copy(orbit.target).add(new T.Vector3().setFromSphericalCoords(num(q.get('distance'),2450,80,42000),num(q.get('polar'),.99,.02,Math.PI*.482),num(q.get('az'),.62,-Math.PI,Math.PI)));
-  orbit.update();setMode(mode);
+  orbit.target.copy(worldPos(location0));orbit.target.y=sharedView.targetY;
+  const isStreet=sharedView.view==='street';
+  camera.position.copy(orbit.target).add(new T.Vector3().setFromSphericalCoords(
+    num(q.get('distance'),2450,isStreet?5:sharedView.view==='drone'?16:80,42000),
+    num(q.get('polar'),.99,.004,isStreet?2.68:Math.PI*.482),num(q.get('az'),.62,-Math.PI,Math.PI)));
+  navigation=createTwinCamera({camera,orbit,viewport,mapCamera:new T.OrthographicCamera(-1,1,1,-1,.1,85000),
+    invalidate:()=>{lastMove=clock();},
+    allow:()=>!signal?.active&&!contextLost&&!positionTween&&document.body.dataset.signal==='explore',
+    onMovement:()=>{stage.place=null;}, reduced,
+    canWalk:(from,to)=>streetBlocked(from.x,from.z,from.y)||!streetBlocked(to.x,to.z,to.y)
+  });
+  navigation.restore(sharedView);refreshCameraControls();
+  $('camera-fov').value=sharedView.fov;$('camera-speed').value=sharedView.speed;setMode(mode);
   landmark=addVidhanaSoudha(scene);glasshouse=addGlassHouse(scene);activity=createCityActivity(scene);canopy=createParkCanopy(scene);metroSignal=createMetroSignal(scene);
   signal=createCitySignal({camera,orbit,shared,request:signalRequest,ready:id=>cache.has(id)||(!atlas.tiles.some(t=>t.id===id)&&cache.has(central.id)),
     failed:id=>tileErrors.has(id)&&!cache.has(id),retry:id=>{tileErrors.delete(id);signalRequest([id]);},
     invalidate:()=>{lastMove=clock();},guard:guardCamera,canPlay:()=>!!firstFrame,
     reset:()=>{setMode(mode);camera.position.y=Math.max(camera.position.y,65);orbit.target.y=0;},
     overlay:(enabled,quiet)=>{positionTween=null;touring=null;selected.key=null;shared.uSelected.value=-1;
-      if(enabled){shared.uSignal.value=1; shared.uSignalGrain.value=quiet?0:.6;scene.background.setHex(0x040405); syncLayers();}
+      if(scenarioMesh)scenarioMesh.visible=!enabled&&$('scenario-visible').checked;
+      if(enabled){if(scenarioActive)cancelScenario();if(scenarioMesh)scenarioMesh.visible=false;navigation.stop();if(navigation.mode!=='orbit')setCameraMode('orbit');shared.uSignal.value=1; shared.uSignalGrain.value=quiet?0:.6;scene.background.setHex(0x040405); syncLayers();}
       else setMode(mode);
     },reduced});
   const ground=new T.Mesh(new T.PlaneGeometry(160000,160000).rotateX(-Math.PI/2),material('ground'));
-  ground.position.y=-.5;scene.add(ground);
+  ground.position.y=-.5;scene.add(ground);setupScenario();
   const resize=()=>{camera.aspect=Math.max(1,viewport.clientWidth)/Math.max(1,viewport.clientHeight);camera.updateProjectionMatrix();quality();lastMove=clock();};
   new ResizeObserver(resize).observe(viewport);resize();
   build=workerClient();
@@ -562,6 +794,10 @@ async function start(){
   orbit.addEventListener('change',()=>{lastMove=clock();});
   viewport.addEventListener('keydown',e=>{
     if(e.target!==viewport||signal?.active)return;
+    if((measure||scenarioActive)&&e.key==='Enter'){
+      e.preventDefault();const r=viewport.getBoundingClientRect();
+      selectAt(r.left+r.width/2,r.top+r.height/2);return;
+    }
     if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','+','-','='].includes(e.key)){
       e.preventDefault();const delta=camera.position.distanceTo(orbit.target)*.065;
       if(e.key==='+'||e.key==='='||e.key==='-')camera.position.lerp(orbit.target,e.key==='-'?-.17:.17);
@@ -571,20 +807,31 @@ async function start(){
       }
     }
   });
-  on('reset','click',gotoHome);
+  on('reset','click',()=>{setCameraMode('orbit');gotoHome();});
+  on('camera-mode','change',e=>{setCameraMode(e.target.value);viewport.focus({preventScroll:true});});
+  on('camera-speed','input',e=>navigation.setSpeed(e.target.value));
+  on('camera-fov','input',e=>navigation.setFov(e.target.value));
+  on('camera-altitude','change',e=>navigation.setAltitude(e.target.value));
+  for(const [direction,key] of Object.entries({forward:'KeyW',left:'KeyA',back:'KeyS',right:'KeyD',up:'KeyE',down:'KeyQ'}))
+    navigation.bindPad(document.querySelector('[data-move="'+direction+'"]'),key);
   on('tilt','input',e=>focus(orbit.target,camera.position.distanceTo(orbit.target),orbit.getAzimuthalAngle(),Number(e.target.value)));
-  on('quality','change',quality);
+  try{const stored=localStorage.getItem('bluru2077-quality');if([...$('quality').options].some(x=>x.value===stored))$('quality').value=stored;}catch{}
+  quality();
+  on('quality','change',e=>{try{localStorage.setItem('bluru2077-quality',e.target.value);}catch{}quality();lastMove=clock();});
+  on('confidence','change',e=>{
+    if(shared.uConfidence)shared.uConfidence.value=e.target.checked?1:0;
+    $('confidence-legend').hidden=!e.target.checked;lastMove=clock();
+  });
   on('intro','click',()=>{
     if(reduced){status('Reduced motion is enabled. The static city view stays visible.');return;}
     if(introStarted>0&&clock()-introStarted<4){introStarted=-1;pulseStarted=-1;status('Intro skipped.');return;}
     introStarted=clock();pulseStarted=introStarted+.75;gotoHome();status('City Awakens · click again or press Escape to skip.');
   });
   on('pulse','click',()=>{if(reduced){status('Reduced motion is enabled.');return;}pulseStarted=clock();});
-  on('measure','click',()=>{
-    measure=!measure;stage.place=null;positionTween=null;measured=[];updateMeasure();
-    $('measure').setAttribute('aria-pressed',String(measure));viewport.classList.toggle('measuring',measure);
-    if(measure)selectionPanel('Measure map','Click two points for distance, or three to four for area.');
-  });
+  on('measure','click',()=>toggleMeasure(!measure));
+  on('measure-start','click',()=>{if(measure){measure=false;viewport.classList.remove('measuring');$('measure').setAttribute('aria-pressed','false');put('measure-start','Start');}else toggleMeasure(true);});
+  on('measure-kind','change',updateMeasure);on('measure-undo','click',()=>{measured.pop();updateMeasure();});
+  on('measure-export','click',exportMeasurement);
   on('retry','click',()=>{tileErrors.clear();$('retry').hidden=true;if(!cache.size)void load(central);});
   on('postcard','click',postcard);on('signal-frame','click',postcard);
   on('fullscreen','click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{status('Fullscreen is unavailable in this browser.');}});
@@ -595,7 +842,7 @@ async function start(){
 on('mode','change',e=>setMode(e.target.value));
 document.querySelectorAll('button[data-mode]').forEach(btn=>btn.addEventListener('click',()=>setMode(btn.dataset.mode)));
 on('layers','change',syncLayers);on('xray','change',syncLayers);
-on('sun','input',e=>setHour(e.target.value));
+on('sun','input',e=>{if($('sun-sync'))$('sun-sync').checked=false;if(shared.uSunOn)shared.uSunOn.value=0;setHour(e.target.value);});
 on('share','click',async()=>{
   const url=getShare();
   try{await navigator.clipboard.writeText(url);status('Copied the current map view link.');}
@@ -603,6 +850,6 @@ on('share','click',async()=>{
 });
 document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('search')?.focus();}
-  if(e.key==='Escape'){touring=null;introStarted=-1;pulseStarted=-1;put('tour-toggle','Start tour');if($('results'))$('results').hidden=true;}
+  if(e.key==='Escape'){if(scenarioActive)cancelScenario();touring=null;introStarted=-1;pulseStarted=-1;put('tour-toggle','Start tour');if($('results'))$('results').hidden=true;}
 });
 start().catch(error=>{showFallback('The atlas could not initialize. Reload to retry.');console.error(error);});
