@@ -12,12 +12,12 @@ let pending:Promise<{manifest:Manifest;lookup:Map<string,Tile>}>|undefined;
 async function index(){
  if(!pending)pending=readFile(join(root,'manifest.json'),'utf8').then(json=>{
   const manifest=JSON.parse(json) as Manifest;
-  if(manifest.version!=='20261201-v1'||manifest.boundaryId!==7902476||manifest.license!=='ODbL-1.0')throw Error('Street index provenance mismatch');
+  if(manifest.version!=='20261201-v2'||manifest.boundaryId!==7902476||manifest.license!=='ODbL-1.0')throw Error('Street index provenance mismatch');
   const lookup=new Map<string,Tile>();
   for(const t of manifest.tiles){
    if(!pattern.test(t.id)||lookup.has(t.id)||![t.shard,t.offset,t.bytes,t.expandedBytes].every(Number.isSafeInteger)||
        t.shard<0||t.shard>50||t.offset<0||t.bytes<=0||t.offset+t.bytes>5_700_000||
-       t.expandedBytes<=0||t.expandedBytes>900_000||!/^[a-f0-9]{64}$/.test(t.sha256))throw Error('Invalid building index');
+       t.expandedBytes<=0||t.expandedBytes>900_000||!/^[a-f0-9]{64}$/.test(t.sha256))throw Error('Invalid street index');
    lookup.set(t.id,t);
   }
   return {manifest,lookup};
@@ -45,7 +45,7 @@ export async function GET(request:Request){
   try{
    for(let read=0;read<b.length;){
     const {bytesRead}=await handle.read(b,read,b.length-read,t.offset+read);
-    if(bytesRead===0)throw Error('Truncated city building shard');
+    if(bytesRead===0)throw Error('Truncated city street shard');
     read+=bytesRead;
    }
   }finally{await handle.close();}

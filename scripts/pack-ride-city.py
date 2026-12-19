@@ -13,6 +13,9 @@ import re
 spec = importlib.util.spec_from_file_location("buildings", Path(__file__).with_name("pack-city-buildings.py"))
 base = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(base)
+GRADE_SPEC = importlib.util.spec_from_file_location("grades", Path(__file__).with_name("ride-grade-profiles.py"))
+grades = importlib.util.module_from_spec(GRADE_SPEC)
+GRADE_SPEC.loader.exec_module(grades)
 GRID=600
 ROAD_CLASSES={
     "motorway":12,"trunk":10,"primary":10,"secondary":8,"tertiary":7,
@@ -105,13 +108,17 @@ def pack(pbf,out):
             current=None;run=[];ids=[]
             def flush():
                 if len(run)>1:
-                    cache[current][bucket].append(meta+[run[:],ids[:]])
+                    r=meta+[run[:],ids[:]]
+                    if bucket=="structures":
+                        tag=tunnel if tunnel not in ("","no") else bridge if bridge not in ("","no") else "layer"
+                        r.append({"tag":tag,"motor":bool(kind in ROAD_CLASSES and access in PERMIT and not any(val(k) for k in RESTRICT) and not val("construction") and not rail)})
+                    cache[current][bucket].append(r)
                     stats[bucket+"Runs"]+=1
             coords=list(piece.coords)
             for a,b in zip(coords,coords[1:]):
                 length=math.dist(a,b)
                 if length<.06:continue
-                n=math.ceil(length/74)
+                n=math.ceil(length/(8 if bucket=="structures" else 74))
                 for k in range(n):
                     def at(i):return a if i==0 else b if i==n else (a[0]+(b[0]-a[0])*i/n,a[1]+(b[1]-a[1])*i/n)
                     p,q=at(k),at(k+1)
@@ -125,8 +132,9 @@ def pack(pbf,out):
                     run.append(e);ids.append(original.get(q,0));lens[bucket]+=math.dist(p,q)
             flush()
         if pieces:stats[bucket+"Ways"]+=1
+    starts=grades.grade_profiles(cache,stats)
     out.mkdir(parents=True,exist_ok=True)
-    version_tag="20261201-v1"; tiles=[]; packed=bytearray();shard=0
+    version_tag="20261201-v2"; tiles=[]; packed=bytearray();shard=0
     def write():
         (out/f"streets-{shard:02}.bin").write_bytes(packed)
     for k,records in sorted(cache.items()):
@@ -139,7 +147,7 @@ def pack(pbf,out):
     if packed:write()
     manifest={"version":version_tag,"boundaryId":base.CITY,"boundaryVersion":version,"tileSize":GRID,
               "origin":base.ORIGIN,"bounds":city.bounds,"sourceDate":"2026-12-01","sourceSha256":base.PIN,
-              "license":"ODbL-1.0","stats":dict(stats,**{k+"Metres":round(v) for k,v in lens.items()}),"tiles":tiles}
+              "license":"ODbL-1.0","gradeStarts":starts,"stats":dict(stats,**{k+"Metres":round(v) for k,v in lens.items()}),"tiles":tiles}
     (out/"manifest.json").write_bytes(base.dump(manifest)+b"\n")
     print(manifest["stats"],len(tiles),"tiles",shard+1,"shards")
 

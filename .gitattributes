@@ -9,3 +9,5 @@ data/city-buildings/manifest.json -diff linguist-generated=true
 data/city-buildings/*.bin -diff linguist-generated=true
 data/ride-city/manifest.json -diff linguist-generated=true
 data/ride-city/*.bin -diff linguist-generated=true
+data/ride-street-detail/manifest.json -diff linguist-generated=true
+data/ride-street-detail/*.bin -diff linguist-generated=true
