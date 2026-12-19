@@ -52,7 +52,7 @@ test('Yelahanka dry road-to-road crossing is rideable on the actual city-wide ma
   }
   assert.ok(left&&rejoined,'physics crossed dry land and rejoined the other road');
  }finally{sim.dispose();}
- const tested=['indiranagar','hebbal','jayanagar','majestic'].map(id=>cityLandmark(id)); 
+ const tested=['indiranagar','hebbal','jayanagar','majestic'].map(id=>cityLandmark(id));
  for(const j of tested){
   await city.prime(...j);
   for(let r=0;r<18;r++){city.update(...j,0,0,true);await new Promise(q=>setTimeout(q,10));}

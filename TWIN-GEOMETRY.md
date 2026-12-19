@@ -1,4 +1,4 @@
-# Bengaluru 2077 geometry and confidence
+# namooru-RCB geometry and confidence
 
 ## Coordinate and vertical model
 

@@ -1,16 +1,18 @@
-**[Play the motorcycle simulator](https://bengaluru2077.vercel.app/play)** · [Next.js experience](https://bengaluru2077.vercel.app/)
+# namooru-RCB
 
-**[Watch City Signal live](https://siddhubn.github.io/Bengaluru2077/)** · **[Open the interactive atlas](https://siddhubn.github.io/Bengaluru2077/?view=explore)**
+**[Play the motorcycle simulator](https://namooru-rcb.vercel.app/play)** · [namooru-RCB home](https://namooru-rcb.vercel.app/)
 
-**Bengaluru city free ride:** [Play](https://bengaluru2077.vercel.app/play) with streamed mapped streets and buildings, simulated vehicles and pedestrians, walking-speed reverse, and selected drivable flyovers and underpasses. See [coverage and limitations](CITY-RIDE.md).
+**[Watch City Signal live](https://namooru-rcb.vercel.app/cinematic)** · **[Open the interactive atlas](https://namooru-rcb.vercel.app/explore)**
 
-**Western ride pilot:** [Ride toward Majestic](https://bengaluru2077.vercel.app/play?world=west) or choose **Majestic routes** in the controls. See the [coverage, routing rules and limits](WEST-RIDE.md).
+**Bengaluru city free ride:** [Play](https://namooru-rcb.vercel.app/play) with streamed mapped buildings, rideable open ground, local-time lighting, simulated traffic, flyovers and 55 underpass starting points. See [coverage and limitations](CITY-RIDE.md).
 
-**Citywide building index:** [Explore mapped buildings across Bengaluru](https://bengaluru2077.vercel.app/buildings). Bound to the mapped municipal area; this does not expand the driveable roads. See the [inventory and reproducibility notes](CITY-BUILDINGS.md).
+**Western ride pilot:** [Ride toward Majestic](https://namooru-rcb.vercel.app/play?world=west) or choose **Majestic routes** in the controls. See the [coverage, routing rules and limits](WEST-RIDE.md).
+
+**Citywide building index:** [Explore mapped buildings across Bengaluru](https://namooru-rcb.vercel.app/buildings). Bound to the mapped municipal area; this does not expand the driveable roads. See the [inventory and reproducibility notes](CITY-BUILDINGS.md).
 
 ## Motorcycle free ride: Central Bengaluru
 
-The Next.js application adds a guest motorcycle ride while preserving the original Digital Twin Explorer and nine-chapter City Signal film. The [existing GitHub Pages demo](https://siddhubn.github.io/Bengaluru2077/) still serves the atlas and film. It does not serve the Next.js rider.
+The Next.js application adds a guest motorcycle ride while preserving the original Digital Twin Explorer and nine-chapter City Signal film. The [existing GitHub Pages demo](https://siddhubn.github.io/namooru-RCB/) still serves the atlas and film. It does not serve the Next.js rider.
 
 ```sh
 npm ci
@@ -24,7 +26,7 @@ The first district uses real OpenStreetMap surface roads and footprints, with ga
 Run `npm test`, `npm run typecheck` and `npm run build` before deployment. Node.js 24 was used for verification. The live Next.js app on Vercel builds from a pinned public GitHub commit. Automatic Vercel builds require connecting the repository through the GitHub integration. The static demo remains on GitHub Pages.
 
 
-# Bengaluru 2077
+## City Signal
 
 Watch Bengaluru assemble layer by layer in a nine-chapter, 125-second film rendered in your browser. Follow the streets of Whitefield and MG Road, look across the metro network and Ulsoor Lake, then approach a detailed exterior of Vidhana Soudha. Pause, scrub, or leave the film and explore the same map.
 
