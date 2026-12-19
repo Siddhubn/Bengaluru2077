@@ -33,6 +33,8 @@ let mode=[...modes,'signal'].includes(q.get('mode'))?q.get('mode'):'neon';
 let when=num(q.get('hour'),20,0,24);
 const location0={lat:num(q.get('lat'),ORIGIN[0],12.73,13.25),lon:num(q.get('lon'),ORIGIN[1],77.36,77.89)};
 const selected={key:null,index:-1};
+const linkedFeature=/^(way|relation)\/(\d{1,13})$/.exec(q.get('feature')??'');
+let linkedFeaturePending=Boolean(linkedFeature);
 const cache=new Map(), busy=new Map(), tileErrors=new Map(), effects=new Map();
 let detailTiles=[],overviewTiles=[],labelsIndex=[],stationsIndex=[],searchIndex=[],placeIndexReady=false,fullIndex;
 let renderScale=0, surfaceWidth=0,surfaceHeight=0, lastCameraMove=-Infinity,lastLabels=-Infinity, labelsDirty=true;
@@ -257,6 +259,10 @@ async function load(tile,priority='auto'){
     if(!group.children.length)throw new Error('No usable features in tile');
     scene.add(group);tileErrors.delete(tile.id);lastMove=clock();
     cache.set(tile.id,{group,features,stations,counts,tile,blocks,usedAt:clock(),far:false});
+    if(linkedFeaturePending&&documentIsExploring()){
+      const ix=features.findIndex(f=>f.type===linkedFeature[1]&&String(f.id)===linkedFeature[2]);
+      if(ix>=0){linkedFeaturePending=false;inspectFeature(tile.id,ix);}
+    }
     document.body.dataset.lastTile=tile.id;
     document.body.dataset.tileDecodeMs=decodeMs;
     document.body.dataset.tileBuildMs=buildMs;
@@ -386,7 +392,10 @@ function selectAt(clientX,clientY){
   const hit=r.intersectObjects(meshes,false)[0];if(!hit)return;
   const id=hit.object.userData.id;
   const index=hit.object.geometry.attributes.details.getX(hit.face.a);
-  const f=cache.get(id).features[index];if(!f)return;
+  linkedFeaturePending=false;inspectFeature(id,index);
+}
+function inspectFeature(id,index){
+  const f=cache.get(id)?.features[index];if(!f)return;
   stage.place=null;selected.key=id;selected.index=index;shared.uSelected.value=index;
   lastMove=clock();
   const title=f.tags.name??(layerNames[f.layer]+' #'+f.id);
