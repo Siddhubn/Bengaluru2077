@@ -1,3 +1,4 @@
+import type {SceneryManifest} from './scenery-stream';
 // Runtime schema for the generated ODbL training district. Positions are the
 // existing atlas's local metre frame: +X east; +Z south; yaw 0 points north.
 export type WorldPoint = [number, number];
@@ -48,6 +49,7 @@ export type RideRoute = {
   nodeIds: number[]; wayIds: number[];
 };
 export type RideWorld = {
+  scenery?: SceneryManifest;
   coverage?: {region: string; build:string; buildingsWithHeight:number; surfaceOnly:boolean; topology:string; limits:string};
   version: 1; bounds: WorldBounds; origin: [number, number]; tileSize: number;
   defaultSpawn: string; roads: RideRoad[]; buildings: RideBuilding[]; buildingParts?: RideBuilding[]; buildingPartCoverage?: RideBuildingPartCoverage; greens: RideShape[];
