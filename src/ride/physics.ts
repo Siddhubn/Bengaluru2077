@@ -115,6 +115,7 @@ export async function createMotorcycle(options: BikeOptions) {
     const tune = presets[preset];
     const priorPosition = body.translation();
     const priorVelocity = body.linvel();
+    const oldHeading = heading;
     const hx = Math.sin(heading), hz = -Math.cos(heading);
     const rx = -hz, rz = hx;
     const speed = Math.max(0, priorVelocity.x * hx + priorVelocity.z * hz);
@@ -215,15 +216,19 @@ export async function createMotorcycle(options: BikeOptions) {
     }
     body.setLinvel({ x: atBoundary ? 0 : vx, y: priorVelocity.y + support * BIKE_STEP, z: atBoundary ? 0 : vz }, true);
     world.step();
-    const after = body.translation();
+    let after = body.translation();
     // Collision resolution can shift the chassis a few centimetres. Recheck coverage afterwards.
     if (!allowed(after.x, after.z) && allowed(priorPosition.x, priorPosition.z)) {
       const corrected = body.linvel();
       body.setTranslation({x: priorPosition.x, y: after.y, z: priorPosition.z}, true);
       body.setLinvel({x: 0, y: corrected.y, z: 0}, true);
       atBoundary = true;
+      after = body.translation();
     }
-    wheelAngle = (wheelAngle + Math.hypot(after.x - priorPosition.x, after.z - priorPosition.z) / WHEEL_RADIUS) % TAU;
+    // Sideways scrub does not roll the wheels around their axles. Use accepted chassis travel.
+    const travelHeading = oldHeading + wrap(heading - oldHeading) * .5;
+    const rolling = (after.x - priorPosition.x)*Math.sin(travelHeading) - (after.z - priorPosition.z)*Math.cos(travelHeading);
+    wheelAngle = ((wheelAngle + rolling / WHEEL_RADIUS) % TAU + TAU) % TAU;
   }
 
   function update(seconds: number, input: BikeInput): BikePose {
