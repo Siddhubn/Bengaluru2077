@@ -1,17 +1,26 @@
 import {createRoadIndex,type RideWorld,type RideRoad,type RideShape,type RideLandmark,type RoadMatch,type WorldPoint,type WorldBounds,insideRideBounds} from './world';
 import type {Feature} from '../app/buildings/city-scene';
+import {insideCityLimit} from './city-limit';
+import mappedPiers from './metro-piers.json';
+import {metroFootprint,planMetroSupports,type PierRecord} from './metro-supports';
 import {streetForm} from './street-form';
 import {chooseDriveSurface,gradeHits} from './grade-contact';
 import {detailObstacle,type DetailTile,type RoadDetail} from './road-detail';
 
 export type StreetRecord=[number,string,number,-1|0|1,number,string,number,string,string,string,number,number,number,WorldPoint[],number[],{tag:string;motor:boolean}?,number[]?];
 export type StreetTile={id:string;version:string;roads:StreetRecord[];walk:StreetRecord[];signals:[number,number,number][];structures:StreetRecord[];land:['water'|'green',WorldPoint[]][]};
-export type ContextTile={id:string;bounds:WorldBounds;roads:RideRoad[];walk:RideRoad[];signals:NonNullable<RideWorld['signals']>;structures:NonNullable<RideWorld['structures']>;greens:RideShape[];water:RideShape[];index:ReturnType<typeof createRoadIndex>;form:ReturnType<typeof streetForm>};
+export type ContextTile={id:string;bounds:WorldBounds;roads:RideRoad[];walk:RideRoad[];signals:NonNullable<RideWorld['signals']>;structures:NonNullable<RideWorld['structures']>;greens:RideShape[];water:RideShape[];index:ReturnType<typeof createRoadIndex>;form:ReturnType<typeof streetForm>;metro:ReturnType<typeof planMetroSupports>};
 export type BuildingTile={id:string;bounds:WorldBounds;features:Feature[]};
 type GradeStart={x:number;z:number;heading:number;wayId:number;nodeId:number;span:number;level:number;label:string};
 type Index={gradeStarts?:GradeStart[];version:string;tileSize:number;origin:WorldPoint;bounds:WorldBounds;tiles:string[]};
 const SHAPE=/^-?\d{1,3}_-?\d{1,3}$/;
 export const tileKey=(x:number,z:number,size:number)=>Math.floor(x/size)+'_'+Math.floor(z/size);
+const metroByTile=new Map<string,PierRecord[]>();
+for(const p of mappedPiers as unknown as PierRecord[]){
+ if(p.state==='construction')continue;
+ const id=tileKey(...p.point,600),rows=metroByTile.get(id);
+ if(rows)rows.push(p);else metroByTile.set(id,[p]);
+}
 export function tileBox(id:string,size:number):WorldBounds{
  const [a,b]=id.split('_').map(Number);return [a*size,b*size,(a+1)*size,(b+1)*size];
 }
@@ -35,11 +44,15 @@ export function decodeStreetTile(raw:StreetTile,id:string,index:Pick<Index,'vers
   name:r[7],nameKn:r[8],sidewalk:r[9]||undefined,level:r[10],widthBasis:r[12]?'OSM width':r[4]?'Tagged lanes':'Class estimate',points:r[13],nodeIds:r[14]});
  const roads=raw.roads.map(road);
  const roadIndex=createRoadIndex({roads,bounds:index.bounds}),form=streetForm(roads,roadIndex.isDrivable);
+ const localPiers=metroByTile.get(id)??[], [ix,iz]=id.split('_').map(Number),adjacent:PierRecord[]=[];
+ for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)adjacent.push(...(metroByTile.get((ix+dx)+'_'+(iz+dz))??[]));
+ const structures:ContextTile['structures']=raw.structures.map((r,part)=>({id:r[0],part,kind:r[11]?'rail':'road',className:r[1],name:r[7],nameKn:r[8],
+    points:r[13],nodeIds:r[14],width:r[2],widthBasis:'Class estimate',level:r[10],profile:r[16],sourceTag:r[15]?.tag,motor:r[15]?.motor,grade:r[10]<0?'underpass':r[11]?'elevated':'flyover',
+    height:r[10]*5.6,tagBasis:'layer'}));
+ const metro=planMetroSupports(structures,(x,z,r)=>!roadIndex.isDrivable(x,z,-r)&&!form.isJunction(x,z),localPiers,adjacent);
  const land=(kind:'water'|'green')=>raw.land.flatMap(([k,ring],i)=>k===kind?[{id:i,rings:[ring],kind}]:[]);
  return {id,bounds:tileBox(id,index.tileSize),roads,walk:raw.walk.map(road),signals:raw.signals.map(([id,x,z])=>({id,x,z,kind:'traffic_signals'})),greens:land('green'),water:land('water'),
-   structures:raw.structures.map((r,part)=>({id:r[0],part,kind:r[11]?'rail':'road',className:r[1],name:r[7],nameKn:r[8],
-    points:r[13],nodeIds:r[14],width:r[2],widthBasis:'Class estimate',level:r[10],profile:r[16],sourceTag:r[15]?.tag,motor:r[15]?.motor,grade:r[10]<0?'underpass':r[11]?'elevated':'flyover',
-    height:r[10]*5.6,tagBasis:'layer'})),index:roadIndex,form};
+   structures,index:roadIndex,form,metro};
 }
 export async function createCityStream(parent:AbortSignal){
  const index=await getJson<Index>('/api/ride-city?rev=street-junctions',parent);
@@ -132,24 +145,32 @@ export async function createCityStream(parent:AbortSignal){
  function nearbyDetails(x:number,z:number,r:number):RoadDetail[]{
   return nearby(detailIds,600,x,z,r).flatMap(({id})=>details.get(id)?.features??[]);
  }
- function contactDetail(x:number,z:number){
+ function contactDetail(x:number,z:number,pad=0){
   const i=Math.floor(x/600),j=Math.floor(z/600),xs=[i],zs=[j];
-  if(x-i*600<1)xs.push(i-1);if((i+1)*600-x<1)xs.push(i+1);
-  if(z-j*600<1)zs.push(j-1);if((j+1)*600-z<1)zs.push(j+1);
-  for(const a of xs)for(const b of zs)if(detailBlocks.get(a+'_'+b)?.some(f=>detailObstacle(f,x,z)))return true;
-  for(const tile of roads.values())if(boxDistance(x,z,tile.bounds)<38&&tile.form.isMedian(x,z))return true;
+  if(x-i*600<2.5)xs.push(i-1);if((i+1)*600-x<2.5)xs.push(i+1);
+  if(z-j*600<2.5)zs.push(j-1);if((j+1)*600-z<2.5)zs.push(j+1);
+  for(const a of xs)for(const b of zs)if(detailBlocks.get(a+'_'+b)?.some(f=>detailObstacle(f,x,z,pad)))return true;
+  for(const tile of roads.values())if(boxDistance(x,z,tile.bounds)<38&&tile.form.isMedian(x,z,pad))return true;
   return false;
+ }
+ function contactMetro(x:number,z:number){
+  for(const tile of roads.values())if(boxDistance(x,z,tile.bounds)<38&&tile.metro.some(p=>metroFootprint(p,x,z)))return true;
+  return false;
+ }
+ function boundaryStatus(x:number,z:number){
+  return insideCityLimit(x,z)?groundStatus(x,z):'city-limit';
  }
  function groundStatus(x:number,z:number){
   const ids=nearby(roadIds,600,x,z,65);
   return ids.some(({id})=>!roads.has(id))?(ids.some(({id})=>cooldown.has('r'+id))?'retry':'loading'):'loaded';
  }
- return {bounds:index.bounds,roads,buildings,details,prime,update,dispose,nearestRoad,isDrivable,sampleSurface,nearbyDetails,contactDetail,groundStatus,gradeStarts:index.gradeStarts??[],get serial(){return serial;},get buildingsReady(){return buildingIds.size>0;}};
+ return {bounds:index.bounds,roads,buildings,details,prime,update,dispose,nearestRoad,isDrivable,sampleSurface,nearbyDetails,contactDetail,contactMetro,groundStatus,boundaryStatus,insideCity:insideCityLimit,gradeStarts:index.gradeStarts??[],get serial(){return serial;},get buildingsReady(){return buildingIds.size>0;}};
 }
 export type CityStream=Awaited<ReturnType<typeof createCityStream>>;
 const SEEDS:[string,string,string,number,number][]=[
  ['majestic','Majestic · Kempegowda Bus Stand','ಮೆಜೆಸ್ಟಿಕ್',12.9772,77.5744],
  ['indiranagar','Indiranagar · 100 Feet Road','ಇಂದಿರಾನಗರ',12.9783,77.6408],
+ ['indiranagar-metro','Indiranagar · Metro viaduct','ಇಂದಿರಾನಗರ ಮೆಟ್ರೋ',12.97821,77.63845],
  ['koramangala','Koramangala · 80 Feet Road','ಕೋರಮಂಗಲ',12.9352,77.6209],
  ['jayanagar','Jayanagar · 4th Block','ಜಯನಗರ',12.9253,77.5844],
  ['malleshwaram','Malleshwaram · Sampige Road','ಮಲ್ಲೇಶ್ವರಂ',13.0058,77.5726],

@@ -1,4 +1,5 @@
 import type {RideRoad,WorldPoint as P} from './world';
+import {distanceToEdge} from './road-detail';
 
 type Quad=[P,P,P,P];
 type Junction={ring:Quad;roads:number[]};
@@ -89,6 +90,6 @@ export function streetForm(roads:RideRoad[],drive:(x:number,z:number)=>boolean){
    }
   }
  }
- const atMedian=index(medians,r=>r.ring);
- return {junctions,medians,isJunction,isMedian:(x:number,z:number)=>atMedian(x,z).some(m=>contains([x,z],m.ring))};
+ const atMedian=index(medians,r=>r.ring,1.2);
+ return {junctions,medians,isJunction,isMedian:(x:number,z:number,pad=0)=>atMedian(x,z).some(m=>contains([x,z],m.ring)||(pad>0&&distanceToEdge(m.ring,x,z,true)<pad))};
 }
