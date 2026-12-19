@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 
-export type RideBlockReason='city-limit'|'road-edge'|'loading'|'unavailable'|'divider'|'metro-support'|'traffic'|'rail-guard';
-export type BikeSurfaceKind='road'|'footpath'|'divider';
+export type RideBlockReason='city-limit'|'road-edge'|'loading'|'unavailable'|'divider'|'metro-support'|'traffic'|'rail-guard'|'building'|'water';
+export type BikeSurfaceKind='road'|'footpath'|'divider'|'ground';
 export type BikeMovementContact={blockedBy:RideBlockReason|null;normal?:readonly[number,number];obstacleVelocity?:readonly[number,number];surface?:{kind:BikeSurfaceKind;curbHeight?:number;normal?:readonly[number,number]}};
 export type BikePreset = 'arcade' | 'balanced' | 'simulation' | 'assisted';
 export type BikeInput = { throttle: number; brake: number; steer: number; reverse?: number; brakeThenReverse?:boolean };
@@ -46,8 +46,8 @@ const COM_HEIGHT = 0.58;
 const BACKING_LIMIT=1.65, BACKING_START_SPEED=.16, BACKING_ACCELERATION=1.35, BACKING_DECELERATION=3.4;
 const BRAKE_REVERSE_DWELL=.22;
 const SOLID_STRIKE_SPEED=5.7;
-const solidBarrier=(r:RideBlockReason|null)=>r==='divider'||r==='metro-support'||r==='traffic'||r==='rail-guard';
-const surfaceTune={road:{grip:1,limit:Infinity,drag:0},footpath:{grip:.82,limit:5.5,drag:.25},divider:{grip:.64,limit:3.8,drag:.53}} as const;
+const solidBarrier=(r:RideBlockReason|null)=>r==='divider'||r==='metro-support'||r==='traffic'||r==='rail-guard'||r==='building';
+const surfaceTune={road:{grip:1,limit:Infinity,drag:0},footpath:{grip:.82,limit:5.5,drag:.25},divider:{grip:.64,limit:3.8,drag:.53},ground:{grip:.69,limit:8.4,drag:.46}} as const;
 const GRIP_SAMPLE_STEPS = 6;
 const GEAR_CEILINGS = [8.4, 13.4, 18.4, 23.1, 28, 35];
 const TAU = Math.PI * 2;
@@ -238,7 +238,7 @@ export async function createMotorcycle(options: BikeOptions) {
     const spansCurb=options.movementContactAt&&grounded&&stepHeight>.045&&stepHeight<=.31&&(()=>{
       const front=contactAt(frontX,frontZ,referenceY).surface?.kind??'road';
       const rear=contactAt(rearX,rearZ,referenceY).surface?.kind??'road';
-      return front!==rear&&(front==='road'||rear==='road');
+      return front!==rear&&(front==='road'||rear==='road'||front==='ground'||rear==='ground');
     })();
     const grade = grounded ? slope * GRAVITY * (spansCurb?.24:1) : 0;
     const reverseSpeed=Math.max(0,-signedSpeed);
@@ -267,7 +267,7 @@ export async function createMotorcycle(options: BikeOptions) {
     const attempt=moving?contactAt(px,pz,referenceY):null;
     let attemptedBlock=attempt?.blockedBy??null;
     atBoundary=attemptedBlock!==null;
-    const curb=attempt?.surface&&!attemptedBlock&&attempt.surface.kind!==rideSurface&&attempt.surface.kind!=='road'&&contactAt(priorPosition.x,priorPosition.z,referenceY).surface?.kind!==attempt.surface.kind
+    const curb=attempt?.surface&&!attemptedBlock&&attempt.surface.kind!==rideSurface&&attempt.surface.kind!=='road'&&attempt.surface.kind!=='ground'&&contactAt(priorPosition.x,priorPosition.z,referenceY).surface?.kind!==attempt.surface.kind
       ? clamp((attempt.surface.curbHeight??(attempt.surface.kind==='divider'?.16:.11))-(rideSurface==='road'?0:contactAt(priorPosition.x,priorPosition.z,referenceY).surface?.curbHeight??0),0,.3):0;
     const strike=attempt&&options.movementContactAt&&(solidBarrier(attemptedBlock)||curb>=.045)
       ? normalSpeed(px,pz,referenceY,priorVelocity.x-(attempt.obstacleVelocity?.[0]??0),priorVelocity.z-(attempt.obstacleVelocity?.[1]??0),attempt,!attemptedBlock):0;
