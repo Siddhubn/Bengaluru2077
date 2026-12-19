@@ -118,7 +118,7 @@ const SEEDS:[string,string,string,number,number][]=[
  ['hebbal','Hebbal','ಹೆಬ್ಬಾಳ',13.0444,77.5968],
  ['whitefield','Whitefield · Hope Farm','ವೈಟ್‌ಫೀಲ್ಡ್',12.9867,77.7528],
  ['marathahalli','Marathahalli','ಮಾರತಹಳ್ಳಿ',12.9554,77.7000],
- ['electronic-city','Electronic City · Phase 1','ಎಲೆಕ್ಟ್ರಾನಿಕ್ ಸಿಟಿ',12.8451,77.6622],
+ ['begur','Begur','ಬೇಗೂರು',12.8795,77.6328],
  ['rr-nagar','Rajarajeshwari Nagar','ರಾಜರಾಜೇಶ್ವರಿ ನಗರ',12.9197,77.5180],
  ['kengeri','Kengeri','ಕೆಂಗೇರಿ',12.9178,77.4840],
  ['banashankari','Banashankari','ಬನಶಂಕರಿ',12.9254,77.5468],

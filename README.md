@@ -2,7 +2,9 @@
 
 **[Watch City Signal live](https://siddhubn.github.io/Bengaluru2077/)** · **[Open the interactive atlas](https://siddhubn.github.io/Bengaluru2077/?view=explore)**
 
-**Western ride pilot:** [Ride toward Majestic](https://bengaluru2077.vercel.app/play?world=west) or choose **Ride to Majestic** in the controls. See the [coverage, routing rules and limits](WEST-RIDE.md).
+**Bengaluru city free ride:** [Play](https://bengaluru2077.vercel.app/play) with streamed mapped streets and buildings, simulated vehicles, and pedestrians. See [coverage and limitations](CITY-RIDE.md).
+
+**Western ride pilot:** [Ride toward Majestic](https://bengaluru2077.vercel.app/play?world=west) or choose **Majestic routes** in the controls. See the [coverage, routing rules and limits](WEST-RIDE.md).
 
 **Citywide building index:** [Explore mapped buildings across Bengaluru](https://bengaluru2077.vercel.app/buildings). Bound to the mapped municipal area; this does not expand the driveable roads. See the [inventory and reproducibility notes](CITY-BUILDINGS.md).
 
@@ -15,7 +17,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:3000/play`. Use **W / S** to accelerate and brake, **A / D** to steer, **C** to change camera, **R** to recover, **M** to toggle the map and **Esc** to pause. Touch controls appear on smaller screens. You can choose among five central locations and highlight a route to another location. Setup offers four handling presets, three rendering scales, simulated day/wet/night and optional engine sound.
+Open `http://localhost:3000/play?world=central`. Use **W / S** to accelerate and brake, **A / D** to steer, **C** to change camera, **R** to recover, **M** to toggle the map and **Esc** to pause. Touch controls appear on smaller screens. You can choose among five central locations and highlight a route to another location. Setup offers four handling presets, three rendering scales, simulated day/wet/night and optional engine sound.
 
 The first district uses real OpenStreetMap surface roads and footprints, with game-estimated dimensions where needed. It is not citywide. The ride uses a flat datum and does not simulate live vehicles, real road friction, flyovers or tunnels. No map-provider keys or guest account are required. See [data and coverage](DATA_SOURCES.md), [physics](PHYSICS.md), [architecture](ARCHITECTURE.md), [testing and performance](PERFORMANCE.md), and [remaining work](STATUS.md).
 

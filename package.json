@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test *.test.mjs",
+    "test": "node --import tsx --test *.test.mjs",
     "check": "for file in *.js; do node --check \"$file\" || exit 1; done",
     "predev": "node scripts/stage-atlas.mjs",
     "dev": "next dev",
