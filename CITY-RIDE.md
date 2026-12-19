@@ -2,11 +2,11 @@
 
 Open [City free ride](https://bengaluru2077.vercel.app/play), then choose a neighborhood in **Start**. For example, [Whitefield](https://bengaluru2077.vercel.app/play?start=whitefield), [Indiranagar](https://bengaluru2077.vercel.app/play?start=indiranagar), or [Jayanagar](https://bengaluru2077.vercel.app/play?start=jayanagar). You can turn simulated traffic and pedestrians off in **Setup**. The original [Central](https://bengaluru2077.vercel.app/play?world=central) and [Majestic](https://bengaluru2077.vercel.app/play?world=west) rides retain their guided routes.
 
-- Streets are streamed from 600 m cells. Collision uses the same mapped street data as the rendered road surface. Only roads loaded nearby are considered; rider physics and controller inputs are unchanged.
+- Streets are streamed from 600 m cells. Collision uses the same mapped street data as the rendered road surface. Only roads loaded nearby are considered; the forward handling presets are retained.
 - The ride streams the same 742,491 outlines and 404 building parts available in the [building explorer](https://bengaluru2077.vercel.app/buildings). Only nearby buildings are meshed while you ride. Tagged heights, roof forms and materials are preferred when available; most façades and heights are estimates. The photo-referenced central landmarks are retained.
 - The source contains 107,914 eligible surface-road ways (13,456 km of clipped centrelines), 14,402 pedestrian ways, 1,366 traffic-signal nodes, and 4,203 rail or grade-separated ways in 2,099 street/context tiles. These are snapshot-derived way and node counts, not the count of named streets, connected routes, working junctions or physical structures. Some pedestrian and land features may be unmapped or omitted by filters.
 - Cars, bikes, autos, buses and walkers are simulated, not a live traffic feed. Vehicles use left-hand lanes, can continue along connected road segments, yield to vehicles and the rider in front, and respond to illustrative light cycles at mapped signals. Walkers use mapped footways and tagged sidewalks; crossings, real schedules and turning restrictions are not simulated. This is not a traffic engineering model.
-- Only eligible at-grade road surfaces are drivable. Municipal coverage is not the same as drive connectivity. There may be disconnected pockets and breaks where a restricted road, flyover, or tunnel is the only real connection. Elevated ways are drawn at illustrative heights; below-grade ways are shown on the minimap. The ground is not surveyed and the ride does not recreate every physical building or streetscape.
+- The ground elevation is not surveyed; the citywide ride does not recreate every physical building or streetscape. Some mapped elevated roads and underpasses remain visual only if they don’t have sufficient data for a continuous route.
 
 ## Data and reproduction
 
@@ -18,4 +18,18 @@ python scripts/pack-ride-city.py /path/to/pinned-karnataka.pbf data/ride-city
 npm ci
 npm test
 npm run build
+```
+
+## Street-level controls and infrastructure
+
+- With the bike stopped, hold **B** (or **BACK** on touch, or the west face button on a standard-mapped gamepad) to paddle backward. Release it, press the brake, or start accelerating to exit reverse. Braking does not engage reverse. Backing is capped at about 6 km/h, and steering and wheel rotation follow backward travel.
+- The city streams a separate layer for actual mapped sidewalks, standalone paths, explicitly zebra-tagged crossings, kerbs, traffic islands, guardrails, bollards, and concrete dividers. Tagged sidewalk sides and tagged widths are used when available. A point-only zebra uses the mapped point, a matching road direction and an estimated paint width; generic crossing nodes do not automatically become zebra stripes. Mapped barriers and traffic islands block the bike at ground level; a painted stripe is not a divider.
+- Grade-separated OpenStreetMap road geometries are kept apart based on source node IDs and relative layers. The dataset includes 132 eligible connected grade corridors (not necessarily 132 separately named structures). Those have continuous estimated profiles only when an eligible motor road connects to the surface at both ends and has enough length for an approximately 10% maximum modeled grade. The wheels climb or descend the profile, and merely crossing an overlapping road in plan view doesn't transfer the rider between levels. Other mapped structures remain visual or are shown in the minimap. Rail is not drivable.
+- Select [Richmond Circle Flyover](https://bengaluru2077.vercel.app/play?start=grade-36851615) or [Magadi Underpass](https://bengaluru2077.vercel.app/play?start=grade-172895631) directly. These are mapped locations, not surveyed grades, dimensions, or live traffic. Data missing from the OpenStreetMap snapshot is not invented, and the browser ride still requires WebGL 2.
+
+The [OSM sidewalk](https://wiki.openstreetmap.org/wiki/Key:sidewalk), [crossing](https://wiki.openstreetmap.org/wiki/Key:crossing:markings), [barrier](https://wiki.openstreetmap.org/wiki/Key:barrier), and [layer](https://wiki.openstreetmap.org/wiki/Key:layer) tags are the source semantics. Rebuild street details from the same pinned PBF:
+
+```bash
+python scripts/pack-city-street-detail.py /path/to/pinned-karnataka.pbf data/ride-street-detail
+python scripts/pack-ride-city.py /path/to/pinned-karnataka.pbf data/ride-city
 ```

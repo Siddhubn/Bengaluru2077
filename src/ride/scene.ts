@@ -11,6 +11,7 @@ import {createSceneryStream,distanceToScenery,validSceneryManifest,type SceneryT
 import {buildLandmarkFacade,hasLandmarkFacade,landmarkFronts,landmarkMaterial,openAssemblyPortico} from './landmark-facades';
 import {libraryExteriorDimensions} from './library-facade';
 import {boxDistance,tileBox,tileKey,type CityStream,type BuildingTile,type ContextTile} from './city-stream';
+import {streetDetailGeometry} from './detail-geometry';
 import {streetLife} from './street-life';
 import type {Feature} from '../app/buildings/city-scene';
 export type Point = WorldPoint;
@@ -40,8 +41,8 @@ function motorcycle(){
  const riderBody=new T.Mesh(new T.SphereGeometry(.33,12,8),new T.MeshStandardMaterial({color:0x212b28,roughness:.87}));
  riderBody.scale.set(.76,1.16,.63);riderBody.position.set(0,.59,.21);riderBody.rotation.x=.30;root.add(riderBody);
  const helmet=new T.Mesh(new T.SphereGeometry(.165,14,10),dark);helmet.position.set(0,.98,.04);root.add(helmet);
- box(root,alloy,.235,.081,.10,0,.99,-.08,.15);for(const x of [-.22,.22]){box(root,dark,.14,.47,.17,x,.04,.24,-.58);box(root,dark,.12,.31,.12,x*.88,.55,-.06,.74);}
- return {root,front,rear,wheels,paint,tail};
+ box(root,alloy,.235,.081,.10,0,.99,-.08,.15);const legs=[];for(const x of [-.22,.22]){legs.push(box(root,dark,.14,.47,.17,x,.04,.24,-.58));box(root,dark,.12,.31,.12,x*.88,.55,-.06,.74);}
+ return {root,front,rear,wheels,paint,tail,legs};
 }
 export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:number,z:number)=>number,city?:CityStream){
  const renderer=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
@@ -89,7 +90,30 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  const plane=new T.PlaneGeometry(maxX-minX+360,maxZ-minZ+360,Math.ceil((maxX-minX+360)/step),Math.ceil((maxZ-minZ+360)/step));
  plane.rotateX(-Math.PI/2);plane.translate((minX+maxX)/2,0,(minZ+maxZ)/2);
  const points=plane.getAttribute('position');for(let i=0;i<points.count;i++)points.setY(i,heightAt(points.getX(i),points.getZ(i))-.055);
- plane.computeVertexNormals();scene.add(new T.Mesh(plane,new T.MeshStandardMaterial({color:0x65745a,roughness:1})));
+ plane.computeVertexNormals();
+ const groundMaterial=new T.MeshStandardMaterial({color:0x65745a,roughness:1});
+ // Terrain openings are local to mapped receivable underpass decks. Other
+ // road meshes are undisturbed, including surface roads crossing over them.
+ const MAX_CUTS=28,cuts=Array.from({length:MAX_CUTS},()=>new T.Vector4()),cutWidths=new Float32Array(MAX_CUTS);
+ const cutCount={value:0};
+ if(city)groundMaterial.onBeforeCompile=shader=>{
+  shader.uniforms.cutCount=cutCount;shader.uniforms.cuts={value:cuts};shader.uniforms.cutWidths={value:cutWidths};
+  shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 roadGround;').replace('#include <begin_vertex>','#include <begin_vertex>\nroadGround=position.xz;');
+  shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
+    varying vec2 roadGround;
+    uniform int cutCount;
+    uniform vec4 cuts[${MAX_CUTS}];
+    uniform float cutWidths[${MAX_CUTS}];
+   `).replace('#include <color_fragment>',`#include <color_fragment>
+    for(int i=0;i<${MAX_CUTS};i++){
+     if(i>=cutCount) break;
+     vec2 a=cuts[i].xy,b=cuts[i].zw,v=b-a;
+     float u=clamp(dot(roadGround-a,v)/max(.01,dot(v,v)),0.,1.);
+     if(distance(roadGround,a+u*v)<cutWidths[i]) discard;
+    }
+   `);
+ };
+ scene.add(new T.Mesh(plane,groundMaterial));
  function landscape(shapes:Sector['greens'],color:number,lift:number, group:T.Group|T.Scene=scene){
   if(!shapes.length)return;
   const data:number[]=[];
@@ -270,27 +294,72 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  type ShellChunk={tile:BuildingTile;bounds:ReturnType<typeof tileBox>;features:Feature[];batch:ExteriorBatch;at:number;m?:T.Mesh};
  const shellChunks=new Map<string,ShellChunk[]>(), district=new Map<string,{tile:ContextTile;group:T.Group}>();
  const shellSize=180;
+ const detailedTiles=new Map<string,{group:T.Group;counts:Record<string,number>}>();
+ type DeckCut={a:Point;b:Point;w:number};
+ const cutTiles=new Map<string,DeckCut[]>();
+ function detailMeshes(id:string){
+  const tile=city?.details.get(id);if(!city||!tile)return;
+  const b=streetDetailGeometry(tile.features,city.nearestRoad),group=new T.Group();
+  if(b.surface.length)group.add(mesh(b.surface,surfaces,b.colors));
+  if(b.paint.length)group.add(mesh(b.paint,marking));
+  scene.add(group);detailedTiles.set(id,{group,counts:b.counts});
+ }
+ function drawDecks(t:ContextTile,line:{r:number[];rc:number[];m:number[]}){
+  const openings:DeckCut[]=[];cutTiles.set(t.id,openings);
+  const tone=new T.Color(0x8a8980),wall=new T.Color(0x858780),rails=new T.Color(0xb0a99c),asphalt=new T.Color(0x424a4a),railbed=new T.Color(0x777c76);
+  type P3=[number,number,number];
+  const quad=(a:P3,b:P3,c:P3,d:P3,col:T.Color)=>{
+   line.r.push(...a,...b,...c,...a,...c,...d);roadColour(line.rc,col,6);
+  };
+  for(const f of t.structures){
+   const positive=f.height>0,grade=f.profile;
+   if(!grade&&!positive)continue;
+   const width=f.width/2;
+   for(let i=1;i<f.points.length;i++){
+    const a=f.points[i-1],b=f.points[i],dx=b[0]-a[0],dz=b[1]-a[1],n=Math.hypot(dx,dz);if(n<.05)continue;
+    const ny=grade?.[i-1]??f.height,nz=grade?.[i]??f.height;
+    const at=(end:boolean,k:number,lift=0):P3=>{const c=end?b:a;return [c[0]+dz*k/n,(end?nz:ny)+lift,c[1]-dx*k/n];};
+    const deck=f.kind==='rail'?railbed:asphalt;
+    quad(at(false,-width,.033),at(true,-width,.033),at(true,width,.033),at(false,width,.033),deck);
+    if(!positive&&grade){
+     for(const side of [-width,width]){
+      quad(at(false,side),at(true,side),at(true,side,Math.max(.22,-nz+.22)),at(false,side,Math.max(.22,-ny+.22)),wall);
+      quad(at(false,side-.12,Math.max(.22,-ny+.22)),at(true,side-.12,Math.max(.22,-nz+.22)),at(true,side+.12,Math.max(.22,-nz+.22)),at(false,side+.12,Math.max(.22,-ny+.22)),rails);
+     }
+     if(Math.min(ny,nz)<-.09)openings.push({a,b,w:width+.08});
+    }else{
+     for(const side of [-width,width]){
+      quad(at(false,side,-.38),at(true,side,-.38),at(true,side,.39),at(false,side,.39),tone);
+      quad(at(false,side-.12,.39),at(true,side-.12,.39),at(true,side+.12,.39),at(false,side+.12,.39),rails);
+     }
+     quad(at(false,width,-.38),at(true,width,-.38),at(true,-width,-.38),at(false,-width,-.38),tone);
+    }
+    if(f.kind==='rail')for(const side of [-.69,.69]){
+     quad(at(false,side-.05,.08),at(true,side-.05,.08),at(true,side+.05,.08),at(false,side+.05,.08),rails);
+    }
+    if(grade&&f.width>=5&&i%2===0){
+     const p=at(false,-.055,.06),q=at(true,-.055,.06),r=at(true,.055,.06),s=at(false,.055,.06);
+     line.m.push(...p,...q,...r,...p,...r,...s);
+    }
+   }
+  }
+ }
+ function applyTerrainCuts(x:number,z:number){
+  const near=[...cutTiles.values()].flat().map(c=>({c,d:Math.min(Math.hypot(c.a[0]-x,c.a[1]-z),Math.hypot(c.b[0]-x,c.b[1]-z))})).filter(c=>c.d<130).sort((a,b)=>a.d-b.d).slice(0,MAX_CUTS);
+  cutCount.value=near.length;
+  near.forEach(({c},i)=>{cuts[i].set(...c.a,...c.b);cutWidths[i]=c.w;});
+ }
  const cleanStreet=(g:T.Group)=>{g.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();if(o.material!==surfaces&&o.material!==marking)o.material.dispose();}});g.removeFromParent();};
  function addDistrict(t:ContextTile){
   const group=new T.Group(),line={r:[] as number[],rc:[] as number[],m:[] as number[]};
   addRoads(t.roads,()=>line,true);
-  for(const road of t.walk)for(let i=1;i<road.points.length;i++){
+  for(const road of t.walk.filter(r=>!['footway','steps','pedestrian'].includes(r.kind)))for(let i=1;i<road.points.length;i++){
    const [a,z]=road.points[i-1],[b,w]=road.points[i];if(Math.hypot(b-a,w-z)<.16)continue;
    strip(line.r,a,z,b,w,.72,0,.018);roadColour(line.rc,pavement,6);
   }
-  if(line.m.length)group.add(mesh(line.m,marking));
   landscape(t.greens,0x526b43,.002,group);landscape(t.water,0x376474,.023,group);
-  for(const shape of t.structures){
-   if(shape.height<=0)continue;
-   const tones=new T.Color(shape.kind==='rail'?0x817d75:0x6e7170),data:number[]=[], colors:number[]=[];
-   for(let i=1;i<shape.points.length;i++){
-    const [a,z]=shape.points[i-1],[b,w]=shape.points[i];if(Math.hypot(b-a,w-z)<.16)continue;
-    strip(data,a,z,b,w,shape.width/2,0,shape.height);
-    strip(data,a,z,b,w,.18,shape.width/2,shape.height+.21);
-    strip(data,a,z,b,w,.18,-shape.width/2,shape.height+.21);
-   }
-   if(data.length){roadColour(colors,tones,data.length/3);line.rc.push(...colors);line.r.push(...data);}
-  }
+  drawDecks(t,line);
+  if(line.m.length)group.add(mesh(line.m,marking));
   if(line.r.length)group.add(mesh(line.r,surfaces,line.rc));
   scene.add(group);district.set(t.id,{tile:t,group});
  }
@@ -306,10 +375,20 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  }
  function buildCity(x:number,z:number,range:number){
   if(!city)return;
-  for(const [id,sector] of district)if(!city.roads.has(id)){cleanStreet(sector.group);district.delete(id);}
+  for(const [id,sector] of district)if(!city.roads.has(id)){cleanStreet(sector.group);district.delete(id);cutTiles.delete(id);}
   const candidates=[...city.roads.values()].filter(t=>!district.has(t.id)&&boxDistance(x,z,t.bounds)<=range+100).sort((a,b)=>boxDistance(x,z,a.bounds)-boxDistance(x,z,b.bounds));
   if(candidates[0])addDistrict(candidates[0]);
   for(const g of district.values())g.group.visible=boxDistance(x,z,g.tile.bounds)<=range+150;
+  for(const [id,d] of detailedTiles)if(!city.details.has(id)){cleanStreet(d.group);detailedTiles.delete(id);}
+  const pendingDetails=[...city.details.keys()].filter(id=>!detailedTiles.has(id)&&boxDistance(x,z,tileBox(id,600))<range+60&&[...district.values()].some(d=>boxDistance(x,z,d.tile.bounds)<range)).sort((a,b)=>boxDistance(x,z,tileBox(a,600))-boxDistance(x,z,tileBox(b,600)));
+  if(pendingDetails[0])detailMeshes(pendingDetails[0]);
+  let crossings=0,footpaths=0,barriers=0;
+  for(const [id,d] of detailedTiles){
+   d.group.visible=boxDistance(x,z,tileBox(id,600))<=range+48;
+   if(d.group.visible){crossings+=d.counts.zebra??0;footpaths+=d.counts.footpath??0;for(const key of ['kerb','jersey_barrier','guard_rail','bollard','median'])barriers+=d.counts[key]??0;}
+  }
+  canvas.dataset.cityCrossings=String(crossings);canvas.dataset.cityFootpaths=String(footpaths);canvas.dataset.cityDividers=String(barriers);
+  applyTerrainCuts(x,z);
   for(const [id,chunks] of shellChunks)if(!city.buildings.has(id)){for(const c of chunks){c.m?.geometry.dispose();c.m?.removeFromParent();}shellChunks.delete(id);}
   for(const t of city.buildings.values())if(!shellChunks.has(t.id)){prepareShells(t);break;}
   const chunks=[...shellChunks.values()].flat().map(c=>({c,d:boxDistance(x,z,c.bounds)})).sort((a,b)=>a.d-b.d);
@@ -395,6 +474,12 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const {x,y,z,heading}=p,s=Math.sin(heading),c=Math.cos(heading);if(heritage)heritage.visible=(lookAtBuilding?.x??p.x)<400&&(lookAtBuilding?.z??p.z)< -230;bike.root.position.set(x,y,z);bike.root.rotation.order='YXZ';bike.root.rotation.set(p.pitch,-heading,-p.lean);
   bike.front.position.set(0,-.50+p.frontCompression*.35,-.70);bike.rear.position.set(0,-.50+p.rearCompression*.35,.67);bike.front.rotation.y=-p.steer;
   for(const w of bike.wheels)w.rotation.x=-p.wheelAngle;
+  bike.legs.forEach((leg,i)=>{
+   const stride=p.reversing?Math.sin(p.wheelAngle*2+i*Math.PI):0;
+   leg.position.y=p.reversing?-.25+Math.max(0,stride)*.12:.04;
+   leg.position.z=.24+stride*.17;
+   leg.rotation.x=p.reversing?-.16-stride*.43:-.58;
+  });
   bike.tail.emissiveIntensity=braking?1.25+p.brakePressure*2.4:.67;
   bike.root.visible=mode!==1;
   if(mode===0){const d=4.8+Math.min(p.speed,32)*.067;desired.set(x-s*d,y+1.95,z+c*d);look.set(x+s*4,y+.20,z-c*4);}
@@ -408,11 +493,16 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   // Wider inspection lens on narrow screens, without changing riding FOV.
   const fov=lookAtBuilding?.street&&camera.aspect<.84?82:61;
   if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
-  const terrain=heightAt(desired.x,desired.z)+.65;desired.y=Math.max(desired.y,terrain);
+  const under=mode!==2&&!lookAtBuilding&&(city?.sampleSurface(x,z,p.y-.82)?.height??0)<-.25;
+  const terrain=under
+   ? (city?.sampleSurface(desired.x,desired.z,p.y-.82,.8)?.height??(p.y-.82))+.66
+   : heightAt(desired.x,desired.z)+.65;
+  desired.y=Math.max(desired.y,terrain);
+  if(city){canvas.dataset.riderHeight=p.y.toFixed(3);canvas.dataset.riderX=p.x.toFixed(2);canvas.dataset.riderZ=p.z.toFixed(2);}
   if(snap||prevMode!==mode)camGoal.copy(desired);else camGoal.lerp(desired,1-Math.exp(-Math.min(dt,.08)*(mode===1?16:7)));
   camera.position.copy(camGoal);camera.lookAt(look);prevMode=mode;
   renderer.render(scene,camera);
  }
- function dispose(){life?.dispose();city?.dispose();for(const t of district.values())cleanStreet(t.group);district.clear();stream?.dispose();delete canvas.dataset.sceneryTiles;obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();renderer.dispose();}
+ function dispose(){life?.dispose();city?.dispose();for(const t of district.values())cleanStreet(t.group);district.clear();for(const d of detailedTiles.values())cleanStreet(d.group);detailedTiles.clear();cutTiles.clear();stream?.dispose();delete canvas.dataset.sceneryTiles;obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();renderer.dispose();}
  return {draw,dispose,setQuality,setWeather,viewBuilding,sceneryForMap,cityMap,blockedByTraffic:(x:number,z:number)=>life?.blocked(x,z)??false,setColor:(color:string)=>bike.paint.color.set(color)};
 }

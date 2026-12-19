@@ -1,11 +1,14 @@
 import {createRoadIndex,type RideWorld,type RideRoad,type RideShape,type RideLandmark,type RoadMatch,type WorldPoint,type WorldBounds,insideRideBounds} from './world';
 import type {Feature} from '../app/buildings/city-scene';
+import {chooseDriveSurface,gradeHits} from './grade-contact';
+import {detailObstacle,type DetailTile,type RoadDetail} from './road-detail';
 
-export type StreetRecord=[number,string,number,-1|0|1,number,string,number,string,string,string,number,number,number,WorldPoint[],number[]];
+export type StreetRecord=[number,string,number,-1|0|1,number,string,number,string,string,string,number,number,number,WorldPoint[],number[],{tag:string;motor:boolean}?,number[]?];
 export type StreetTile={id:string;version:string;roads:StreetRecord[];walk:StreetRecord[];signals:[number,number,number][];structures:StreetRecord[];land:['water'|'green',WorldPoint[]][]};
 export type ContextTile={id:string;bounds:WorldBounds;roads:RideRoad[];walk:RideRoad[];signals:NonNullable<RideWorld['signals']>;structures:NonNullable<RideWorld['structures']>;greens:RideShape[];water:RideShape[];index:ReturnType<typeof createRoadIndex>};
 export type BuildingTile={id:string;bounds:WorldBounds;features:Feature[]};
-type Index={version:string;tileSize:number;origin:WorldPoint;bounds:WorldBounds;tiles:string[]};
+type GradeStart={x:number;z:number;heading:number;wayId:number;nodeId:number;span:number;level:number;label:string};
+type Index={gradeStarts?:GradeStart[];version:string;tileSize:number;origin:WorldPoint;bounds:WorldBounds;tiles:string[]};
 const SHAPE=/^-?\d{1,3}_-?\d{1,3}$/;
 export const tileKey=(x:number,z:number,size:number)=>Math.floor(x/size)+'_'+Math.floor(z/size);
 export function tileBox(id:string,size:number):WorldBounds{
@@ -33,17 +36,18 @@ export function decodeStreetTile(raw:StreetTile,id:string,index:Pick<Index,'vers
  const land=(kind:'water'|'green')=>raw.land.flatMap(([k,ring],i)=>k===kind?[{id:i,rings:[ring],kind}]:[]);
  return {id,bounds:tileBox(id,index.tileSize),roads,walk:raw.walk.map(road),signals:raw.signals.map(([id,x,z])=>({id,x,z,kind:'traffic_signals'})),greens:land('green'),water:land('water'),
    structures:raw.structures.map((r,part)=>({id:r[0],part,kind:r[11]?'rail':'road',className:r[1],name:r[7],nameKn:r[8],
-    points:r[13],width:r[2],widthBasis:'Class estimate',level:r[10],grade:r[10]<0?'below-grade':'elevated',
+    points:r[13],nodeIds:r[14],width:r[2],widthBasis:'Class estimate',level:r[10],profile:r[16],sourceTag:r[15]?.tag,grade:r[10]<0?'underpass':r[11]?'elevated':'flyover',
     height:r[10]*5.6,tagBasis:'layer'})),index:createRoadIndex({roads,bounds:index.bounds})};
 }
 export async function createCityStream(parent:AbortSignal){
  const index=await getJson<Index>('/api/ride-city',parent);
- if(index.version!=='20261201-v1'||index.tileSize!==600||!Array.isArray(index.tiles)||index.tiles.length>6000||
+ if(index.version!=='20261201-v2'||index.tileSize!==600||!Array.isArray(index.tiles)||index.tiles.length>6000||
     !index.tiles.every(t=>typeof t==='string'&&SHAPE.test(t))||index.origin[0]!==12.9716||index.origin[1]!==77.5946)throw Error('Bengaluru road index is unavailable.');
  const roads=new Map<string,ContextTile>(),buildings=new Map<string,BuildingTile>(), roadIds=new Set(index.tiles);
- const loads=new Map<string,AbortController>(),cooldown=new Map<string,number>();let buildingIds=new Set<string>(),serial=0,closed=false,nextManifest=0,tick=0;
+ const loads=new Map<string,AbortController>(),cooldown=new Map<string,number>();let buildingIds=new Set<string>(),detailIds=new Set<string>(),serial=0,closed=false,nextManifest=0,nextDetail=0,tick=0;
+ const details=new Map<string,DetailTile>(),detailBlocks=new Map<string,RoadDetail[]>();
  const shared=new AbortController();
- const dispose=()=>{closed=true;shared.abort();for(const c of loads.values())c.abort();loads.clear();roads.clear();buildings.clear();cooldown.clear();parent.removeEventListener('abort',dispose);};
+ const dispose=()=>{closed=true;shared.abort();for(const c of loads.values())c.abort();loads.clear();roads.clear();buildings.clear();details.clear();detailBlocks.clear();cooldown.clear();parent.removeEventListener('abort',dispose);};
  if(parent.aborted)dispose();else parent.addEventListener('abort',dispose,{once:true});
  function refreshBuildingIndex(){
   if(closed||buildingIds.size||performance.now()<nextManifest)return;
@@ -54,6 +58,15 @@ export async function createCityStream(parent:AbortSignal){
   }).catch(()=>{});
  }
  refreshBuildingIndex();
+ function refreshDetailIndex(){
+  if(closed||detailIds.size||performance.now()<nextDetail)return;
+  nextDetail=performance.now()+8000;
+  void getJson<{origin:WorldPoint;tileSize:number;version:number;tiles:string[]}>('/api/ride-street-detail',shared.signal).then(d=>{
+   if(d.version!==1||d.tileSize!==600||d.origin[0]!==index.origin[0]||d.origin[1]!==index.origin[1]||!Array.isArray(d.tiles)||d.tiles.length>3500)throw Error('Incompatible street detail index');
+   detailIds=new Set(d.tiles.filter(id=>SHAPE.test(id)));
+  }).catch(()=>{});
+ }
+ refreshDetailIndex();
  async function getRoad(id:string,signal:AbortSignal){
   const raw=await getJson<StreetTile>('/api/ride-city?tile='+id,signal);
   const decoded=decodeStreetTile(raw,id,index);
@@ -64,21 +77,25 @@ export async function createCityStream(parent:AbortSignal){
  }
  function update(x:number,z:number,heading:number,speed:number,force=false){
   if(closed)return;
-  refreshBuildingIndex();
+  refreshBuildingIndex();refreshDetailIndex();
   const now=performance.now();if(!force&&now-tick<160)return;tick=now;
   const anticipation=Math.min(230,Math.max(50,speed*6)),ax=x+Math.sin(heading)*anticipation,az=z-Math.cos(heading)*anticipation;
   const wantRoad=nearby(roadIds,600,x,z,630).map(p=>({...p,distance:Math.min(p.distance,boxDistance(ax,az,tileBox(p.id,600))+50)})).sort((a,b)=>a.distance-b.distance);
-  const wantBuilding=nearby(buildingIds,1200,x,z,620);
-  const keep=new Set([...wantRoad.map(p=>'r'+p.id),...wantBuilding.map(p=>'b'+p.id)]);
+  const wantBuilding=nearby(buildingIds,1200,x,z,620),wantDetail=nearby(detailIds,600,x,z,465);
+  const keep=new Set([...wantRoad.map(p=>'r'+p.id),...wantBuilding.map(p=>'b'+p.id),...wantDetail.map(p=>'d'+p.id)]);
   for(const [key,c] of loads)if(!keep.has(key))c.abort();
   for(const [id,t] of roads)if(boxDistance(x,z,t.bounds)>920){roads.delete(id);serial++;}
   for(const [id,t] of buildings)if(boxDistance(x,z,t.bounds)>920)buildings.delete(id);
+  for(const id of details.keys())if(boxDistance(x,z,tileBox(id,600))>780){details.delete(id);detailBlocks.delete(id);}
   for(const [key,until] of cooldown)if(until<=now)cooldown.delete(key);
-  const load=(kind:'r'|'b',id:string)=>{
-   const key=kind+id;if(loads.has(key)||cooldown.has(key)||(kind==='r'?roads.has(id):buildings.has(id)))return;
+  const load=(kind:'r'|'b'|'d',id:string)=>{
+   const key=kind+id;if(loads.has(key)||cooldown.has(key)||(kind==='r'?roads.has(id):kind==='b'?buildings.has(id):details.has(id)))return;
    const own=new AbortController();loads.set(key,own);
    const timer=setTimeout(()=>own.abort('timeout'),12000);
-   const p=kind==='r'?getRoad(id,own.signal):getJson<{id:string;buildings:Feature[]}>('/api/buildings?tile='+id,own.signal).then(r=>{
+   const p=kind==='r'?getRoad(id,own.signal):kind==='d'?getJson<DetailTile>('/api/ride-street-detail?tile='+id,own.signal).then(r=>{
+    if(r.version!==1||r.id!==id||!Array.isArray(r.features)||r.features.length>20000)throw Error('Invalid street detail tile');
+    if(!own.signal.aborted&&!closed){details.set(id,r);detailBlocks.set(id,r.features.filter(f=>['median','guard_rail','jersey_barrier','bollard'].includes(f.kind)));}
+   }):getJson<{id:string;buildings:Feature[]}>('/api/buildings?tile='+id,own.signal).then(r=>{
     if(r.id!==id||!Array.isArray(r.buildings)||r.buildings.length>25000)throw Error('Invalid building tile');
     if(!own.signal.aborted&&!closed)buildings.set(id,{id,bounds:tileBox(id,1200),features:r.buildings});
    });
@@ -86,6 +103,7 @@ export async function createCityStream(parent:AbortSignal){
   };
   for(const {id} of wantRoad){if([...loads.keys()].filter(k=>k[0]==='r').length>=3)break;load('r',id);}
   for(const {id} of wantBuilding){if([...loads.keys()].filter(k=>k[0]==='b').length>=2)break;load('b',id);}
+  for(const {id} of wantDetail){if([...loads.keys()].filter(k=>k[0]==='d').length>=2)break;load('d',id);}
  }
  function nearestRoad(x:number,z:number,r=120){
   let best:RoadMatch|null=null;
@@ -100,11 +118,30 @@ export async function createCityStream(parent:AbortSignal){
   for(const t of roads.values())if(boxDistance(x,z,t.bounds)<60&&t.index.isDrivable(x,z,inset))return true;
   return false;
  }
+ function sampleSurface(x:number,z:number,referenceY?:number,pad=0){
+  if(!insideRideBounds(index.bounds,x,z))return undefined;
+  let ground=false;const hits:ReturnType<typeof gradeHits>=[];
+  for(const t of roads.values())if(boxDistance(x,z,t.bounds)<65){
+   if(!ground&&t.index.isDrivable(x,z,-pad))ground=true;
+   for(const hit of gradeHits(t.structures,x,z,pad))hits.push(hit);
+  }
+  return chooseDriveSurface(ground,hits,referenceY);
+ }
+ function nearbyDetails(x:number,z:number,r:number):RoadDetail[]{
+  return nearby(detailIds,600,x,z,r).flatMap(({id})=>details.get(id)?.features??[]);
+ }
+ function contactDetail(x:number,z:number){
+  const i=Math.floor(x/600),j=Math.floor(z/600),xs=[i],zs=[j];
+  if(x-i*600<1)xs.push(i-1);if((i+1)*600-x<1)xs.push(i+1);
+  if(z-j*600<1)zs.push(j-1);if((j+1)*600-z<1)zs.push(j+1);
+  for(const a of xs)for(const b of zs)if(detailBlocks.get(a+'_'+b)?.some(f=>detailObstacle(f,x,z)))return true;
+  return false;
+ }
  function groundStatus(x:number,z:number){
   const ids=nearby(roadIds,600,x,z,65);
   return ids.some(({id})=>!roads.has(id))?(ids.some(({id})=>cooldown.has('r'+id))?'retry':'loading'):'loaded';
  }
- return {bounds:index.bounds,roads,buildings,prime,update,dispose,nearestRoad,isDrivable,groundStatus,get serial(){return serial;},get buildingsReady(){return buildingIds.size>0;}};
+ return {bounds:index.bounds,roads,buildings,details,prime,update,dispose,nearestRoad,isDrivable,sampleSurface,nearbyDetails,contactDetail,groundStatus,gradeStarts:index.gradeStarts??[],get serial(){return serial;},get buildingsReady(){return buildingIds.size>0;}};
 }
 export type CityStream=Awaited<ReturnType<typeof createCityStream>>;
 const SEEDS:[string,string,string,number,number][]=[
@@ -131,5 +168,6 @@ export async function readySpawn(city:CityStream,spot:RideLandmark):Promise<Ride
  await city.prime(spot.x,spot.z);
  const wanted=city.nearestRoad(spot.x,spot.z,160);
  if(!wanted)throw Error('No mapped surface road near this start.');
+ if(spot.id.startsWith('grade-')&&city.sampleSurface(spot.x,spot.z,0,.08))return spot;
  return {...spot,x:wanted.x,z:wanted.z,heading:wanted.heading,road:wanted.road.name||spot.name};
 }

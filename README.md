@@ -2,7 +2,7 @@
 
 **[Watch City Signal live](https://siddhubn.github.io/Bengaluru2077/)** · **[Open the interactive atlas](https://siddhubn.github.io/Bengaluru2077/?view=explore)**
 
-**Bengaluru city free ride:** [Play](https://bengaluru2077.vercel.app/play) with streamed mapped streets and buildings, simulated vehicles, and pedestrians. See [coverage and limitations](CITY-RIDE.md).
+**Bengaluru city free ride:** [Play](https://bengaluru2077.vercel.app/play) with streamed mapped streets and buildings, simulated vehicles and pedestrians, walking-speed reverse, and selected drivable flyovers and underpasses. See [coverage and limitations](CITY-RIDE.md).
 
 **Western ride pilot:** [Ride toward Majestic](https://bengaluru2077.vercel.app/play?world=west) or choose **Majestic routes** in the controls. See the [coverage, routing rules and limits](WEST-RIDE.md).
 
