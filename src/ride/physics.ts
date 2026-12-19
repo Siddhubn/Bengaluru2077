@@ -1,6 +1,8 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 
-export type RideBlockReason='city-limit'|'road-edge'|'loading'|'unavailable'|'divider'|'metro-support'|'traffic';
+export type RideBlockReason='city-limit'|'road-edge'|'loading'|'unavailable'|'divider'|'metro-support'|'traffic'|'rail-guard';
+export type BikeSurfaceKind='road'|'footpath'|'divider';
+export type BikeMovementContact={blockedBy:RideBlockReason|null;normal?:readonly[number,number];obstacleVelocity?:readonly[number,number];surface?:{kind:BikeSurfaceKind;curbHeight?:number;normal?:readonly[number,number]}};
 export type BikePreset = 'arcade' | 'balanced' | 'simulation' | 'assisted';
 export type BikeInput = { throttle: number; brake: number; steer: number; reverse?: number; brakeThenReverse?:boolean };
 export type BikeSpawn = { x: number; z: number; heading: number };
@@ -9,6 +11,7 @@ export type BikePose = BikeSpawn & {
   y: number; speed: number; lean: number; steer: number; wheelAngle: number;
   frontCompression: number; rearCompression: number; grounded: boolean;
   rpm: number; gear: number; atBoundary: boolean; reversing: boolean; blockedBy:RideBlockReason|null;
+  crashed:boolean;impactSpeed:number;rideSurface:BikeSurfaceKind;
   /** Radians, positive nose-up. Other values are normalized estimates (0–1). */
   pitch: number; frontLoad: number; brakePressure: number; tireSlip: number;
 };
@@ -20,6 +23,7 @@ export type BikeOptions = {
   /** Must return false if collision/geo data are absent or the gameplay boundary was reached. */
   isDrivable?: (x: number, z: number, referenceY?:number) => boolean;
   movementBlockAt?: (x:number,z:number,referenceY?:number)=>RideBlockReason|null;
+  movementContactAt?:(x:number,z:number,referenceY?:number)=>BikeMovementContact;
   obstacles?: BikeObstacle[];
   preset?: BikePreset;
 };
@@ -41,6 +45,9 @@ const WHEELBASE = HALF_WHEELBASE * 2;
 const COM_HEIGHT = 0.58;
 const BACKING_LIMIT=1.65, BACKING_START_SPEED=.16, BACKING_ACCELERATION=1.35, BACKING_DECELERATION=3.4;
 const BRAKE_REVERSE_DWELL=.22;
+const SOLID_STRIKE_SPEED=5.7;
+const solidBarrier=(r:RideBlockReason|null)=>r==='divider'||r==='metro-support'||r==='traffic'||r==='rail-guard';
+const surfaceTune={road:{grip:1,limit:Infinity,drag:0},footpath:{grip:.82,limit:5.5,drag:.25},divider:{grip:.64,limit:3.8,drag:.53}} as const;
 const GRIP_SAMPLE_STEPS = 6;
 const GEAR_CEILINGS = [8.4, 13.4, 18.4, 23.1, 28, 35];
 const TAU = Math.PI * 2;
@@ -62,7 +69,22 @@ export async function createMotorcycle(options: BikeOptions) {
     return Number.isFinite(y) ? y : 0;
   };
   const blockAt=options.movementBlockAt??((x:number,z:number,y?:number):RideBlockReason|null=>options.isDrivable?.(x,z,y)===false?'road-edge':null);
-  const allowed=(x:number,z:number,y?:number)=>blockAt(x,z,y)===null;
+  const contactAt=(x:number,z:number,y?:number):BikeMovementContact=>options.movementContactAt?.(x,z,y)??{blockedBy:blockAt(x,z,y)};
+  const allowed=(x:number,z:number,y?:number)=>contactAt(x,z,y).blockedBy===null;
+  function normalSpeed(x:number,z:number,y:number,vx:number,vz:number,hit:BikeMovementContact,curb=false){
+    if(Math.hypot(vx,vz)<.03)return 0;
+    let n=curb?hit.surface?.normal:hit.normal;
+    if(!n&&options.movementContactAt){
+      let nx=0,nz=0;
+      for(let i=0;i<16;i++){
+        const a=i*Math.PI/8,c=Math.cos(a),s=Math.sin(a),p=contactAt(x+.36*c,z+.36*s,y);
+        if(curb?!p.blockedBy&&p.surface?.kind===hit.surface?.kind:p.blockedBy===hit.blockedBy){nx+=c;nz+=s;}
+      }
+      n=[nx,nz];
+    }
+    const norm=n?Math.hypot(...n):0;
+    return norm>1e-5&&n?Math.abs((vx*n[0]+vz*n[1])/norm):Math.hypot(vx,vz);
+  }
   let spawn = { ...options.spawn };
   let preset: BikePreset = options.preset ?? 'balanced';
   const body = world.createRigidBody(
@@ -86,6 +108,7 @@ export async function createMotorcycle(options: BikeOptions) {
   let brakeReverseHold=0;
   let pitch = 0, frontLoad = 0.49, brakePressure = 0, tireSlip = 0;
   let frontRoadGrip = 1, rearRoadGrip = 1, gripSteps = 0;
+  let crashed=false,impactSpeed=0,rideSurface:BikeSurfaceKind='road';
   let blockedBy:RideBlockReason|null=null,blockHold=0;
   let grounded = true, atBoundary = false, pending = 0, surfaceGrip = 1, disposed = false;
 
@@ -93,7 +116,7 @@ export async function createMotorcycle(options: BikeOptions) {
     const {x, y, z} = body.translation();
     const v = body.linvel();
     return { x, y, z, heading, speed: Math.hypot(v.x, v.z), lean, steer,
-      wheelAngle, frontCompression, rearCompression, grounded, rpm, gear, atBoundary,blockedBy,reversing:backing && v.x*Math.sin(heading)-v.z*Math.cos(heading)<-.025,
+      wheelAngle, frontCompression, rearCompression, grounded, rpm, gear, atBoundary,blockedBy,crashed,impactSpeed,rideSurface,reversing:backing && v.x*Math.sin(heading)-v.z*Math.cos(heading)<-.025,
       pitch, frontLoad, brakePressure, tireSlip };
   }
 
@@ -109,7 +132,7 @@ export async function createMotorcycle(options: BikeOptions) {
     body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     heading = wrap(spawn.heading);
     lean = steer = wheelAngle = frontCompression = rearCompression = throttle = pending = 0;
-    rpm = 1150; gear = 1; grounded = true; atBoundary = backing = false; brakeReverseHold=0; blockedBy=null; blockHold=0;
+    rpm = 1150; gear = 1; grounded = true; atBoundary = backing = false; brakeReverseHold=0; blockedBy=null; blockHold=0; crashed=false; impactSpeed=0; rideSurface='road';
     pitch = Math.atan2(
       height(spawn.x + Math.sin(heading) * HALF_WHEELBASE, spawn.z - Math.cos(heading) * HALF_WHEELBASE) -
       height(spawn.x - Math.sin(heading) * HALF_WHEELBASE, spawn.z + Math.cos(heading) * HALF_WHEELBASE), WHEELBASE);
@@ -119,7 +142,8 @@ export async function createMotorcycle(options: BikeOptions) {
   }
 
   function step(input: BikeInput) {
-    const tune = presets[preset];
+    if(crashed)return;
+    const tune=presets[preset],material=surfaceTune[rideSurface];
     const priorPosition = body.translation();
     const priorVelocity = body.linvel();
     const oldHeading = heading;
@@ -157,7 +181,7 @@ export async function createMotorcycle(options: BikeOptions) {
       rearRoadGrip = readGrip(rearX, rearZ);
       gripSteps = GRIP_SAMPLE_STEPS - 1;
     }
-    const frontGrip = frontRoadGrip * surfaceGrip, rearGrip = rearRoadGrip * surfaceGrip;
+    const frontGrip = frontRoadGrip * surfaceGrip * material.grip, rearGrip = rearRoadGrip * surfaceGrip * material.grip;
     const roadGrip = (frontGrip + rearGrip) * 0.5;
     const frontGround = height(frontX, frontZ, referenceY), rearGround = height(rearX, rearZ, referenceY);
     const roadHeight = (frontGround + rearGround) * 0.5;
@@ -214,7 +238,7 @@ export async function createMotorcycle(options: BikeOptions) {
       ? -clamp(reverseSpeed+clamp(reverseTarget-reverseSpeed,
           -(BACKING_DECELERATION+brakePressure*6)*BIKE_STEP,BACKING_ACCELERATION*BIKE_STEP),0,BACKING_LIMIT)
       : (speed<.14&&throttle<.015)?0:
-        clamp(speed+(motor-aero-frontBrake-rearBrake-grade)*BIKE_STEP,0,tune.limit);
+        clamp(speed+(motor-aero-material.drag-frontBrake-rearBrake-grade)*BIKE_STEP,0,Math.min(tune.limit,Math.max(material.limit,speed-3.2*BIKE_STEP)));
     const lowSpeedYaw = clamp(nextSpeed * Math.tan(steer) / WHEELBASE, -1.35, 1.35)
       / (1 + Math.pow(speed / 20, 2));
     const yawLimit = lateralCapacity * 0.88 / Math.max(1.3, speed);
@@ -231,8 +255,19 @@ export async function createMotorcycle(options: BikeOptions) {
     const vx = fx * nextSpeed - fz * drift, vz = fz * nextSpeed + fx * drift;
     const px = priorPosition.x + vx * BIKE_STEP, pz = priorPosition.z + vz * BIKE_STEP;
     const moving = Math.hypot(vx, vz) > 0.015;
-    let attemptedBlock=moving?blockAt(px,pz,referenceY):null;
+    const attempt=moving?contactAt(px,pz,referenceY):null;
+    let attemptedBlock=attempt?.blockedBy??null;
     atBoundary=attemptedBlock!==null;
+    const curb=attempt?.surface&&!attemptedBlock&&attempt.surface.kind!==rideSurface&&attempt.surface.kind!=='road'&&contactAt(priorPosition.x,priorPosition.z,referenceY).surface?.kind!==attempt.surface.kind
+      ? clamp((attempt.surface.curbHeight??(attempt.surface.kind==='divider'?.16:.11))-(rideSurface==='road'?0:contactAt(priorPosition.x,priorPosition.z,referenceY).surface?.curbHeight??0),0,.3):0;
+    const strike=attempt&&options.movementContactAt&&(solidBarrier(attemptedBlock)||curb>=.045)
+      ? normalSpeed(px,pz,referenceY,priorVelocity.x-(attempt.obstacleVelocity?.[0]??0),priorVelocity.z-(attempt.obstacleVelocity?.[1]??0),attempt,!attemptedBlock):0;
+    if(strike>=(attemptedBlock?SOLID_STRIKE_SPEED:Math.max(5.15,9.15-14*curb))){
+      crashed=true;impactSpeed=strike;blockedBy=attemptedBlock;blockHold=.65;
+      throttle=0;rpm=0;backing=false;brakeReverseHold=0;lean=(Math.sign(lateral||steer)||1)*1.18;pitch=-.15;brakePressure=1;
+      body.setLinvel({x:0,y:0,z:0},true);
+      return;
+    }
     if (!atBoundary) heading = nextHeading;
     else if (speed < 0.7 && Math.abs(steer) > 0.04 && throttle > 0.10)
       heading = wrap(heading + steer * 1.65 * BIKE_STEP); // low-speed pivot assist at a blocked edge
@@ -246,7 +281,7 @@ export async function createMotorcycle(options: BikeOptions) {
     world.step();
     let after = body.translation();
     // Collision resolution can shift the chassis a few centimetres. Recheck coverage afterwards.
-    const actualBlock=blockAt(after.x,after.z,referenceY);
+    const actualContact=contactAt(after.x,after.z,referenceY), actualBlock=actualContact.blockedBy;
     if(actualBlock&&allowed(priorPosition.x,priorPosition.z,referenceY)){
       attemptedBlock??=actualBlock;
       const corrected = body.linvel();
@@ -257,6 +292,15 @@ export async function createMotorcycle(options: BikeOptions) {
     }
     if(attemptedBlock){blockedBy=attemptedBlock;blockHold=.65;}
     else if(Math.hypot(after.x-priorPosition.x,after.z-priorPosition.z)>.00015||(blockHold=Math.max(0,blockHold-BIKE_STEP))===0){blockedBy=null;blockHold=0;}
+    if(!actualBlock){
+      if(curb>=.045&&attempt?.surface&&actualContact.surface?.kind===attempt.surface.kind&&actualContact.surface.kind!==rideSurface){
+        const velocity=body.linvel();
+        const normalFraction=Math.min(1,strike/Math.max(.15,Math.hypot(vx,vz)));
+        const factor=1-clamp((.12+1.8*curb)*normalFraction,0,.58);
+        body.setLinvel({x:velocity.x*factor,y:velocity.y+Math.min(.42,curb*strike*.52),z:velocity.z*factor},true);
+      }
+      rideSurface=actualContact.surface?.kind??'road';
+    }
     // Sideways scrub does not roll the wheels around their axles. Use accepted chassis travel.
     const travelHeading = oldHeading + wrap(heading - oldHeading) * .5;
     const rolling = (after.x - priorPosition.x)*Math.sin(travelHeading) - (after.z - priorPosition.z)*Math.cos(travelHeading);

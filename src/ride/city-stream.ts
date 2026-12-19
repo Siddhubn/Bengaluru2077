@@ -5,11 +5,12 @@ import mappedPiers from './metro-piers.json';
 import {metroFootprint,planMetroSupports,type PierRecord} from './metro-supports';
 import {streetForm} from './street-form';
 import {chooseDriveSurface,gradeHits} from './grade-contact';
-import {detailObstacle,type DetailTile,type RoadDetail} from './road-detail';
+import {islandSurface,walkingSurfaceIndex,type GroundRideSurface} from './ride-surfaces';
+import {detailObstacle,nonSurface,type DetailTile,type RoadDetail} from './road-detail';
 
 export type StreetRecord=[number,string,number,-1|0|1,number,string,number,string,string,string,number,number,number,WorldPoint[],number[],{tag:string;motor:boolean}?,number[]?];
 export type StreetTile={id:string;version:string;roads:StreetRecord[];walk:StreetRecord[];signals:[number,number,number][];structures:StreetRecord[];land:['water'|'green',WorldPoint[]][]};
-export type ContextTile={id:string;bounds:WorldBounds;roads:RideRoad[];walk:RideRoad[];signals:NonNullable<RideWorld['signals']>;structures:NonNullable<RideWorld['structures']>;greens:RideShape[];water:RideShape[];index:ReturnType<typeof createRoadIndex>;form:ReturnType<typeof streetForm>;metro:ReturnType<typeof planMetroSupports>};
+export type ContextTile={id:string;bounds:WorldBounds;roads:RideRoad[];walk:RideRoad[];signals:NonNullable<RideWorld['signals']>;structures:NonNullable<RideWorld['structures']>;greens:RideShape[];water:RideShape[];index:ReturnType<typeof createRoadIndex>;form:ReturnType<typeof streetForm>;metro:ReturnType<typeof planMetroSupports>;walkSurface:ReturnType<typeof walkingSurfaceIndex>};
 export type BuildingTile={id:string;bounds:WorldBounds;features:Feature[]};
 type GradeStart={x:number;z:number;heading:number;wayId:number;nodeId:number;span:number;level:number;label:string};
 type Index={gradeStarts?:GradeStart[];version:string;tileSize:number;origin:WorldPoint;bounds:WorldBounds;tiles:string[]};
@@ -42,27 +43,27 @@ export function decodeStreetTile(raw:StreetTile,id:string,index:Pick<Index,'vers
   throw Error('Street tile revision or format mismatch');
  const road=(r:StreetRecord):RideRoad=>({id:r[0],kind:r[1],width:r[2],oneway:r[3],lanes:r[4]||undefined,surface:r[5]||undefined,maxSpeedKph:r[6]||undefined,
   name:r[7],nameKn:r[8],sidewalk:r[9]||undefined,level:r[10],widthBasis:r[12]?'OSM width':r[4]?'Tagged lanes':'Class estimate',points:r[13],nodeIds:r[14]});
- const roads=raw.roads.map(road);
+ const roads=raw.roads.map(road),walk=raw.walk.map(road);
  const roadIndex=createRoadIndex({roads,bounds:index.bounds}),form=streetForm(roads,roadIndex.isDrivable);
  const localPiers=metroByTile.get(id)??[], [ix,iz]=id.split('_').map(Number),adjacent:PierRecord[]=[];
  for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++)adjacent.push(...(metroByTile.get((ix+dx)+'_'+(iz+dz))??[]));
  const structures:ContextTile['structures']=raw.structures.map((r,part)=>({id:r[0],part,kind:r[11]?'rail':'road',className:r[1],name:r[7],nameKn:r[8],
     points:r[13],nodeIds:r[14],width:r[2],widthBasis:'Class estimate',level:r[10],profile:r[16],sourceTag:r[15]?.tag,motor:r[15]?.motor,grade:r[10]<0?'underpass':r[11]?'elevated':'flyover',
-    height:r[10]*5.6,tagBasis:'layer'}));
+    height:r[10]*5.6,tagBasis:'layer',oneway:r[3],lanes:r[4]||undefined,maxSpeedKph:r[6]||undefined}));
  const metro=planMetroSupports(structures,(x,z,r)=>!roadIndex.isDrivable(x,z,-r)&&!form.isJunction(x,z),localPiers,adjacent);
  const land=(kind:'water'|'green')=>raw.land.flatMap(([k,ring],i)=>k===kind?[{id:i,rings:[ring],kind}]:[]);
- return {id,bounds:tileBox(id,index.tileSize),roads,walk:raw.walk.map(road),signals:raw.signals.map(([id,x,z])=>({id,x,z,kind:'traffic_signals'})),greens:land('green'),water:land('water'),
+ return {id,bounds:tileBox(id,index.tileSize),roads,walk,walkSurface:walkingSurfaceIndex(roads,walk),signals:raw.signals.map(([id,x,z])=>({id,x,z,kind:'traffic_signals'})),greens:land('green'),water:land('water'),
    structures,index:roadIndex,form,metro};
 }
 export async function createCityStream(parent:AbortSignal){
- const index=await getJson<Index>('/api/ride-city?rev=street-junctions',parent);
+ const index=await getJson<Index>('/api/ride-city?rev=hebbal-ramp',parent);
  if(index.version!=='20261201-v2'||index.tileSize!==600||!Array.isArray(index.tiles)||index.tiles.length>6000||
     !index.tiles.every(t=>typeof t==='string'&&SHAPE.test(t))||index.origin[0]!==12.9716||index.origin[1]!==77.5946)throw Error('Bengaluru road index is unavailable.');
  const roads=new Map<string,ContextTile>(),buildings=new Map<string,BuildingTile>(), roadIds=new Set(index.tiles);
  const loads=new Map<string,AbortController>(),cooldown=new Map<string,number>();let buildingIds=new Set<string>(),detailIds=new Set<string>(),serial=0,closed=false,nextManifest=0,nextDetail=0,tick=0;
- const details=new Map<string,DetailTile>(),detailBlocks=new Map<string,RoadDetail[]>();
+ const details=new Map<string,DetailTile>(),detailBlocks=new Map<string,RoadDetail[]>(),detailWalk=new Map<string,ReturnType<typeof walkingSurfaceIndex>>();
  const shared=new AbortController();
- const dispose=()=>{closed=true;shared.abort();for(const c of loads.values())c.abort();loads.clear();roads.clear();buildings.clear();details.clear();detailBlocks.clear();cooldown.clear();parent.removeEventListener('abort',dispose);};
+ const dispose=()=>{closed=true;shared.abort();for(const c of loads.values())c.abort();loads.clear();roads.clear();buildings.clear();details.clear();detailBlocks.clear();detailWalk.clear();cooldown.clear();parent.removeEventListener('abort',dispose);};
  if(parent.aborted)dispose();else parent.addEventListener('abort',dispose,{once:true});
  function refreshBuildingIndex(){
   if(closed||buildingIds.size||performance.now()<nextManifest)return;
@@ -83,7 +84,7 @@ export async function createCityStream(parent:AbortSignal){
  }
  refreshDetailIndex();
  async function getRoad(id:string,signal:AbortSignal){
-  const raw=await getJson<StreetTile>('/api/ride-city?rev=street-junctions&tile='+id,signal);
+  const raw=await getJson<StreetTile>('/api/ride-city?rev=hebbal-ramp&tile='+id,signal);
   const decoded=decodeStreetTile(raw,id,index);
   if(!signal.aborted&&!closed){roads.set(id,decoded);serial++;}
  }
@@ -101,7 +102,7 @@ export async function createCityStream(parent:AbortSignal){
   for(const [key,c] of loads)if(!keep.has(key))c.abort();
   for(const [id,t] of roads)if(boxDistance(x,z,t.bounds)>920){roads.delete(id);serial++;}
   for(const [id,t] of buildings)if(boxDistance(x,z,t.bounds)>920)buildings.delete(id);
-  for(const id of details.keys())if(boxDistance(x,z,tileBox(id,600))>780){details.delete(id);detailBlocks.delete(id);}
+  for(const id of details.keys())if(boxDistance(x,z,tileBox(id,600))>780){details.delete(id);detailBlocks.delete(id);detailWalk.delete(id);}
   for(const [key,until] of cooldown)if(until<=now)cooldown.delete(key);
   const load=(kind:'r'|'b'|'d',id:string)=>{
    const key=kind+id;if(loads.has(key)||cooldown.has(key)||(kind==='r'?roads.has(id):kind==='b'?buildings.has(id):details.has(id)))return;
@@ -109,7 +110,7 @@ export async function createCityStream(parent:AbortSignal){
    const timer=setTimeout(()=>own.abort('timeout'),12000);
    const p=kind==='r'?getRoad(id,own.signal):kind==='d'?getJson<DetailTile>('/api/ride-street-detail?tile='+id,own.signal).then(r=>{
     if(r.version!==1||r.id!==id||!Array.isArray(r.features)||r.features.length>20000)throw Error('Invalid street detail tile');
-    if(!own.signal.aborted&&!closed){details.set(id,r);detailBlocks.set(id,r.features.filter(f=>['median','guard_rail','jersey_barrier','bollard'].includes(f.kind)));}
+    if(!own.signal.aborted&&!closed){details.set(id,r);detailBlocks.set(id,r.features.filter(f=>['median','guard_rail','jersey_barrier','bollard'].includes(f.kind)));detailWalk.set(id,walkingSurfaceIndex([],[],r.features));}
    }):getJson<{id:string;buildings:Feature[]}>('/api/buildings?tile='+id,own.signal).then(r=>{
     if(r.id!==id||!Array.isArray(r.buildings)||r.buildings.length>25000)throw Error('Invalid building tile');
     if(!own.signal.aborted&&!closed)buildings.set(id,{id,bounds:tileBox(id,1200),features:r.buildings});
@@ -145,13 +146,37 @@ export async function createCityStream(parent:AbortSignal){
  function nearbyDetails(x:number,z:number,r:number):RoadDetail[]{
   return nearby(detailIds,600,x,z,r).flatMap(({id})=>details.get(id)?.features??[]);
  }
- function contactDetail(x:number,z:number,pad=0){
-  const i=Math.floor(x/600),j=Math.floor(z/600),xs=[i],zs=[j];
-  if(x-i*600<2.5)xs.push(i-1);if((i+1)*600-x<2.5)xs.push(i+1);
-  if(z-j*600<2.5)zs.push(j-1);if((j+1)*600-z<2.5)zs.push(j+1);
-  for(const a of xs)for(const b of zs)if(detailBlocks.get(a+'_'+b)?.some(f=>detailObstacle(f,x,z,pad)))return true;
-  for(const tile of roads.values())if(boxDistance(x,z,tile.bounds)<38&&tile.form.isMedian(x,z,pad))return true;
+ function detailNeighbours(x:number,z:number,pad=2.5){
+  const x0=Math.floor((x-pad)/600),x1=Math.floor((x+pad)/600),z0=Math.floor((z-pad)/600),z1=Math.floor((z+pad)/600), ids:string[]=[];
+  for(let a=x0;a<=x1;a++)for(let b=z0;b<=z1;b++)ids.push(a+'_'+b);
+  return ids;
+ }
+ function contactDetail(x:number,z:number,pad=0,solidOnly=false){
+  for(const id of detailNeighbours(x,z)){
+   if(detailBlocks.get(id)?.some(f=>(!solidOnly||f.kind!=='median')&&detailObstacle(f,x,z,pad)))return true;
+  }
+  if(!solidOnly)for(const tile of roads.values())if(boxDistance(x,z,tile.bounds)<38&&tile.form.isMedian(x,z,pad))return true;
   return false;
+ }
+ function rideSurfaceAt(x:number,z:number,referenceY?:number,pad=0): (GroundRideSurface&{grade?:NonNullable<ReturnType<typeof sampleSurface>>['grade']})|undefined{
+  const base=sampleSurface(x,z,referenceY,0);
+  if(base?.grade&&Math.abs(base.grade.height)>.28)return {...base,kind:'road',curbHeight:0,grip:1};
+  if(Math.abs(referenceY??0)>.85)return base?{...base,kind:'road',curbHeight:0,grip:1}:undefined;
+  const ids=detailNeighbours(x,z), atRoad=base??sampleSurface(x,z,referenceY,Math.min(pad,.12));
+  const shoulder=Math.min(.30,pad);
+  for(const id of ids)for(const f of detailBlocks.get(id)??[]){
+   if(f.kind!=='median'||!f.rings||nonSurface(f))continue;
+   const terrain=islandSurface(f.rings,x,z,.20,atRoad?0:.13+shoulder);
+   if(terrain)return terrain;
+  }
+  for(const tile of roads.values())if(boxDistance(x,z,tile.bounds)<32&&tile.form.isMedian(x,z,atRoad?0:.13+shoulder))
+   return {kind:'divider',height:.237,curbHeight:.237,grip:.59};
+  if(atRoad)return {...atRoad,kind:'road',curbHeight:0,grip:1};
+  let foot:GroundRideSurface|undefined;
+  for(const id of ids)foot=detailWalk.get(id)?.(x,z,.15+shoulder)??foot;
+  if(foot)return foot;
+  for(const tile of roads.values())if(boxDistance(x,z,tile.bounds)<28){const s=tile.walkSurface(x,z,.17+shoulder);if(s)return s;}
+  return undefined;
  }
  function contactMetro(x:number,z:number){
   for(const tile of roads.values())if(boxDistance(x,z,tile.bounds)<38&&tile.metro.some(p=>metroFootprint(p,x,z)))return true;
@@ -164,7 +189,7 @@ export async function createCityStream(parent:AbortSignal){
   const ids=nearby(roadIds,600,x,z,65);
   return ids.some(({id})=>!roads.has(id))?(ids.some(({id})=>cooldown.has('r'+id))?'retry':'loading'):'loaded';
  }
- return {bounds:index.bounds,roads,buildings,details,prime,update,dispose,nearestRoad,isDrivable,sampleSurface,nearbyDetails,contactDetail,contactMetro,groundStatus,boundaryStatus,insideCity:insideCityLimit,gradeStarts:index.gradeStarts??[],get serial(){return serial;},get buildingsReady(){return buildingIds.size>0;}};
+ return {bounds:index.bounds,roads,buildings,details,prime,update,dispose,nearestRoad,isDrivable,sampleSurface,rideSurfaceAt,nearbyDetails,contactDetail,contactMetro,groundStatus,boundaryStatus,insideCity:insideCityLimit,gradeStarts:index.gradeStarts??[],get serial(){return serial;},get buildingsReady(){return buildingIds.size>0;}};
 }
 export type CityStream=Awaited<ReturnType<typeof createCityStream>>;
 const SEEDS:[string,string,string,number,number][]=[
@@ -176,7 +201,9 @@ const SEEDS:[string,string,string,number,number][]=[
  ['malleshwaram','Malleshwaram · Sampige Road','ಮಲ್ಲೇಶ್ವರಂ',13.0058,77.5726],
  ['yeshwanthpur','Yeshwanthpur','ಯಶವಂತಪುರ',13.0284,77.5389],
  ['yelahanka','Yelahanka New Town','ಯಲಹಂಕ',13.0965,77.5759],
- ['hebbal','Hebbal','ಹೆಬ್ಬಾಳ',13.0444,77.5968],
+ ['hebbal','Hebbal · flyover and lake junction','ಹೆಬ್ಬಾಳ',13.0429,77.5907],
+ ['hebbal-orr-west','Hebbal · Outer Ring Road from west','ಹೆಬ್ಬಾಳ',13.0432,77.5855],
+ ['hebbal-orr-east','Hebbal · Outer Ring Road from east','ಹೆಬ್ಬಾಳ',13.0421,77.59385],
  ['whitefield','Whitefield · Hope Farm','ವೈಟ್‌ಫೀಲ್ಡ್',12.9867,77.7528],
  ['marathahalli','Marathahalli','ಮಾರತಹಳ್ಳಿ',12.9554,77.7000],
  ['begur','Begur','ಬೇಗೂರು',12.8795,77.6328],
