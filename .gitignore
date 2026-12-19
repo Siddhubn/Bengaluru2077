@@ -1,0 +1,9 @@
+node_modules/
+.next/
+.vercel/
+public/atlas/
+next-env.d.ts
+*.tsbuildinfo
+.env*
+!.env.example
+__pycache__/
