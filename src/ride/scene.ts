@@ -12,6 +12,9 @@ import {buildLandmarkFacade,hasLandmarkFacade,landmarkFronts,landmarkMaterial,op
 import {libraryExteriorDimensions} from './library-facade';
 import {boxDistance,tileBox,tileKey,type CityStream,type BuildingTile,type ContextTile} from './city-stream';
 import {streetDetailGeometry} from './detail-geometry';
+import {isHebbalMotorDeck,hebbalDeckSection,planHebbalBent} from './hebbal-geometry';
+import {inFootprint} from './streetscape';
+import hebbalLand from './hebbal-landmarks.json';
 import {elevatedMetro} from './metro-supports';
 import {medianFurniture,metroFurniture,type StreetFurniture} from './street-furniture';
 import {streetLife} from './street-life';
@@ -129,6 +132,11 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   group.add(mesh(data,mat));
  }
  if(!city){landscape(world.greens,0x526b43,.001);landscape(world.water,0x376474,.028);}
+ else{
+  const lake={...hebbalLand.lake,rings:hebbalLand.lake.rings as Point[][]};
+  landscape([lake],0x426e6e,.029);
+ }
+
  type Tree=RideTree;
  type ExteriorBatch={b:number[],c:number[],styles:number[]};
  const grid=new Map<string,ExteriorBatch&{x:number,z:number,r:number[],rc:number[],m:number[],trees:Tree[],g?:T.Group}>();
@@ -314,6 +322,13 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    line.r.push(...a,...b,...c,...a,...c,...d);roadColour(line.rc,col,6);
   };
   const pillarTone=new T.Color(0x777774);
+ const cast=(o:ReturnType<typeof planHebbalBent>[number])=>{
+  const [w,h,d]=o.dimensions, [cx,cy,cz]=o.center,se=Math.sin(o.yaw),co=Math.cos(o.yaw);
+  const p=(x:number,y:number,z:number):P3=>[cx+x*co+z*se,cy+y,cz-x*se+z*co];
+  const A=p(-w/2,-h/2,-d/2),B=p(w/2,-h/2,-d/2),C=p(w/2,-h/2,d/2),D=p(-w/2,-h/2,d/2),
+    E=p(-w/2,h/2,-d/2),F=p(w/2,h/2,-d/2),G=p(w/2,h/2,d/2),H=p(-w/2,h/2,d/2);
+  for(const [a,b,c,d] of [[A,B,F,E],[B,C,G,F],[C,D,H,G],[D,A,E,H],[E,F,G,H]])quad(a,b,c,d,o.type==='cap'?tone:pillarTone);
+ };
   const support=(x:number,z:number,y:number,dx:number,dz:number)=>{
    const y0=-.24, end=y-.39;
    const corners=[[-.62,-.52],[.62,-.52],[.62,.52],[-.62,.52]].map(([u,v])=>[x+u*dx+v*dz,z+u*dz-v*dx] as Point);
@@ -328,6 +343,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    // not provide a safe ride profile. The lane remains non-drivable.
    const sceneryUnderpass=!positive&&!grade&&f.motor&&!!f.name&&!!f.sourceTag&&!['layer','culvert','building_passage'].includes(f.sourceTag);
    if(!grade&&!positive&&!sceneryUnderpass)continue;
+   const section=isHebbalMotorDeck(f)?hebbalDeckSection(f.width):null;
    const metro=elevatedMetro(f),width=metro?Math.max(1.82,f.width/2):f.width/2;
    let distance=0;
    for(let i=1;i<f.points.length;i++){
@@ -341,7 +357,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
      const spacing=f.kind==='rail'?28:38, candidate=Math.ceil((start+.001)/spacing)*spacing;
      if(candidate<distance){
       const u=(candidate-start)/n,cx=a[0]+dx*u,cz=a[1]+dz*u, cy=ny+(nz-ny)*u;
-      if(city&&!city.isDrivable(cx,cz,-1.1))support(cx,cz,cy,dx/n,dz/n);
+      if(city&&section)for(const b of planHebbalBent(cx,cz,cy,dx,dz,f.width,(x,z,r)=>!city.isDrivable(x,z,-r)&&!t.water.some(w=>inFootprint([x,z],w.rings))&&!inFootprint([x,z],hebbalLand.lake.rings as Point[][])))cast(b);
+      else if(city&&!city.isDrivable(cx,cz,-1.1))support(cx,cz,cy,dx/n,dz/n);
      }
     }
     const at=(end:boolean,k:number,lift=0):P3=>{const c=end?b:a;return [c[0]+dz*k/n,(end?nz:ny)+lift,c[1]-dx*k/n];};
@@ -353,6 +370,14 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
       quad(at(false,side-.12,Math.max(.22,-ny+.22)),at(true,side-.12,Math.max(.22,-nz+.22)),at(true,side+.12,Math.max(.22,-nz+.22)),at(false,side+.12,Math.max(.22,-ny+.22)),rails);
      }
      if(Math.min(ny,nz)<-.09)openings.push({a,b,w:width+.08});
+    }else if(section){
+     for(const side of [-1,1]){
+      const s=side*width, w=side*section.web;
+      quad(at(false,s,.005),at(true,s,.005),at(true,w,section.underside),at(false,w,section.underside),tone);
+      quad(at(false,s,.04),at(true,s,.04),at(true,s,section.railTop),at(false,s,section.railTop),tone);
+      quad(at(false,s-.12,section.railTop),at(true,s-.12,section.railTop),at(true,s+.12,section.railTop),at(false,s+.12,section.railTop),rails);
+     }
+     quad(at(false,-section.web,section.underside),at(true,-section.web,section.underside),at(true,section.web,section.underside),at(false,section.web,section.underside),pillarTone);
     }else if(metro){
      // Precast segmental box silhouette: deck flange over tapered web,
      // underslung soffit, continuous service walk and guard at track level.
@@ -381,9 +406,18 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
       line.m.push(...A,...B,...C,...A,...C,...D);
      };
      for(const edge of [-width+.22,width-.22])mark(edge,0,1);
-     if(f.width>=5.6)for(let p=Math.floor(start/8)*8;p<distance;p+=8){
-      const m=Math.max(p,start),z=Math.min(p+3,distance);if(z-m>.14)mark(0,(m-start)/n,(z-start)/n);
+     const lanes=f.lanes&&f.width/f.lanes>=2.3?Math.min(6,f.lanes):!section&&f.width>=5.6?2:1;
+     for(let l=1;l<lanes;l++)for(let p=Math.floor(start/8)*8;p<distance;p+=8){
+      const m=Math.max(p,start),z=Math.min(p+3,distance);if(z-m>.14)mark(f.width*(l/lanes-.5),(m-start)/n,(z-start)/n);
      }
+    }
+   }
+   if(section&&grade)for(const [i,p] of f.points.entries()){
+    const y=grade[i]+.034;
+    for(let k=0;k<10;k++){
+     const a=k*Math.PI/5,b=(k+1)*Math.PI/5;
+     line.r.push(p[0],y,p[1],p[0]+width*Math.cos(a),y,p[1]+width*Math.sin(a),p[0]+width*Math.cos(b),y,p[1]+width*Math.sin(b));
+     roadColour(line.rc,asphalt,3);
     }
    }
   }
@@ -546,11 +580,11 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const cx=lookAtBuilding?.x??p.x,cz=lookAtBuilding?.z??p.z;
   if(city){city.update(cx,cz,p.heading,p.speed,snap);buildCity(cx,cz,detail);}
   if(life){
-   const [cars,walkers]=life.draw(p.x,p.z,playing?dt:0,density,streetActivity&&!lookAtBuilding);
-   canvas.dataset.cityVehicles=String(cars);canvas.dataset.cityPedestrians=String(walkers);
+   const [cars,walkers,deckCars]=life.draw(p.x,p.z,playing?dt:0,density,streetActivity&&!lookAtBuilding,p.y-.82);
+   canvas.dataset.cityVehicles=String(cars);canvas.dataset.cityPedestrians=String(walkers);canvas.dataset.cityGradeTraffic=String(deckCars);
   }
   buildNearbyTiles(cx,cz,detail);
-  const {x,y,z,heading}=p,s=Math.sin(heading),c=Math.cos(heading);if(heritage)heritage.visible=(lookAtBuilding?.x??p.x)<400&&(lookAtBuilding?.z??p.z)< -230;bike.root.position.set(x,y,z);bike.root.rotation.order='YXZ';bike.root.rotation.set(p.pitch,-heading,-p.lean);
+  const {x,y,z,heading}=p,s=Math.sin(heading),c=Math.cos(heading);if(heritage)heritage.visible=(lookAtBuilding?.x??p.x)<400&&(lookAtBuilding?.z??p.z)< -230;bike.root.position.set(x,y-(p.crashed?.36:0),z);bike.root.rotation.order='YXZ';bike.root.rotation.set(p.pitch,-heading,-p.lean);
   bike.front.position.set(0,-.50+p.frontCompression*.35,-.70);bike.rear.position.set(0,-.50+p.rearCompression*.35,.67);bike.front.rotation.y=-p.steer;
   for(const w of bike.wheels)w.rotation.x=-p.wheelAngle;
   bike.legs.forEach((leg,i)=>{
@@ -560,7 +594,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    leg.rotation.x=p.reversing?-.16-stride*.43:-.58;
   });
   bike.tail.emissiveIntensity=braking?1.25+p.brakePressure*2.4:.67;
-  bike.root.visible=mode!==1;
+  bike.root.visible=mode!==1||p.crashed;
   if(mode===0){const d=4.8+Math.min(p.speed,32)*.067;desired.set(x-s*d,y+1.95,z+c*d);look.set(x+s*4,y+.20,z-c*4);}
   if(mode===1){desired.set(x+s*.05,y+1.02,z-c*.05);look.set(x+s*26,y+.90,z-c*26);}
   if(mode===2){desired.set(x,y+58,z+30);look.set(x,y,z);}
@@ -577,11 +611,12 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    ? (city?.sampleSurface(desired.x,desired.z,p.y-.82,.8)?.height??(p.y-.82))+.66
    : heightAt(desired.x,desired.z)+.65;
   desired.y=Math.max(desired.y,terrain);
+  canvas.dataset.hebbalLake=String(Math.hypot(x-hebbalLand.lake.x,z-hebbalLand.lake.z)<850);canvas.dataset.rideSurface=p.rideSurface;canvas.dataset.crashed=String(p.crashed);
   if(city){canvas.dataset.riderHeight=p.y.toFixed(3);canvas.dataset.riderX=p.x.toFixed(2);canvas.dataset.riderZ=p.z.toFixed(2);}
   if(snap||prevMode!==mode)camGoal.copy(desired);else camGoal.lerp(desired,1-Math.exp(-Math.min(dt,.08)*(mode===1?16:7)));
   camera.position.copy(camGoal);camera.lookAt(look);prevMode=mode;
   renderer.render(scene,camera);
  }
  function dispose(){life?.dispose();city?.dispose();for(const t of district.values())cleanStreet(t.group);district.clear();for(const d of detailedTiles.values())cleanStreet(d.group);detailedTiles.clear();cutTiles.clear();stream?.dispose();delete canvas.dataset.sceneryTiles;obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();renderer.dispose();}
- return {draw,dispose,setQuality,setWeather,viewBuilding,sceneryForMap,cityMap,blockedByTraffic:(x:number,z:number)=>life?.blocked(x,z)??false,setColor:(color:string)=>bike.paint.color.set(color)};
+ return {draw,dispose,setQuality,setWeather,viewBuilding,sceneryForMap,cityMap,trafficContact:(x:number,z:number,y=0)=>life?.contact(x,z,y)??null,setColor:(color:string)=>bike.paint.color.set(color)};
 }

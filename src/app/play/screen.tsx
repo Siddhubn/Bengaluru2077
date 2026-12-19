@@ -1,8 +1,11 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
-import type {BikeInput,BikePose,RideBlockReason} from '../../ride/physics';
+import type {BikeInput,BikePose,RideBlockReason,BikeSurfaceKind} from '../../ride/physics';
 import type {Point, Sector} from '../../ride/scene';
+import hebbalLand from '../../ride/hebbal-landmarks.json';
+import hebbalGrades from '../../ride/hebbal-grade-starts.json';
+const hebbalGradeIds=new Set(hebbalGrades.map(g=>'grade-'+g.wayId));
 
 import './ride.css';
 const idle=():BikeInput=>({throttle:0,brake:0,steer:0});
@@ -45,8 +48,8 @@ function StreetDetails({world,city,close,inspect}:{world:Sector;city:boolean;clo
   <ul className="building-views">{buildingShowcase.flatMap(id=>world.buildings.filter(b=>b.id===id&&!b.part)).map(b=><li key={b.id}><div><a href={`https://www.openstreetmap.org/${b.sourceType??'way'}/${b.id}`} target="_blank" rel="noreferrer">{buildingName(b)} ↗</a><small>{referenceExteriors.has(b.id)?'Photo-referenced exterior':world.buildingParts?.some(p=>p.parentId===b.id)?'Mapped building parts':b.heightBasis==='Sourced'?'Tagged height':'Estimated height'}</small></div><button aria-label={`View ${buildingName(b)} in the ride`} onClick={()=>inspect(b.id)}>View</button></li>)}</ul>
  </section>;
 }
-type Display={speed:number;gear:number;rpm:number;blockedBy:RideBlockReason|null;road:string;roadKn:string;nearby:string; progress:number; tiles:string; reversing:boolean; grade:string};
-const initial:Display={speed:0,gear:1,rpm:0,blockedBy:null,road:'Central Bengaluru',roadKn:'',nearby:'',progress:0,tiles:'loaded',reversing:false,grade:''};
+type Display={speed:number;gear:number;rpm:number;blockedBy:RideBlockReason|null;road:string;roadKn:string;nearby:string; progress:number; tiles:string; reversing:boolean; grade:string; surface:BikeSurfaceKind; crashed:boolean; impact:number};
+const initial:Display={speed:0,gear:1,rpm:0,blockedBy:null,road:'Central Bengaluru',roadKn:'',nearby:'',progress:0,tiles:'loaded',reversing:false,grade:'',surface:'road',crashed:false,impact:0};
 const blockLabel:Record<RideBlockReason,string>={
  'city-limit':'Bengaluru city limit. The mapped city ends here. Turn back.',
  'road-edge':'Road edge. Steer back onto the road or reverse.',
@@ -54,6 +57,7 @@ const blockLabel:Record<RideBlockReason,string>={
  'unavailable':'Street data did not load. Wait for retry or turn around.',
  'divider':'Raised divider or barrier ahead. Reverse or steer around it.',
  'metro-support':'Metro pillar ahead. Reverse or steer around it.',
+ 'rail-guard':'Flyover railing. Steer away from the edge.',
  'traffic':'Vehicle ahead. Brake or leave more room.',
 };
 const fill=(el:HTMLCanvasElement,w:Sector,p:BikePose,path?:Point[],scenery:Sector['buildings']=[], city?:Pick<Sector,'roads'|'signals'|'structures'>)=>{
@@ -116,11 +120,16 @@ export default function RideScreen(){
    if(city){cleanup=()=>city.dispose();const starts=city.gradeStarts.filter(s=>s.level!==0&&Number.isFinite(s.span));
     const matching=['Richmond Circle Flyover','Vanivilas Flyover','Silk Board Flyover','Magadi Underpass road','Madiwala Underpass'];
     const chosen=params.get('start');
-    const examples=[...matching.flatMap(label=>starts.find(s=>s.label===label)??[]),...starts.filter(s=>chosen==='grade-'+s.wayId)];
+    const curated=hebbalGrades.filter(h=>starts.some(s=>s.wayId===h.wayId&&s.nodeId===h.nodeId));
+    const labels=new Map(curated.map(g=>[g.wayId,g.label]));
+    const examples=[...curated,...matching.flatMap(label=>starts.find(s=>s.label===label)??[]),...starts.filter(s=>chosen==='grade-'+s.wayId)];
     const named=starts.filter(s=>/Flyover|Underpass|Fly-over|Viaduct|Skywalk|Elevated|Ramp|Interchange/i.test(s.label)&&!s.label.includes('Skywalk')).sort((a,b)=>a.label.localeCompare(b.label));
     const unique=[...new Map([...examples,...named].map(s=>[s.wayId,s])).values()];
-    const grades=unique.map(s=>({id:'grade-'+s.wayId,name:(s.label||('Mapped '+(s.level>0?'flyover':'underpass')+' '+s.wayId))+(unique.filter(p=>p.label===s.label).length>1?' · approach '+(unique.filter(p=>p.label===s.label).findIndex(p=>p.wayId===s.wayId)+1):''),nameKn:'',x:s.x,z:s.z,heading:s.heading,nodeId:s.nodeId,wayId:s.wayId,road:s.label,clearRun:s.span}));
-    data.landmarks=[...data.landmarks,...cityLandmarks,...grades];}
+    const grades=unique.map(s=>({id:'grade-'+s.wayId,name:labels.get(s.wayId)??((s.label||('Mapped '+(s.level>0?'flyover':'underpass')+' '+s.wayId))+(unique.filter(p=>p.label===s.label).length>1?' · approach '+(unique.filter(p=>p.label===s.label).findIndex(p=>p.wayId===s.wayId)+1):'')),nameKn:'',x:s.x,z:s.z,heading:s.heading,nodeId:s.nodeId,wayId:s.wayId,road:labels.get(s.wayId)??s.label,clearRun:s.span}));
+    data.landmarks=[...data.landmarks,...cityLandmarks,...grades];
+    data.places=[...(data.places??[]),...hebbalLand.places.map(p=>({...p,sourceType:'way' as const,geometryBasis:'Mapped site perimeter' as const,kind:'landmark',rings:[]})),
+     {...hebbalLand.lake,sourceType:'relation',geometryBasis:'Mapped site perimeter',rings:hebbalLand.lake.rings as Point[][]}];
+   }
    const geo=city??createRoadIndex(data);
    const navigatorGraph=city?null:createRideNavigator(data);
    let spawn=data.landmarks.find(s=>s.id===(params.get('start')??data.defaultSpawn))??data.landmarks[0];
@@ -130,20 +139,21 @@ export default function RideScreen(){
    try{render=createScene(c,city?{...data,bounds:city.bounds}:data,heightAt,city);}catch{throw new Error('WebGL 2 is unavailable. Try a browser with hardware acceleration, or open the atlas or film.');}
    cleanup=()=>render?.dispose();
    const sim=await createMotorcycle({spawn,
-    heightAt:(x,z,y)=>city?city.sampleSurface(x,z,y,.95)?.height??y??0:heightAt(x,z),
-    movementBlockAt:(x,z,y)=>{
-     if(!city)return geo.isDrivable(x,z)?null:'road-edge';
-     if(!city.insideCity(x,z))return 'city-limit';
-     const surface=city.sampleSurface(x,z,y);
-     const ground=!surface?.grade&&Math.abs(surface?.height??y??0)<=.45;
-     if(ground&&city.contactDetail(x,z))return 'divider';
-     if(ground&&city.contactMetro(x,z))return 'metro-support';
+    heightAt:(x,z,y)=>city?city.rideSurfaceAt(x,z,y,.75)?.height??y??0:heightAt(x,z),
+    movementContactAt:(x,z,y)=>{
+     if(!city)return {blockedBy:geo.isDrivable(x,z)?null:'road-edge'};
+     if(!city.insideCity(x,z))return {blockedBy:'city-limit'};
+     const surface=city.rideSurfaceAt(x,z,y)??(city.sampleSurface(x,z,y,.34)?city.rideSurfaceAt(x,z,y,.20):undefined);
+     const ground=!surface?.grade&&Math.abs(surface?.height??y??0)<=.48;
+     if(ground&&city.contactDetail(x,z,0,true))return {blockedBy:'divider'};
+     if(ground&&city.contactMetro(x,z))return {blockedBy:'metro-support'};
      if(!surface){
-      if(ground&&city.contactDetail(x,z,1.05))return 'divider';
+      if(!ground&&city.sampleSurface(x,z,y,.9)?.grade)return {blockedBy:'rail-guard'};
       const coverage=city.groundStatus(x,z);
-      return coverage==='loading'?'loading':coverage==='retry'?'unavailable':'road-edge';
+      return {blockedBy:coverage==='loading'?'loading':coverage==='retry'?'unavailable':'road-edge'};
      }
-     return ground&&settings.current.street==='On'&&render?.blockedByTraffic(x,z)?'traffic':null;
+     const vehicle=settings.current.street==='On'?render?.trafficContact(x,z,surface.height):null;
+     return vehicle?{surface,blockedBy:'traffic',obstacleVelocity:vehicle}:{surface,blockedBy:null};
     },
     surfaceGripAt:(x,z,y)=>{
      const g=city?.sampleSurface(x,z,y,.3)?.grade;if(g)return roadFinish({kind:g.road.className}).grip;
@@ -238,7 +248,7 @@ export default function RideScreen(){
     }
     const p=halt||loadingStart?sim.getState():sim.update(dt,input);
     if (gain&&osc&&sound?.state==='running'){
-     osc.frequency.setTargetAtTime(23+p.rpm*.013,sound.currentTime,.07);gain.gain.setTargetAtTime(halt?0:.025+input.throttle*.036,sound.currentTime,.12);
+     osc.frequency.setTargetAtTime(23+p.rpm*.013,sound.currentTime,.07);gain.gain.setTargetAtTime(halt||p.crashed?0:.025+input.throttle*.036,sound.currentTime,.12);
     }
     render.draw(p,dt,mode,snap,input.brake>0||p.brakePressure>.08,!halt&&!loadingStart,settings.current.street==='On');snap=false;
     if(now-lastUI>125){
@@ -246,7 +256,7 @@ export default function RideScreen(){
       const activeDeck=city?.sampleSurface(p.x,p.z,p.y-.82)?.grade;
       const dest=data.landmarks.find(s=>s.id===goal);
       const nearby=data.places?.map(place=>({place,d:Math.hypot(p.x-place.x,p.z-place.z)})).filter(x=>x.d<245).sort((a,b)=>a.d-b.d)[0]?.place;
-      setPose({speed:Math.round(p.speed*3.6),gear:p.gear,rpm:p.rpm,blockedBy:p.blockedBy,road:activeDeck?.road.name||nearest?.name||spawn.name,roadKn:activeDeck?.road.nameKn||nearest?.nameKn||'',nearby:nearby?.name??'',progress:dest?Math.hypot(dest.x-p.x,dest.z-p.z):0,tiles:loadingStart?'spawning':'loaded',reversing:p.reversing,grade:activeDeck&&Math.abs(activeDeck.height)>.3?(activeDeck.height>0?'Flyover':'Underpass'):''});
+      setPose({speed:Math.round(p.speed*3.6),gear:p.gear,rpm:p.rpm,blockedBy:p.blockedBy,road:activeDeck?.road.name||nearest?.name||spawn.name,roadKn:activeDeck?.road.nameKn||nearest?.nameKn||'',nearby:nearby?.name??'',progress:dest?Math.hypot(dest.x-p.x,dest.z-p.z):0,tiles:loadingStart?'spawning':'loaded',reversing:p.reversing,surface:p.rideSurface,crashed:p.crashed,impact:p.impactSpeed,grade:activeDeck&&Math.abs(activeDeck.height)>.3?(activeDeck.height>0?'Flyover':'Underpass'):''});
       if(map.current&&shown){const cityMap=render.cityMap(p.x,p.z);fill(map.current,data,p,path,cityMap?.outlines??render.sceneryForMap(p.x,p.z),cityMap);}
     }
     }catch{cancelAnimationFrame(frame);setReady(false);setMessage('The ride stopped unexpectedly. Reload the sector to recover.');}
@@ -263,7 +273,7 @@ export default function RideScreen(){
  const touch=(action:string,label:string,symbol:string)=><button type="button" aria-label={label} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);buttons.current.add(action);}} onPointerUp={()=>buttons.current.delete(action)} onPointerCancel={()=>buttons.current.delete(action)} onLostPointerCapture={()=>buttons.current.delete(action)}>{symbol}</button>;
  return <div className="ride" onPointerDown={e=>{if(e.target===canvas.current)canvas.current?.focus();}}>
   <canvas ref={canvas} className="ride-canvas" aria-label="Interactive three-dimensional motorcycle view" tabIndex={0}/>
-  <section className="sector-tag"><p className="hud-label"><span className="dot"/> FREE RIDE · {cityMode?'BENGALURU CITY':west?'MAJESTIC EXPANSION':'CENTRAL SECTOR'}</p><h1>{pose.road}</h1>{pose.grade&&<p className="road-nearby">{pose.grade} · estimated grade</p>}{pose.roadKn&&<p className="road-kannada" lang="kn">{pose.roadKn}</p>}{pose.nearby&&<p className="road-nearby">Near {pose.nearby}</p>}<small>{prefs.weather==='Wet'?'Simulated wet road':prefs.weather==='Night'?'Simulated night':cityMode?'Mapped streets · simulated street life':'OSM roads · interpreted scenery'}</small></section>
+  <section className="sector-tag"><p className="hud-label"><span className="dot"/> FREE RIDE · {cityMode?'BENGALURU CITY':west?'MAJESTIC EXPANSION':'CENTRAL SECTOR'}</p><h1>{pose.road}</h1>{pose.grade&&<p className="road-nearby">{pose.grade} · estimated grade</p>}{pose.surface!=='road'&&<p className="road-nearby" data-testid="ride-surface">{pose.surface==='divider'?'Raised median · reduced grip':'Footpath · reduced grip'}</p>}{pose.roadKn&&<p className="road-kannada" lang="kn">{pose.roadKn}</p>}{pose.nearby&&<p className="road-nearby">Near {pose.nearby}</p>}<small>{prefs.weather==='Wet'?'Simulated wet road':prefs.weather==='Night'?'Simulated night':cityMode?'Mapped streets · simulated street life':'OSM roads · interpreted scenery'}</small></section>
   <div className="ride-actions"><a className="sector-link" href={cityMode?'/play?world=west':'/play'}>{cityMode?'Majestic routes':'City free ride'}</a><button onClick={()=>cmd.current('camera')} disabled={!ready}>Camera: {cameraLabels[camera]}</button><button onClick={()=>cmd.current('map')} disabled={!ready} aria-pressed={mapShown}>Map</button><button onClick={()=>{showGarage(false);showDetails(!mapDetails);}} aria-expanded={mapDetails} disabled={!ready}>Street details</button><button onClick={()=>{showDetails(false);showGarage(!garage);}} aria-expanded={garage} disabled={!ready}>Setup</button><button onClick={()=>cmd.current('pause')} disabled={!ready}>{paused?'Resume':'Pause'}</button></div>
   {mapDetails&&world&&ready&&<StreetDetails world={world} city={cityMode} close={()=>showDetails(false)} inspect={id=>{showDetails(false);cmd.current('building',String(id));}}/>}
   {garage&&ready&&<section className="ride-setup" aria-label="Ride setup">
@@ -275,12 +285,13 @@ export default function RideScreen(){
    <button onClick={()=>cmd.current('sound')} aria-pressed={audio}>{audio?'Mute engine':'Enable engine audio'}</button>
   </section>}
   {ready&&<><div className="speed" aria-label="Speed and gear"><strong data-testid="speed">{pose.speed}</strong><div><small>KM/H</small><b data-testid="gear" title={pose.reversing?'Backing on foot':'Forward gear'}>{pose.reversing?'REV':'G'+pose.gear}</b></div><meter min="0" max="9500" value={pose.rpm} aria-label="Engine RPM"/></div>
-   {mapShown&&<section className="navmap" aria-label="Sector navigation"><canvas width={222} height={168} ref={map} aria-label="North-up map: surface roads, mapped buildings, signals and grade-separated structures"/><label>Start<select aria-label="Start" value={places} onChange={e=>cmd.current('spawn',e.target.value)}>{world?.landmarks.filter(l=>!l.id.startsWith('grade-')).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}{cityMode&&world?.landmarks.some(l=>l.id.startsWith('grade-'))&&<optgroup label="Flyovers and underpasses">{world.landmarks.filter(l=>l.id.startsWith('grade-')).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</optgroup>}</select></label>
+   {mapShown&&<section className="navmap" aria-label="Sector navigation"><canvas width={222} height={168} ref={map} aria-label="North-up map: surface roads, mapped buildings, signals and grade-separated structures"/><label>Start<select aria-label="Start" value={places} onChange={e=>cmd.current('spawn',e.target.value)}>{world?.landmarks.filter(l=>!l.id.startsWith('grade-')).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}{cityMode&&world?.landmarks.some(l=>hebbalGradeIds.has(l.id))&&<optgroup label="Hebbal flyover and ramps">{world.landmarks.filter(l=>hebbalGradeIds.has(l.id)).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</optgroup>}{cityMode&&world?.landmarks.some(l=>l.id.startsWith('grade-')&&!hebbalGradeIds.has(l.id))&&<optgroup label="Other flyovers and underpasses">{world.landmarks.filter(l=>l.id.startsWith('grade-')&&!hebbalGradeIds.has(l.id)).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</optgroup>}</select></label>
    {cityMode?<small>Free ride · pick a neighborhood to start</small>:<label>Route<select aria-label="Route" value={destination} onChange={e=>cmd.current('goal',e.target.value)}><option value="">Free ride</option>{world?.landmarks.filter(l=>l.id!==places).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>}
    {destination&&<p className="route-output">{route?pose.progress<16?'At destination':route+' mapped route':'Select a different start and destination'}</p>}</section>}
    <div className="instructions"><kbd>W</kbd> accelerate <kbd>S</kbd> brake / hold to reverse <kbd>B</kbd> reverse shortcut <kbd>A</kbd><kbd>D</kbd> steer <kbd>C</kbd> camera <kbd>R</kbd> recover <kbd>Esc</kbd> pause <button onClick={()=>cmd.current('reset')}>Recover</button></div>
    <div className="touch" aria-label="Touch driving controls"><div>{touch('left','Steer left','←')}{touch('right','Steer right','→')}</div><div>{touch('reverse','Back up','BACK')}{touch('stop','Brake','BRAKE')}{touch('go','Throttle','GO')}</div></div>
-   {(pose.blockedBy||pose.tiles==='spawning'||startError)&&<p className="ride-boundary" role="status">{startError||(pose.tiles==='spawning'?'Loading your start…':pose.blockedBy?blockLabel[pose.blockedBy]:null)}</p>}</>}
+   {pose.crashed&&<div className="ride-boundary ride-crash" role="alert" data-testid="ride-crash"><strong>{pose.blockedBy==='traffic'?'Vehicle collision':pose.blockedBy?'Hard impact':'Crash on kerb'}</strong> · {Math.round(pose.impact*3.6)} km/h impact <button onClick={()=>cmd.current('reset')}>Recover (R)</button></div>}
+   {!pose.crashed&&(pose.blockedBy||pose.tiles==='spawning'||startError)&&<p className="ride-boundary" role="status">{startError||(pose.tiles==='spawning'?'Loading your start…':pose.blockedBy?blockLabel[pose.blockedBy]:null)}</p>}</>}
   {message&&<section className="ride-overlay" role="status"><h2>{message.startsWith('Loading')?'Preparing the street':message}</h2>{message.startsWith('Loading')?<p>{message}</p>:<><button className="primary" onClick={()=>retry(a=>a+1)}>Retry</button> <Link href={cityMode?"/play?world=central":"/explore"}>{cityMode?"Try the Central ride":"Open the atlas"}</Link></>}</section>}
   {paused&&ready&&(landmarkView?<section className="building-view-banner" aria-label="Building view"><small>BUILDING VIEW · RIDER PAUSED</small><h2>{landmarkView}</h2><button onClick={()=>cmd.current('pause')}>Back to the ride</button></section>:<div className="pause-tip">Ride paused</div>)}
   <footer className="ride-credit"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · ODbL · {cityMode?'Simulated traffic and pedestrians':'No live traffic'}</footer>
