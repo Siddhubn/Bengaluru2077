@@ -156,3 +156,60 @@ test('Hebbal at-grade walking surface can be sampled independently of the street
  const island=await import('./src/ride/ride-surfaces.ts');
  assert.equal(island.islandSurface([[[0,0],[5,0],[5,3],[0,3]]],2,2,.22)?.kind,'divider');
 });
+
+test('real sidewalk approaches are continuous in Indiranagar, Hebbal, Majestic and Jayanagar',async()=>{
+ const {createCityStream,curbPractice}=await import('./src/ride/city-stream.ts');
+ const {createMotorcycle}=await import('./src/ride/physics.ts');
+ const routes={
+  '/api/ride-city':(await import('./src/app/api/ride-city/route.ts')).GET,
+  '/api/ride-street-detail':(await import('./src/app/api/ride-street-detail/route.ts')).GET,
+  '/api/buildings':(await import('./src/app/api/buildings/route.ts')).GET,
+ };
+ const network=globalThis.fetch;
+ globalThis.fetch=(p)=>{const url=new URL(p,'http://ride-local.test');return routes[url.pathname](new Request(url));};
+ const abort=new AbortController();
+ try{
+  const city=await createCityStream(abort.signal);
+  const cases=[
+   ['Indiranagar', [4977.14,-757.49],[4976.94,-763.55],[4977.01,-761.36]],
+   ['Hebbal',[-437.40,-8013.91],[-444.58,-8015.775],[-441.968,-8015.096]],
+   ['Majestic',[-2141.32,-500.18],[-2133.33,-499.615],[-2136.158,-499.817]],
+   ['Jayanagar',[-1177.896,5223.284],[-1184.10,5223.15],[-1181.920,5223.197]],
+  ];
+  let approaches=0;
+  for(const [label,road,path,seam] of cases){
+   await city.prime(...road);
+   for(let i=0;i<19;i++){city.update(...road,0,0,true);await new Promise(r=>setTimeout(r,14));}
+   assert.equal(city.rideSurfaceAt(...seam,0)?.approach,true,label+' unsupported space between the two mapped surfaces');
+   assert.equal(city.rideSurfaceAt(...path,0)?.kind,'footpath',label);
+   for(let i=0;i<=48;i++){
+    const u=i/48,x=road[0]+(path[0]-road[0])*u,z=road[1]+(path[1]-road[1])*u;
+    assert.ok(city.rideSurfaceAt(x,z,0),label+' blocked between road and footpath at '+u);
+    assert.ok(!city.contactDetail(x,z,0,true)&&!city.contactMetro(x,z),label+' genuine solid obstruction');
+    if(city.rideSurfaceAt(x,z,0)?.approach)approaches++;
+   }
+  }
+  assert.ok(approaches>30);
+  await city.prime(curbPractice.x,curbPractice.z);
+  for(let i=0;i<12;i++){city.update(curbPractice.x,curbPractice.z,0,0,true);await new Promise(r=>setTimeout(r,14));}
+  assert.equal(city.rideSurfaceAt(4977.01,-761.36,5),undefined,'an unrelated elevated layer does not drop onto the verge');
+  const sim=await createMotorcycle({spawn:curbPractice,
+   heightAt:(x,z,y)=>city.rideSurfaceAt(x,z,y,.75)?.height??y??0,
+   movementContactAt:(x,z,y)=>{const surface=city.rideSurfaceAt(x,z,y);return {surface,blockedBy:surface&&!city.contactDetail(x,z,0,true)?null:'road-edge'};}});
+  try{
+   let foot;
+   for(let i=0;i<560;i++){
+    sim.update(1/120,{steer:0,throttle:.43,brake:0});
+    const p=sim.getState();if(p.rideSurface==='footpath'){foot=p;break;}
+   }
+   assert.ok(foot&&!foot.crashed&&foot.z<-762,'the bike mounts the actual CMH Road footpath from a stopped start');
+  }finally{sim.dispose();}
+ }finally{abort.abort();globalThis.fetch=network;}
+});
+
+test('soft transitions require a short gap bounded by both kinds of surface',async()=>{
+ const {roadsideApproach}=await import('./src/ride/ride-surfaces.ts');
+ assert.equal(roadsideApproach(2.2,1.6)?.approach,true);
+ assert.equal(roadsideApproach(3.5,2),undefined);
+ assert.equal(roadsideApproach(1,Infinity),undefined);
+});
