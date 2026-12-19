@@ -90,6 +90,12 @@ export function streetForm(roads:RideRoad[],drive:(x:number,z:number)=>boolean){
    }
   }
  }
- const atMedian=index(medians,r=>r.ring,1.2);
- return {junctions,medians,isJunction,isMedian:(x:number,z:number,pad=0)=>atMedian(x,z).some(m=>contains([x,z],m.ring)||(pad>0&&distanceToEdge(m.ring,x,z,true)<pad))};
+ const atMedian=index(medians,r=>r.ring,4.6);
+ const isMedian=(x:number,z:number,pad=0)=>atMedian(x,z).some(m=>contains([x,z],m.ring)||(pad>0&&distanceToEdge(m.ring,x,z,true)<pad));
+ const medianDistance=(x:number,z:number)=>{
+  let d=Infinity;
+  for(const m of atMedian(x,z)){if(contains([x,z],m.ring))return 0;d=Math.min(d,distanceToEdge(m.ring,x,z,true));}
+  return d;
+ };
+ return {junctions,medians,isJunction,isMedian,medianDistance};
 }

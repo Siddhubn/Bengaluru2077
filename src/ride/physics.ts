@@ -231,7 +231,16 @@ export async function createMotorcycle(options: BikeOptions) {
     rearCompression = smooth(rearCompression, rearContact ? clamp(0.045 - rearGap - 0.29 * weightShift, 0, 0.16) : 0, 15);
 
     const aero = speed > 0.015 ? (0.25 + (1 - throttle) * 0.65 + 0.006 * speed * speed) : 0;
-    const grade = grounded ? slope * GRAVITY : 0;
+    // Two wheels on opposite sides of a short curb are not a long hill.
+    // Keep the suspension/weight transfer, but don't stack hill drag on top
+    // of the discrete impact when the rider crawls onto the new surface.
+    const stepHeight=Math.abs(frontGround-rearGround);
+    const spansCurb=options.movementContactAt&&grounded&&stepHeight>.045&&stepHeight<=.31&&(()=>{
+      const front=contactAt(frontX,frontZ,referenceY).surface?.kind??'road';
+      const rear=contactAt(rearX,rearZ,referenceY).surface?.kind??'road';
+      return front!==rear&&(front==='road'||rear==='road');
+    })();
+    const grade = grounded ? slope * GRAVITY * (spansCurb?.24:1) : 0;
     const reverseSpeed=Math.max(0,-signedSpeed);
     const reverseTarget=canPaddle?BACKING_LIMIT*reverse:0;
     const nextSpeed=backing

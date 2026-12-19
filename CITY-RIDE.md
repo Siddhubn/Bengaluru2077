@@ -44,3 +44,9 @@ python scripts/pack-ride-city.py /path/to/pinned-karnataka.pbf data/ride-city
 ## Hebbal and mountable kerbs
 
 See the [Hebbal coverage and riding notes](HEBBAL-RIDE.md) for the six flyover starts, shoreline, additional connected ramps and deck-aware traffic. Citywide low medians and mapped footpaths now support the bike. Speed and approach angle affect the impact; genuine guardrails, bollards, pillars and deck railings are still solid.
+
+## Reaching the footpath from the road
+
+Mapped carriageways and separately drawn paths can leave a short blank strip between their estimated widths. City Ride now gives those nearby surfaces a driveable roadside approach at ground level. The approach is modeled rather than a new OSM road: it needs both a carriageway and a nearby path or low median. Solid barriers, water and the city boundary still block movement, and an elevated deck does not connect to a footpath beneath it. When the wheels straddle a low curb, suspension still reacts but the bike is not slowed as if it were on a long hill.
+
+Use [Indiranagar · footpath practice](https://bengaluru2077.vercel.app/play?start=curb-practice) to start on CMH Road facing a mapped footpath. Use light throttle. Larger impacts can still cause a crash; **R** or **Recover** resets the ride.

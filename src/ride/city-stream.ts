@@ -4,8 +4,10 @@ import {insideCityLimit} from './city-limit';
 import mappedPiers from './metro-piers.json';
 import {metroFootprint,planMetroSupports,type PierRecord} from './metro-supports';
 import {streetForm} from './street-form';
+import {inFootprint} from './streetscape';
+import hebbalLand from './hebbal-landmarks.json';
 import {chooseDriveSurface,gradeHits} from './grade-contact';
-import {islandSurface,walkingSurfaceIndex,type GroundRideSurface} from './ride-surfaces';
+import {islandSurface,walkingSurfaceIndex,roadsideApproach,MAX_ROADSIDE_GAP,type GroundRideSurface} from './ride-surfaces';
 import {detailObstacle,nonSurface,type DetailTile,type RoadDetail} from './road-detail';
 
 export type StreetRecord=[number,string,number,-1|0|1,number,string,number,string,string,string,number,number,number,WorldPoint[],number[],{tag:string;motor:boolean}?,number[]?];
@@ -162,7 +164,7 @@ export async function createCityStream(parent:AbortSignal){
   const base=sampleSurface(x,z,referenceY,0);
   if(base?.grade&&Math.abs(base.grade.height)>.28)return {...base,kind:'road',curbHeight:0,grip:1};
   if(Math.abs(referenceY??0)>.85)return base?{...base,kind:'road',curbHeight:0,grip:1}:undefined;
-  const ids=detailNeighbours(x,z), atRoad=base??sampleSurface(x,z,referenceY,Math.min(pad,.12));
+  const ids=detailNeighbours(x,z,MAX_ROADSIDE_GAP+2), atRoad=base??sampleSurface(x,z,referenceY,Math.min(pad,.12));
   const shoulder=Math.min(.30,pad);
   for(const id of ids)for(const f of detailBlocks.get(id)??[]){
    if(f.kind!=='median'||!f.rings||nonSurface(f))continue;
@@ -176,7 +178,30 @@ export async function createCityStream(parent:AbortSignal){
   for(const id of ids)foot=detailWalk.get(id)?.(x,z,.15+shoulder)??foot;
   if(foot)return foot;
   for(const tile of roads.values())if(boxDistance(x,z,tile.bounds)<28){const s=tile.walkSurface(x,z,.17+shoulder);if(s)return s;}
-  return undefined;
+
+  // Separate OSM carriageway and footway widths leave gaps of several metres
+  // even when both are drawn correctly. Bridge only the immediate verge;
+  // never join a deck to ground, open water or a distant path.
+  if(!insideCityLimit(x,z))return;
+  const road=nearestRoad(x,z,25);
+  if(!road)return;
+  const roadEdge=Math.max(0,road.distance-road.road.width*.5);
+  if(roadEdge>MAX_ROADSIDE_GAP)return;
+  let soft=Infinity;
+  for(const id of ids){
+   soft=Math.min(soft,detailWalk.get(id)?.(x,z,MAX_ROADSIDE_GAP)?.edgeDistance??Infinity);
+   for(const f of detailBlocks.get(id)??[])if(f.kind==='median'&&f.rings&&!nonSurface(f)){
+    soft=Math.min(soft,islandSurface(f.rings,x,z,.20,MAX_ROADSIDE_GAP)?.edgeDistance??Infinity);
+   }
+  }
+  for(const tile of roads.values())if(boxDistance(x,z,tile.bounds)<28){
+   soft=Math.min(soft,tile.form.medianDistance(x,z),tile.walkSurface(x,z,MAX_ROADSIDE_GAP)?.edgeDistance??Infinity);
+  }
+  const access=roadsideApproach(roadEdge,soft);
+  if(!access)return;
+  for(const tile of roads.values())if(boxDistance(x,z,tile.bounds)<28&&tile.water.some(w=>inFootprint([x,z],w.rings)))return;
+  if(Math.hypot(hebbalLand.lake.x-x,hebbalLand.lake.z-z)<900&&inFootprint([x,z],hebbalLand.lake.rings as WorldPoint[][]))return;
+  return access;
  }
  function contactMetro(x:number,z:number){
   for(const tile of roads.values())if(boxDistance(x,z,tile.bounds)<38&&tile.metro.some(p=>metroFootprint(p,x,z)))return true;
@@ -215,8 +240,11 @@ export const cityLandmarks:RideLandmark[]=SEEDS.map(([id,name,nameKn,lat,lon])=>
  const scale=Math.PI*6371008.8/180;
  return {id,name,nameKn,x:(lon-77.5946)*scale*Math.cos(12.9716*Math.PI/180),z:(12.9716-lat)*scale,heading:0,nodeId:0,wayId:0,road:name,clearRun:0};
 });
+export const curbPractice:RideLandmark={id:'curb-practice',name:'Indiranagar · footpath practice',nameKn:'ಇಂದಿರಾನಗರ',
+ x:4977.14,z:-757.49,heading:-.0331,nodeId:0,wayId:1167298926,road:'Chinmaya Mission Hospital Road',clearRun:0};
 export async function readySpawn(city:CityStream,spot:RideLandmark):Promise<RideLandmark>{
  await city.prime(spot.x,spot.z);
+ if(spot.id===curbPractice.id&&city.isDrivable(spot.x,spot.z))return spot;
  const wanted=city.nearestRoad(spot.x,spot.z,160);
  if(!wanted)throw Error('No mapped surface road near this start.');
  if(spot.id.startsWith('grade-')&&city.sampleSurface(spot.x,spot.z,0,.08))return spot;
