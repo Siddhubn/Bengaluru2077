@@ -2,7 +2,7 @@ import * as T from 'three';
 import type { BikePose } from './physics';
 import type { RideWorld, WorldPoint } from './world';
 import {createRoadIndex} from './world';
-import {civicRoof, closedRing, facade, inFootprint, roadFinish, stable} from './streetscape';
+import {civicRoof, closedRing, coversSurfaceStreet, facade, inFootprint, roadFinish, stable} from './streetscape';
 export type Point = WorldPoint;
 export type Sector = RideWorld;
 function motorcycle(){
@@ -161,7 +161,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  }
  for(const b of world.buildings){
   const rings=b.rings.filter(r=>r.length>=3).map(closedRing);
-  if(!rings.length)continue;
+  if(!rings.length || (b.kind==='train_station' && coversSurfaceStreet(rings,world.roads)))continue;
   const ctr=rings[0].reduce((p,q)=>[p[0]+q[0]/rings[0].length,p[1]+q[1]/rings[0].length],[0,0]);
   const c=cell(ctr[0],ctr[1]), y=heightAt(ctr[0],ctr[1]), h=Math.max(2,Math.min(b.height,110));
   const floor=Math.max(y-1,y+Math.min(b.minHeight??-1,h-1));

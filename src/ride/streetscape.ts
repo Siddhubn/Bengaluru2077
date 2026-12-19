@@ -23,6 +23,23 @@ export function inside(point:WorldPoint,ring:WorldPoint[]) {
 export function inFootprint(p:WorldPoint,r:WorldPoint[][]) {
  return !!r.length&&inside(p,r[0])&&!r.slice(1).some(h=>inside(p,h));
 }
+// Keep station outlines in the dataset, but don't erect a solid wall over
+// a mapped surface street when the station's depth/clearance is unconfirmed.
+export function coversSurfaceStreet(rings:WorldPoint[][],roads:Pick<RideRoad,'points'>[]) {
+ if(!rings[0]?.length)return false;
+ const xs=rings[0].map(p=>p[0]),zs=rings[0].map(p=>p[1]);
+ const minX=Math.min(...xs),maxX=Math.max(...xs),minZ=Math.min(...zs),maxZ=Math.max(...zs);
+ for(const road of roads)for(let i=1;i<road.points.length;i++){
+  const a=road.points[i-1],b=road.points[i];
+  if(Math.max(a[0],b[0])<minX||Math.min(a[0],b[0])>maxX||Math.max(a[1],b[1])<minZ||Math.min(a[1],b[1])>maxZ)continue;
+  const n=Math.min(2000,Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/1.6)));
+  for(let j=0;j<=n;j++){
+   const t=j/n;
+   if(inFootprint([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t],rings))return true;
+  }
+ }
+ return false;
+}
 export function stable(seed:number) {
  let x=(seed^0xa5e2b7d)>>>0;
  return ()=>{x=Math.imul(x,1664525)+1013904223>>>0;return x/4294967296;};
