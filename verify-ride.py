@@ -27,7 +27,15 @@ with sync_playwright() as pw:
  underpass=details.get_by_role('link',name='K.R. Circle Underpass ↗',exact=True).get_attribute('href')
  assert underpass and underpass.endswith('&cutaway=1')
  page.screenshot(path=str(OUT/'street-details.png'))
- details.get_by_role('button',name='Close street details',exact=True).click()
+ details.get_by_role('button',name='View Vidhana Soudha in the ride',exact=True).click()
+ bview=page.get_by_role('region',name='Building view')
+ bview.get_by_role('heading',name='Vidhana Soudha',exact=True).wait_for()
+ page.wait_for_timeout(450)
+ page.screenshot(path=str(OUT/'vidhana-building-view.png'))
+ bview.get_by_role('button',name='Back to the ride',exact=True).click()
+ assert not bview.is_visible()
+ assert page.get_by_label('Start',exact=True).input_value()=='vidhana'
+
  page.get_by_label('Route',exact=True).select_option(label='MG Road')
  page.get_by_text('km mapped route',exact=False).wait_for(timeout=12000);route_text=page.locator('.route-output').inner_text();print('NAV',route_text,flush=True);assert 'km mapped route' in route_text,route_text
  page.locator('.ride-canvas').focus()

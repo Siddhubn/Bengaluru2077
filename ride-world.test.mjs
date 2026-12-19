@@ -4,11 +4,16 @@ import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import {gunzipSync} from 'node:zlib';
 import {project} from './geo.js';
+import {osmMetres} from './geo-geometry.js';
 import {enrichWayTags} from './osm-way-tags.js';
 import {createRoadIndex,createRideNavigator,heightAt,pointOnRoad,toGeo} from './src/ride/world.ts';
 
 const read=(p)=>fs.readFileSync(new URL(p,import.meta.url));
 const world=JSON.parse(read('./public/ride/world.json'));
+const buildingInput=read('./scripts/ride-building-detail-source.json');
+const detail=JSON.parse(buildingInput);
+const detailIndex=new Map(detail.areas.map(r=>[r.type+':'+r.id,r]));
+const sourceDetail=(b)=>detailIndex.get(b.sourceType+':'+b.id);
 const grid=createRoadIndex(world),router=createRideNavigator(world,grid);
 const byId=new Map(world.landmarks.map(l=>[l.id,l]));
 const edges=new Map();
@@ -49,9 +54,11 @@ test('Ride world contains original OSM-derived and in-bound surface geometry',()
   }
  }
  assert.ok(world.buildings.length>1000);
- assert.ok(world.buildings.every(b=>original.get(b.id)?.tags?.building&&b.height>0));
  for(const b of world.buildings){
-  const source=original.get(b.id),tags=enrichWayTags(source,source.tags,ways);
+  const source=original.get(b.id)??sourceDetail(b);
+  assert.ok(source?.tags?.building&&b.height>0);
+  const atlasTags=enrichWayTags(source,source.tags,ways);
+  const tags=b.detailSource==='pinned-osm-matched'?{...atlasTags,...sourceDetail(b)?.tags}:atlasTags;
   assert.equal(b.sourceType,source.type);
   assert.equal(b.kind,tags.building);
   if(b.use!==undefined)assert.equal(b.use,tags[b.useAttribute]);
@@ -187,4 +194,56 @@ test('Structure overlays preserve OSM grade and node positions without affecting
  assert.ok(world.structures.some(s=>s.kind==='rail'&&s.structureTag==='viaduct'&&s.height>0));
  assert.ok(world.structures.some(s=>s.id===52032737&&s.name==='KR Circle Underpass'&&s.grade==='underpass'));
  assert.ok(world.structures.some(s=>s.id===36852353&&s.name==='Richmond Circle Flyover'&&s.grade==='flyover'));
+});
+
+function normalizedProject(r){
+ const p=[];
+ for(const g of r){
+  const q=project(g).map(v=>Math.round(v*100)/100), prev=p.at(-1);
+  if(!prev||q[0]!==prev[0]||q[1]!==prev[1])p.push(q);
+ }
+ return p.slice(0,-1);
+}
+test('The new named building outlines and building parts have reproducible OSM footprints and tagged vertical dimensions',()=>{
+ const provenance=world.source.buildingDetail;
+ assert.equal(provenance.sha256,detail.sha256);
+ assert.equal(provenance.extractSha256,createHash('sha256').update(buildingInput).digest('hex'));
+ assert.equal(provenance.snapshot,'2026-12-01');
+ assert.equal(detail.license,'ODbL-1.0');
+ assert.equal(world.buildingPartCoverage.newNamedFootprints,2);
+ assert.equal(world.buildingPartCoverage.parts,world.buildingParts.length);
+ assert.equal(world.buildingPartCoverage.sourceHeightParts,world.buildingParts.filter(b=>b.heightBasis==='Sourced').length);
+ for(const base of world.buildings.filter(b=>b.detailSource==='pinned-osm-outline')){
+  const raw=sourceDetail(base);
+  assert.ok(raw.tags.building);assert.equal(raw.type,'relation');
+  assert.deepEqual(base.rings,[raw.polygons[0].geometry,...raw.polygons[0].holes].map(normalizedProject));
+  assert.equal(base.height,osmMetres(raw.tags.height));
+ }
+ const seen=new Set();
+ for(const b of world.buildingParts){
+  const raw=sourceDetail(b), poly=raw.polygons[b.partIndex];assert.ok(raw.tags['building:part']);
+  const k=b.sourceType+':'+b.id+':'+b.partIndex;
+  assert.ok(!seen.has(k));seen.add(k);
+  assert.deepEqual(b.rings,[poly.geometry,...(poly.holes??[])].map(normalizedProject));
+  assert.ok(b.minHeight<b.height && b.minHeight>=0);
+  if(b.heightBasis==='Sourced')assert.equal(b.height,osmMetres(raw.tags.height));
+  else assert.equal(b.height,Math.round(Number(raw.tags['building:levels'])*31)/10);
+  if(raw.tags.min_height)assert.equal(b.minHeight,osmMetres(raw.tags.min_height));
+  if(b.roofHeightRaw){
+    assert.equal(b.roofHeightRaw,osmMetres(raw.tags['roof:height']));
+    assert.equal(b.roofHeight,Math.min(b.height-b.minHeight,b.roofHeightRaw));
+  }
+  if(b.parentId!==undefined){
+    const parent=world.buildings.find(p=>p.id===b.parentId&&p.sourceType===b.parentType);
+    assert.ok(parent?.partIds?.includes(b.id));
+  }
+ }
+ const highCourt=world.buildings.find(b=>b.id===446900);
+ assert.equal(highCourt.name,'Karnataka High Court');assert.equal(highCourt.height,25);
+ assert.equal(highCourt.wallMaterial,'brick');assert.equal(highCourt.wallColour,'red');
+ assert.equal(world.buildings.some(b=>b.id===208686727),false);
+ assert.equal(world.buildingParts.filter(p=>p.parentId===446900&&p.roofShape==='gabled'&&p.siteId===208686727).length,6);
+ assert.equal(world.buildingParts.filter(p=>p.parentId===5284317&&p.roofShape==='onion').length,6);
+ assert.ok(world.buildingParts.some(p=>p.parentId===5284317&&p.roofShape==='dome'));
+ assert.ok(world.buildingParts.some(p=>p.siteId===38773290&&p.name==='UB Tower'&&p.wallMaterial==='glass'));
 });
