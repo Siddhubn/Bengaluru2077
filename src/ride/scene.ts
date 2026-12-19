@@ -3,6 +3,7 @@ import type { BikePose } from './physics';
 import type { RideWorld, WorldPoint } from './world';
 import {createRoadIndex} from './world';
 import {civicRoof, closedRing, coversSurfaceStreet, facade, inFootprint, roadFinish, stable} from './streetscape';
+import {addStreetInfrastructure,mappedRoof} from './infrastructure';
 export type Point = WorldPoint;
 export type Sector = RideWorld;
 function motorcycle(){
@@ -57,7 +58,11 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  buildings.onBeforeCompile=shader=>{
   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nattribute float facadeStyle; varying float vFacade; varying vec3 vRidePosition; varying vec3 vRideNormal;').replace('#include <begin_vertex>','#include <begin_vertex>\nvRidePosition=position; vRideNormal=normal; vFacade=facadeStyle;');
   shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying float vFacade; varying vec3 vRidePosition; varying vec3 vRideNormal;').replace('#include <color_fragment>',`#include <color_fragment>
-    if(abs(vRideNormal.y)<0.27 && vFacade>.5){
+    if(abs(vRideNormal.y)<.27 && vFacade>3.5){
+      float axis=abs(vRideNormal.x)>.63?vRidePosition.z:vRidePosition.x;
+      float panel=abs(fract(axis/.78)-.5);
+      diffuseColor.rgb *= .88 + .19*smoothstep(.08,.31,panel);
+    } else if(abs(vRideNormal.y)<0.27 && vFacade>.5){
       vec2 p=vec2(abs(vRideNormal.x)>0.63?vRidePosition.z:vRidePosition.x,vRidePosition.y);
       vec2 unit=vFacade>2.5?vec2(3.35,4.):vFacade>1.5?vec2(2.15,3.3):vec2(3.0,3.2);
       vec2 bay=fract(p/unit); vec2 aa=clamp(fwidth(p/unit),vec2(.013),vec2(.12));
@@ -90,6 +95,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  landscape(world.greens,0x526b43,.001);landscape(world.water,0x376474,.028);
  type Tree=[number,number,number,number];
  const grid=new Map<string,{x:number,z:number,r:number[],rc:number[],m:number[],b:number[],c:number[],styles:number[],trees:Tree[],g?:T.Group}>();
+ const infrastructure=addStreetInfrastructure(world,heightAt);scene.add(infrastructure.group);
  const terrainRoad=createRoadIndex(world);
  const trunkGeometry=new T.CylinderGeometry(.09,.16,1,5);
  const crownGeometry=new T.IcosahedronGeometry(1,1);
@@ -166,13 +172,18 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const c=cell(ctr[0],ctr[1]), y=heightAt(ctr[0],ctr[1]), h=Math.max(2,Math.min(b.height,110));
   const floor=Math.max(y-1,y+Math.min(b.minHeight??-1,h-1));
   const {wall,roof,style}=facade(b), outline=rings.map(r=>r.map(x=>new T.Vector2(...x))), verts=rings.flat();
+  const detailed=mappedRoof(rings,{...b,height:h});
+  const eaves=y+(detailed?.eaves??h);
   const push=(p:Point,y0:number,color:T.Color,mode:number)=>{c.b.push(p[0],y0,p[1]);c.c.push(color.r,color.g,color.b);c.styles.push(mode);};
   for(const ring of rings)for(let j=0;j<ring.length;j++){
    const a=ring[j],d=ring[(j+1)%ring.length];
-   push(a,floor,wall,style);push(a,y+h,wall,style);push(d,floor,wall,style);push(d,floor,wall,style);push(a,y+h,wall,style);push(d,y+h,wall,style);
+   push(a,floor,wall,style);push(a,eaves,wall,style);push(d,floor,wall,style);push(d,floor,wall,style);push(a,eaves,wall,style);push(d,eaves,wall,style);
   }
-  for(const tri of T.ShapeUtils.triangulateShape(outline[0],outline.slice(1))){
-    const [a,b0,c0]=tri.map(i=>verts[i]);const sign=(b0[0]-a[0])*(c0[1]-a[1])-(b0[1]-a[1])*(c0[0]-a[0]);for(const p of sign>0?[a,c0,b0]:[a,b0,c0])push(p,y+h,roof,0);
+  if(detailed){
+   for(const face of detailed.faces)for(const [a,q,z] of face)push([a,z],y+q,roof,0);
+   for(const face of detailed.gables)for(const [a,q,z] of face)push([a,z],y+q,wall,style);
+  }else for(const tri of T.ShapeUtils.triangulateShape(outline[0],outline.slice(1))){
+    const [a,b0,c0]=tri.map(i=>verts[i]);const sign=(b0[0]-a[0])*(c0[1]-a[1])-(b0[1]-a[1])*(c0[0]-a[0]);for(const p of sign>0?[a,c0,b0]:[a,b0,c0])push(p,eaves,roof,0);
   }
   if(b.id===5284317) {heritage=civicRoof((77.59070442-world.origin[1])*111195.0802*Math.cos(world.origin[0]*Math.PI/180),(world.origin[0]-12.97971161)*111195.0802,h,heightAt);scene.add(heritage);}
  }
@@ -244,6 +255,6 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   camera.position.copy(camGoal);camera.lookAt(look);prevMode=mode;
   renderer.render(scene,camera);
  }
- function dispose(){obs.disconnect();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();renderer.dispose();}
+ function dispose(){obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();renderer.dispose();}
  return {draw,dispose,setQuality,setWeather,setColor:(color:string)=>bike.paint.color.set(color)};
 }
