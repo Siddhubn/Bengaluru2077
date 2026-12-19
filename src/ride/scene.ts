@@ -2,7 +2,7 @@ import * as T from 'three';
 import type { BikePose } from './physics';
 import type { RideWorld, WorldPoint } from './world';
 import {createRoadIndex} from './world';
-import {civicRoof, closedRing, coversSurfaceStreet, facade, inFootprint, roadFinish, stable} from './streetscape';
+import {civicRoof, closedRing, coversSurfaceStreet, facade, inFootprint, roadFinish, stable, vidhanaPortico} from './streetscape';
 import {addStreetInfrastructure} from './infrastructure';
 import {buildingRoof} from './building-volumes';
 export type Point = WorldPoint;
@@ -104,7 +104,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  const crownMaterial=new T.MeshStandardMaterial({color:0xffffff,roughness:1});
  const treeColors=[0x597552,0x687f4d,0x526c4d,0x7b8951,0x466957].map(c=>new T.Color(c));
  const treeObject=new T.Object3D();
- let heritage:T.Group|undefined;
+ let heritage:T.Group|undefined, entryArchitecture:T.Group|undefined;
  const mappedParts=world.buildingParts??[];
  const showing=[...world.buildings,...mappedParts.filter(b=>b.parentId!==undefined||(b.minHeight??0)<1.5)];
  const size=Math.max(160,world.tileSize??200);
@@ -188,7 +188,13 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   }else for(const tri of T.ShapeUtils.triangulateShape(outline[0],outline.slice(1))){
     const [a,b0,c0]=tri.map(i=>verts[i]);const sign=(b0[0]-a[0])*(c0[1]-a[1])-(b0[1]-a[1])*(c0[0]-a[0]);for(const p of sign>0?[a,c0,b0]:[a,b0,c0])push(p,eaves,roof,0);
   }
-  if(b.id===5284317&&!mappedParts.some(part=>part.parentId===b.id&&['dome','onion'].includes(part.roofShape??''))) {heritage=civicRoof((77.59070442-world.origin[1])*111195.0802*Math.cos(world.origin[0]*Math.PI/180),(world.origin[0]-12.97971161)*111195.0802,h,heightAt);scene.add(heritage);}
+  if(b.id===5284317&&!b.part){
+   const x=(77.59070442-world.origin[1])*111195.0802*Math.cos(world.origin[0]*Math.PI/180),z=(world.origin[0]-12.97971161)*111195.0802;
+   entryArchitecture=vidhanaPortico(x,z,heightAt(x,z));scene.add(entryArchitecture);
+   if(!mappedParts.some(part=>part.parentId===b.id&&['dome','onion'].includes(part.roofShape??''))) {
+    heritage=civicRoof(x,z,h,heightAt);scene.add(heritage);
+   }
+  }
  }
  // A deterministic canopy only inside mapped green polygons, not an inventory
  // of individual trees. Exclude mapped drivable surfaces, water and buildings.
@@ -253,7 +259,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  setWeather('Day');
  function draw(p:BikePose,dt:number,mode:number,snap=false,braking=false){
   if(ticks++%12===0||snap){
-   const fx=lookAtBuilding?.x??p.x,fz=lookAtBuilding?.z??p.z;infrastructure.updateNear(fx,fz,detail);
+   const fx=lookAtBuilding?.x??p.x,fz=lookAtBuilding?.z??p.z;infrastructure.updateNear(fx,fz,detail);if(entryArchitecture)entryArchitecture.visible=Math.hypot(entryArchitecture.position.x-fx,entryArchitecture.position.z-fz)<detail+165;
    const sorted=[...grid.values()].map(c=>[Math.hypot(c.x-fx,c.z-fz),c] as const).sort((a,b)=>a[0]-b[0]);let active=0;
    for(const [dist,c] of sorted){
     const visible=dist<detail, activeNow=visible&&active++<groupLimit;
