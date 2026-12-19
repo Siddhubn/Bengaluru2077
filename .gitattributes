@@ -7,3 +7,5 @@ public/ride/world-west-stream.json -diff linguist-generated=true
 public/ride/west-*.json -diff linguist-generated=true
 data/city-buildings/manifest.json -diff linguist-generated=true
 data/city-buildings/*.bin -diff linguist-generated=true
+data/ride-city/manifest.json -diff linguist-generated=true
+data/ride-city/*.bin -diff linguist-generated=true
