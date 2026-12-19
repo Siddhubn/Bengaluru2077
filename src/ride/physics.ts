@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 
 export type BikePreset = 'arcade' | 'balanced' | 'simulation' | 'assisted';
-export type BikeInput = { throttle: number; brake: number; steer: number; reverse?: number };
+export type BikeInput = { throttle: number; brake: number; steer: number; reverse?: number; brakeThenReverse?:boolean };
 export type BikeSpawn = { x: number; z: number; heading: number };
 export type BikeObstacle = { x: number; z: number; width: number; depth: number; height: number; heading?: number };
 export type BikePose = BikeSpawn & {
@@ -38,6 +38,7 @@ const HALF_WHEELBASE = 0.7;
 const WHEELBASE = HALF_WHEELBASE * 2;
 const COM_HEIGHT = 0.58;
 const BACKING_LIMIT=1.65, BACKING_START_SPEED=.16, BACKING_ACCELERATION=1.35, BACKING_DECELERATION=3.4;
+const BRAKE_REVERSE_DWELL=.22;
 const GRIP_SAMPLE_STEPS = 6;
 const GEAR_CEILINGS = [8.4, 13.4, 18.4, 23.1, 28, 35];
 const TAU = Math.PI * 2;
@@ -79,6 +80,7 @@ export async function createMotorcycle(options: BikeOptions) {
   let heading = wrap(spawn.heading);
   let lean = 0, steer = 0, wheelAngle = 0, frontCompression = 0, rearCompression = 0;
   let throttle = 0, rpm = 1150, gear = 1, backing = false;
+  let brakeReverseHold=0;
   let pitch = 0, frontLoad = 0.49, brakePressure = 0, tireSlip = 0;
   let frontRoadGrip = 1, rearRoadGrip = 1, gripSteps = 0;
   let grounded = true, atBoundary = false, pending = 0, surfaceGrip = 1, disposed = false;
@@ -103,7 +105,7 @@ export async function createMotorcycle(options: BikeOptions) {
     body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     heading = wrap(spawn.heading);
     lean = steer = wheelAngle = frontCompression = rearCompression = throttle = pending = 0;
-    rpm = 1150; gear = 1; grounded = true; atBoundary = backing = false;
+    rpm = 1150; gear = 1; grounded = true; atBoundary = backing = false; brakeReverseHold=0;
     pitch = Math.atan2(
       height(spawn.x + Math.sin(heading) * HALF_WHEELBASE, spawn.z - Math.cos(heading) * HALF_WHEELBASE) -
       height(spawn.x - Math.sin(heading) * HALF_WHEELBASE, spawn.z + Math.cos(heading) * HALF_WHEELBASE), WHEELBASE);
@@ -122,7 +124,16 @@ export async function createMotorcycle(options: BikeOptions) {
     const signedSpeed=priorVelocity.x*hx+priorVelocity.z*hz;
     const speed=Math.max(0,signedSpeed);
     const lateral = priorVelocity.x * rx + priorVelocity.z * rz;
-    const accelerator=control(input.throttle,0,1),brake=control(input.brake,0,1),reverse=control(input.reverse??0,0,1);
+    const accelerator=control(input.throttle,0,1),serviceBrake=control(input.brake,0,1);
+    const combined=input.brakeThenReverse===true;
+    const canArm=combined&&accelerator<.01&&serviceBrake<.01&&grounded;
+    if(!canArm)brakeReverseHold=0;
+    else if(brakeReverseHold<BRAKE_REVERSE_DWELL){
+      brakeReverseHold=Math.hypot(priorVelocity.x,priorVelocity.z)<=.035?brakeReverseHold+BIKE_STEP:0;
+    }
+    const autoBacking=canArm&&brakeReverseHold>=BRAKE_REVERSE_DWELL;
+    const brake=Math.max(serviceBrake,combined&&!autoBacking?1:0);
+    const reverse=combined?(autoBacking?1:0):control(input.reverse??0,0,1);
     throttle=smooth(throttle,backing?0:accelerator,8);
     brakePressure = smooth(brakePressure, brake, brake > brakePressure ? 11 : 16);
     if (gear < GEAR_CEILINGS.length && speed > GEAR_CEILINGS[gear - 1]) gear++;
@@ -265,7 +276,7 @@ export async function createMotorcycle(options: BikeOptions) {
   }
 
   return {
-    update, recover,
+    update, recover, clearBrakeReverseHold:()=>{brakeReverseHold=0;},
     getState: () => next,
     setPreset: (name: BikePreset) => { if (Object.prototype.hasOwnProperty.call(presets, name)) preset = name; },
     setSurfaceGrip: (coefficient: number) => { if (Number.isFinite(coefficient)) surfaceGrip = clamp(coefficient, 0.35, 1); },

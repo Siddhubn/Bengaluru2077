@@ -192,3 +192,37 @@ test('reverse does not override acceleration or braking; the street boundary and
   assert.equal(run(bike,1,back).wheelAngle,edge.wheelAngle);
   const reset=bike.recover();assert.ok(!reset.reversing&&reset.speed===0&&reset.wheelAngle===0);
 }));
+
+const combo={...idle,brakeThenReverse:true};
+test('held S brakes a rolling bike first and waits at a standstill',()=>verifying({},bike=>{
+ let prior=run(bike,3,accelerate),still=0,sawReverse=false;
+ assert.ok(prior.speed>10);
+ for(let i=0;i<720;i++){
+   bike.update(1/120,combo);
+   const next=bike.getState();
+   if(next.reversing){assert.ok(still>=25 && next.z>prior.z);sawReverse=true;break;}
+   if(next.speed<=.035)still++;
+   else {still=0;assert.ok(next.z<=prior.z+1e-5);}
+   prior=next;
+ }
+ assert.ok(sawReverse);
+ const back=run(bike,1,combo);
+ assert.ok(back.reversing&&back.speed<1.65&&back.z>prior.z);
+ const released=run(bike,1,idle);
+ assert.ok(!released.reversing&&released.speed<.03);
+}));
+test('taps, recovery, input reset and hard brakes cannot inherit a reverse hold',()=>verifying({},bike=>{
+ assert.ok(!run(bike,.1,combo).reversing);
+ run(bike,.01,idle);
+ assert.ok(!run(bike,.14,combo).reversing);
+ bike.clearBrakeReverseHold();
+ assert.ok(!run(bike,.16,combo).reversing);
+ bike.recover();
+ assert.ok(!run(bike,.16,combo).reversing);
+ assert.ok(!run(bike,1,{...combo,brake:1}).reversing);
+ assert.ok(!run(bike,.14,combo).reversing);
+ assert.ok(!run(bike,1,{...combo,throttle:1}).reversing);
+ bike.recover();
+ assert.ok(!run(bike,2,stop).reversing&&bike.getState().z===0);
+ assert.ok(run(bike,.75,{...idle,reverse:1}).reversing);
+}));

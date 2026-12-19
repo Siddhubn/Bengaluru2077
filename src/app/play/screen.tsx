@@ -147,7 +147,7 @@ export default function RideScreen(){
     const saved=JSON.parse(raw),opt=(v:unknown,p:string[],fallback:string)=>p.includes(String(v))?String(v):fallback;
     settings.current={quality:opt(saved.quality,['Low','Auto','High'],'Auto'),weather:opt(saved.weather,['Day','Wet','Night'],'Day'),handling:opt(saved.handling,['balanced','arcade','assisted','simulation'],'balanced'),street:opt(saved.street,['On','Off'],'On'),paint:typeof saved.paint==='string'&&/^#[0-9a-f]{6}$/i.test(saved.paint)?saved.paint:defaults.paint};
    }}catch{}
-   const clear=()=>{held.clear();buttons.current.clear();};
+   const clear=()=>{held.clear();buttons.current.clear();sim.clearBrakeReverseHold();};
    function apply(){
     const a=settings.current;
     render?.setQuality(a.quality);render?.setWeather(a.weather);render?.setColor(a.paint);sim.setPreset(a.handling as Parameters<typeof sim.setPreset>[0]);sim.setSurfaceGrip(a.weather==='Wet'?.71:1);
@@ -194,13 +194,14 @@ export default function RideScreen(){
     e.preventDefault();if(e.repeat)return;held.add(e.code);
     if(e.code==='KeyC')cmd.current('camera');if(e.code==='KeyR')cmd.current('reset');if(e.code==='Escape')cmd.current('pause');if(e.code==='KeyM')cmd.current('map');
    };
+   const focusInput=(e:FocusEvent)=>{if(e.target instanceof HTMLElement&&(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.target.isContentEditable))clear();};
    const keyup=(e:KeyboardEvent)=>{held.delete(e.code);};
    const visibility=()=>{if(document.hidden){clear();if(gain&&sound)gain.gain.value=0;}};
    const lost=(e:Event)=>{e.preventDefault();clear();cancelAnimationFrame(frame);setReady(false);setMessage('The graphics context was lost. Restart the ride to recover.');};
-   c.addEventListener('webglcontextlost',lost);window.addEventListener('keydown',keydown);window.addEventListener('keyup',keyup);window.addEventListener('blur',clear);document.addEventListener('visibilitychange',visibility);
+   c.addEventListener('webglcontextlost',lost);window.addEventListener('keydown',keydown);window.addEventListener('keyup',keyup);window.addEventListener('blur',clear);window.addEventListener('focusin',focusInput);document.addEventListener('visibilitychange',visibility);
    cleanup=()=>{
     const active=render;render=undefined;active?.dispose();sim.dispose();osc?.stop();if(sound)void sound.close().catch(()=>{});
-    c.removeEventListener('webglcontextlost',lost);window.removeEventListener('keydown',keydown);window.removeEventListener('keyup',keyup);window.removeEventListener('blur',clear);document.removeEventListener('visibilitychange',visibility);cmd.current=()=>{};clear();
+    c.removeEventListener('webglcontextlost',lost);window.removeEventListener('keydown',keydown);window.removeEventListener('keyup',keyup);window.removeEventListener('blur',clear);window.removeEventListener('focusin',focusInput);document.removeEventListener('visibilitychange',visibility);cmd.current=()=>{};clear();
    };
    function loop(now:number){
     if(stop||!render)return;
@@ -216,14 +217,15 @@ export default function RideScreen(){
      input.steer=(active('right','KeyD','ArrowRight')?1:0)-(active('left','KeyA','ArrowLeft')?1:0);
      if(!input.steer&&Math.abs(thumb)>.14)input.steer=thumb;
      input.throttle=active('go','KeyW','ArrowUp')?1:pad?.buttons[7]?.value??0;
-     input.brake=active('stop','KeyS','ArrowDown','Space')?1:pad?.buttons[6]?.value??0;
+     input.brakeThenReverse=held.has('KeyS');
+     input.brake=active('stop','ArrowDown','Space')?1:pad?.buttons[6]?.value??0;
      input.reverse=active('reverse','KeyB')?1:pad?.buttons[2]?.pressed?1:0;
     }
     trafficContact=false;hardEdge=false;const p=halt||loadingStart?sim.getState():sim.update(dt,input);
     if (gain&&osc&&sound?.state==='running'){
      osc.frequency.setTargetAtTime(23+p.rpm*.013,sound.currentTime,.07);gain.gain.setTargetAtTime(halt?0:.025+input.throttle*.036,sound.currentTime,.12);
     }
-    render.draw(p,dt,mode,snap,input.brake>0,!halt&&!loadingStart,settings.current.street==='On');snap=false;
+    render.draw(p,dt,mode,snap,input.brake>0||p.brakePressure>.08,!halt&&!loadingStart,settings.current.street==='On');snap=false;
     if(now-lastUI>125){
       lastUI=now;if(goal&&now-lastRoute>800){lastRoute=now;updateRoute();}const nearest=geo.nearestRoad(p.x,p.z)?.road;
       const activeDeck=city?.sampleSurface(p.x,p.z,p.y-.82)?.grade;
@@ -261,7 +263,7 @@ export default function RideScreen(){
    {mapShown&&<section className="navmap" aria-label="Sector navigation"><canvas width={222} height={168} ref={map} aria-label="North-up map: surface roads, mapped buildings, signals and grade-separated structures"/><label>Start<select aria-label="Start" value={places} onChange={e=>cmd.current('spawn',e.target.value)}>{world?.landmarks.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
    {cityMode?<small>Free ride · pick a neighborhood to start</small>:<label>Route<select aria-label="Route" value={destination} onChange={e=>cmd.current('goal',e.target.value)}><option value="">Free ride</option>{world?.landmarks.filter(l=>l.id!==places).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>}
    {destination&&<p className="route-output">{route?pose.progress<16?'At destination':route+' mapped route':'Select a different start and destination'}</p>}</section>}
-   <div className="instructions"><kbd>W</kbd> accelerate <kbd>S</kbd> brake <kbd>B</kbd> back up when stopped <kbd>A</kbd><kbd>D</kbd> steer <kbd>C</kbd> camera <kbd>R</kbd> recover <kbd>Esc</kbd> pause <button onClick={()=>cmd.current('reset')}>Recover</button></div>
+   <div className="instructions"><kbd>W</kbd> accelerate <kbd>S</kbd> brake / hold to reverse <kbd>B</kbd> reverse shortcut <kbd>A</kbd><kbd>D</kbd> steer <kbd>C</kbd> camera <kbd>R</kbd> recover <kbd>Esc</kbd> pause <button onClick={()=>cmd.current('reset')}>Recover</button></div>
    <div className="touch" aria-label="Touch driving controls"><div>{touch('left','Steer left','←')}{touch('right','Steer right','→')}</div><div>{touch('reverse','Back up','BACK')}{touch('stop','Brake','BRAKE')}{touch('go','Throttle','GO')}</div></div>
    {(pose.edge||pose.tiles==='spawning'||startError)&&<p className="ride-boundary" role="status">{startError||(
     pose.tiles==='spawning'?'Loading your start…':pose.tiles==='traffic'?'Vehicle ahead. Brake or leave more room.':pose.tiles==='divider'?'Mapped divider or barrier. Back up or steer around it.':pose.tiles!=='loaded'?'Loading nearby streets. Hold here briefly.':'End of mapped drivable surface. Steer back or recover.')}</p>}</>}
