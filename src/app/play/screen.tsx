@@ -16,7 +16,7 @@ const pinnedViews=[
  {name:'Ananda Rao Flyover',lat:12.98066,lon:77.57421,osm:36884551,kind:'Road flyover'},
  {name:'Millers Road Underpass',lat:12.99456,lon:77.59594,osm:143364234,kind:'Road underpass'},
 ] as const;
-function atlasLink(lat:number,lon:number,underground=false){return `/atlas/index.html?view=explore&lat=${lat}&lon=${lon}&distance=430&polar=0.93${underground?'&cutaway=1':''}`;}
+function atlasLink(lat:number,lon:number,way:number,underground=false){return `/atlas/index.html?view=explore&lat=${lat}&lon=${lon}&distance=430&polar=0.93&feature=way%2F${way}${underground?'&cutaway=1':''}`;}
 function StreetDetails({world,close}:{world:Sector;close:()=>void}){
  const structures=world.structures??[], signals=world.signals??[];
  const visible=structures.filter(f=>f.scope!=='nearby');
@@ -32,7 +32,7 @@ function StreetDetails({world,close}:{world:Sector;close:()=>void}){
   </div>
   <p className="street-scope">{visible.filter(f=>f.kind==='rail').length} mapped metro segments · {signals.length} mapped signal nodes. Routes stay on the playable surface network.</p>
   <h3>Inspect beyond the ride boundary</h3>
-  <ul>{pinnedViews.map(s=><li key={s.osm}><a href={atlasLink(s.lat,s.lon,s.kind.includes('underpass'))} target="_blank" rel="noreferrer">{s.name} ↗</a><a className="osm-way" href={`https://www.openstreetmap.org/way/${s.osm}`} target="_blank" rel="noreferrer" aria-label={`OpenStreetMap source for ${s.name}`}>OSM</a></li>)}</ul>
+  <ul>{pinnedViews.map(s=><li key={s.osm}><a href={atlasLink(s.lat,s.lon,s.osm,s.kind.includes('underpass'))} target="_blank" rel="noreferrer">{s.name} ↗</a><a className="osm-way" href={`https://www.openstreetmap.org/way/${s.osm}`} target="_blank" rel="noreferrer" aria-label={`OpenStreetMap source for ${s.name}`}>OSM</a></li>)}</ul>
   <h3>Mapped building examples</h3>
   <ul>{world.buildings.filter(b=>[5284317,52032473,1124083558].includes(b.id)).map(b=><li key={b.id}><a href={`https://www.openstreetmap.org/${b.sourceType??'way'}/${b.id}`} target="_blank" rel="noreferrer">{b.name} ↗</a><span>{b.heightBasis==='Sourced'?'Tagged height':'Estimated height'}</span></li>)}</ul>
  </section>;
