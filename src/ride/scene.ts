@@ -35,6 +35,8 @@ function motorcycle(){
 export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:number,z:number)=>number){
  const renderer=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
  const scene=new T.Scene();renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;
+ const gl=renderer.getContext(), debug=gl.getExtension('WEBGL_debug_renderer_info');
+ const software=!!debug&&/swiftshader|llvmpipe|software/i.test(String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)));
  const camera=new T.PerspectiveCamera(61,1,.06,1050);const fog=new T.FogExp2(0x99aba0,.0021);scene.fog=fog;
  const sun=new T.DirectionalLight(0xffe9b2,3.0);sun.position.set(-190,150,-110);scene.add(sun);
  const ambient=new T.HemisphereLight(0xc9e3d4,0x726657,2.15);scene.add(ambient);
@@ -109,7 +111,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  const bike=motorcycle();scene.add(bike.root);const camGoal=new T.Vector3(),look=new T.Vector3(),desired=new T.Vector3();
  let prevMode=-1, ticks=0, detail=500;const groupLimit=36;
  const toClean=new Set<T.Material>();
- function setQuality(preset:string){const factor=preset==='Low'?.75:preset==='High'?1.35:1;renderer.setPixelRatio(Math.min(preset==='High'?1.6:1.2,devicePixelRatio*factor));detail=preset==='Low'?320:preset==='High'?690:500;resize();}
+ function setQuality(preset:string){const factor=preset==='Low'?.75:preset==='High'?1.35:1;renderer.setPixelRatio(Math.min(software?(preset==='High'?.78:.58):preset==='High'?1.6:1.2,devicePixelRatio*factor));detail=software?Math.min(410,preset==='Low'?300:410):preset==='Low'?320:preset==='High'?690:500;resize();}
  function resize(){const {width,height}=canvas.getBoundingClientRect();renderer.setSize(Math.max(1,Math.floor(width)),Math.max(1,Math.floor(height)),false);camera.aspect=width/Math.max(1,height);camera.updateProjectionMatrix();}
  const obs=new ResizeObserver(resize);obs.observe(canvas);setQuality('Auto');
  function setWeather(weather:string){const night=weather==='Night',rain=weather==='Wet';const color=night?0x263d46:rain?0x8caaa7:0xb6c8b5;scene.background=new T.Color(color);fog.color.set(color);fog.density=night?.0033:rain?.0039:.0021;sun.intensity=night?.48:rain?1.25:2.8;ambient.intensity=night?1.32:rain?1.65:2.05;surfaces.color.set(rain?0x354e50:0x39433f);surfaces.roughness=rain?.39:.97;}
