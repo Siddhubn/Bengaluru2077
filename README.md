@@ -1,3 +1,5 @@
+**[Play the motorcycle simulator](https://bengaluru2077.vercel.app/play)** · [Next.js experience](https://bengaluru2077.vercel.app/)
+
 **[Watch City Signal live](https://siddhubn.github.io/Bengaluru2077/)** · **[Open the interactive atlas](https://siddhubn.github.io/Bengaluru2077/?view=explore)**
 
 ## Motorcycle free ride: Central Bengaluru
@@ -13,7 +15,7 @@ Open `http://localhost:3000/play`. Use **W / S** to accelerate and brake, **A / 
 
 The first district uses real OpenStreetMap surface roads and footprints, with game-estimated dimensions where needed. It is not citywide. The ride uses a flat datum and does not simulate live vehicles, real road friction, flyovers or tunnels. No map-provider keys or guest account are required. See [data and coverage](DATA_SOURCES.md), [physics](PHYSICS.md), [architecture](ARCHITECTURE.md), [testing and performance](PERFORMANCE.md), and [remaining work](STATUS.md).
 
-Run `npm test`, `npm run typecheck` and `npm run build` before deployment. Node.js 24 was used for verification. For the production app use a Next.js-compatible host; keep the static demo on GitHub Pages.
+Run `npm test`, `npm run typecheck` and `npm run build` before deployment. Node.js 24 was used for verification. The live Next.js app on Vercel builds from a pinned public GitHub commit. Automatic Vercel builds require connecting the repository through the GitHub integration. The static demo remains on GitHub Pages.
 
 
 # Bengaluru 2077
