@@ -78,7 +78,7 @@ export default function RideScreen(){
     if(action==='reset'){sim.recover(spawn);snap=true;clear();}
     if(action==='sound')tuneSound();
     if(action==='spawn'){const spot=data.landmarks.find(s=>s.id===value);if(spot){spawn=spot;setPlaces(spot.id);sim.recover(spot);snap=true;clear();updateRoute();}}
-    if(action==='goal'){goal=value??'';setDestination(goal);updateRoute();}
+    if(action==='goal'){goal=value??'';setDestination(goal);setPose(p=>({...p,progress:Infinity}));updateRoute();}
     if(value&&['quality','weather','handling','paint'].includes(action)){
      settings.current={...settings.current,[action]:value};apply();try{storage?.setItem('blr-ride-prefs-1',JSON.stringify(settings.current));}catch{}
     }
