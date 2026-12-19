@@ -590,7 +590,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
     g.add(trunk,crown);
  }
  function disposeChunk(g:T.Group){g.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();else if(o instanceof T.Mesh)o.geometry.dispose();});}
- function setQuality(preset:string){density=software?(preset==='Low'?7:11):preset==='Low'?9:preset==='High'?24:18;const factor=preset==='Low'?.75:preset==='High'?1.35:1;renderer.setPixelRatio(Math.min(software?(preset==='High'?.78:.58):preset==='High'?1.6:1.2,devicePixelRatio*factor));detail=software?Math.min(410,preset==='Low'?300:410):preset==='Low'?320:preset==='High'?690:500;resize();}
+ function setQuality(preset:string,constrained=false){if(constrained&&preset==='Auto')preset='Low';density=software?(preset==='Low'?7:11):preset==='Low'?9:preset==='High'?24:18;const factor=preset==='Low'?.75:preset==='High'?1.35:1;renderer.setPixelRatio(Math.min(software?(preset==='High'?.78:.58):preset==='High'?1.6:1.2,devicePixelRatio*factor));detail=software?Math.min(410,preset==='Low'?300:410):preset==='Low'?320:preset==='High'?690:500;resize();}
  function resize(){const {width,height}=canvas.getBoundingClientRect();renderer.setSize(Math.max(1,Math.floor(width)),Math.max(1,Math.floor(height)),false);camera.aspect=width/Math.max(1,height);camera.updateProjectionMatrix();}
  const obs=new ResizeObserver(resize);obs.observe(canvas);setQuality('Auto');
  let weather='Live',lighting=getRideLighting('Live'),sky=new T.Color(), clockUpdated=0, tunnelMix=0;

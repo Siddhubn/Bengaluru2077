@@ -19,7 +19,11 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:3000/play?world=central`. Use **W** to accelerate and **S** to brake (hold after stopping to reverse), **A / D** to steer, **C** to change camera, **R** to recover in place, **M** to toggle the map and **Esc** to pause. Touch controls appear on smaller screens. You can choose among five central locations and highlight a route to another location. Setup offers four handling presets, three rendering scales, Live Bengaluru time and weather, manual lighting or wet presets, and optional engine sound.
+Open `http://localhost:3000/play?world=central`. Use **W** to accelerate and **S** to brake (hold after stopping to reverse), **A / D** to steer, **C** to change camera, **R** to recover in place, **M** to toggle the map and **Esc** to pause. Phones and tablets switch to two-thumb touch controls automatically. Hold **Brake / Reverse** after stopping to back up. On hybrid devices, switch inputs yourself in **Setup → Controls** if needed. Use landscape for a wider road view, or play in portrait. You can choose among five central locations and highlight a route to another location. Setup offers four handling presets, three rendering scales, Live Bengaluru time and weather, manual lighting or wet presets, and optional ride sound.
+
+### Install the web app
+
+Open the [private Vercel app](https://namooru-rcb.vercel.app/play) and use **Install app** (the download icon on a phone). On Android, Chrome also offers **Install app** or **Add to home screen**. On iPhone or iPad, open it in Safari and use **Share → Add to Home Screen → Open as Web App**, where available. Chrome and Edge can also install it on desktop. Launching the app opens the ride directly. Installation does not bypass the passcode or make it playable offline; the game and maps are not cached by the install worker.
 
 The first district uses real OpenStreetMap surface roads and footprints, with game-estimated dimensions where needed. It is not citywide. The ride uses a flat datum and does not simulate live vehicles, real road friction, flyovers or tunnels. No map-provider keys or guest account are required. See [data and coverage](DATA_SOURCES.md), [physics](PHYSICS.md), [architecture](ARCHITECTURE.md), [testing and performance](PERFORMANCE.md), and [remaining work](STATUS.md).
 
