@@ -148,3 +148,21 @@ test('recovering on a grade preserves geometric pitch and clears the brake and s
     assert.equal(reset.tireSlip, 0);
     assert.equal(reset.brakePressure, 0);
   }));
+
+test('sideways scrub does not add to wheel roll', () =>
+  verifying({preset:'simulation'}, bike => {
+    run(bike,3,accelerate);
+    bike.setSurfaceGrip(.35);
+    const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+    let before=bike.getState(),total=0,forward=0,roll=0;
+    for(let i=0;i<360;i++){
+      bike.update(1/120,{...accelerate,steer:1});
+      const after=bike.getState();
+      const h=before.heading+wrap(after.heading-before.heading)*.5, dx=after.x-before.x, dz=after.z-before.z;
+      total+=Math.hypot(dx,dz);forward+=dx*Math.sin(h)-dz*Math.cos(h);
+      roll+=wrap(after.wheelAngle-before.wheelAngle)*.325;
+      before=after;
+    }
+    assert.ok(total-forward>.04);
+    assert.ok(Math.abs(roll-forward)<1e-5,[roll,forward]);
+  }));
