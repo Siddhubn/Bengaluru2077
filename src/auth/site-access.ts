@@ -61,7 +61,7 @@ export function writeSessionCookie(value:string,secure:boolean){
 export function privateHeaders(type='text/html; charset=utf-8'){
  return new Headers({'Content-Type':type,'Cache-Control':'private, no-store, max-age=0','Pragma':'no-cache',
  'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Robots-Tag':'noindex, nofollow, noarchive',
- 'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});
+ 'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; manifest-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});
 }
 
 // Fallback only protects one warm Node process; the production WAF enforces
