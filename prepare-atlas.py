@@ -60,10 +60,12 @@ DETAIL = [CENTRAL, *DISTRICTS]
 FIELDS = set("""name name:en name:kn building height building:levels highway railway station
 subway service tunnel bridge natural water leisure landuse area aeroway aerodrome amenity
 tourism historic place office man_made railway:traffic_mode construction proposed razed
-construction:railway proposed:railway disused:railway opening_date public_transport operator wikidata""".split())
+construction:railway proposed:railway disused:railway opening_date public_transport operator wikidata
+width lanes oneway layer covered surface access maxspeed junction
+building:part min_height building:min_level roof:shape roof:height roof:direction roof:orientation""".split())
 ROAD = {"motorway", "trunk", "primary", "secondary", "tertiary", "residential", "unclassified",
         "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link", "service",
-        "living_street", "pedestrian"}
+        "living_street", "pedestrian", "footway", "cycleway", "track", "steps", "path"}
 NETWORK_ROAD = {"motorway","trunk","primary","secondary","motorway_link","trunk_link","primary_link"}
 RAIL = {"subway", "light_rail", "rail", "tram"}
 PLACES = {"suburb","quarter","neighbourhood","town","city_district","locality","city"}

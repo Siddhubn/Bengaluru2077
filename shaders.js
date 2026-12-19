@@ -18,7 +18,7 @@ export const shared={
  uSignal:{value:0},uSignalPhase:{value:1},uSignalOrigin:{value:new T.Vector2()},
  uSignalRadius:{value:2200},uSignalXray:{value:0},uSignalGrain:{value:1},
  uTime:{value:0},uMode:{value:1},uDay:{value:0.1},uMotion:{value:1},uReveal:{value:1},
- uSurface:{value:null},uSurfaceBounds:{value:new T.Vector4()},uElevationOn:{value:0},
+ uSurface:{value:null},uSurfaceBounds:{value:new T.Vector4()},uElevationOn:{value:0},uConfidence:{value:0},uSunOn:{value:0},uSunDir:{value:new T.Vector3(-.38,.89,.29)},
  uLand:{value:new T.Color()},uBase:{value:new T.Color()},uAccent:{value:new T.Color()},
  uRoad:{value:new T.Color()},uRail:{value:new T.Color()},uGreen:{value:new T.Color()},uWater:{value:new T.Color()},
  uFog:{value:new T.Color()},uCenter:{value:new T.Vector2()},uPulse:{value:-1},uSelected:{value:-1},
@@ -38,12 +38,17 @@ export function material(layer) {
     attribute vec4 details;
     uniform float uReveal,uSignal,uSignalPhase,uSignalRadius;
     uniform vec2 uSignalOrigin;
-    uniform int uLayer;
+    uniform int uLayer,uMode;
     varying vec4 v;
     varying vec3 world;
     varying float dep;
+    varying float buried;
     void main(){
       v=details; vec3 p=position;
+      buried=(uLayer==2||uLayer==3)&&p.y<0.?1.:0.;
+      // Film and technical maps show a plan projection of mapped buried
+      // corridors, not surveyed tunnel depth. They stay underground in Reality.
+      if(buried>.5&&(uSignal>.5||uMode==4||uMode==8))p.y=.21;
       if(uSignal>.5 && (uLayer==1||uLayer==7)){
         vec2 located=(modelMatrix*vec4(position,1.)).xz;
         float drift=min(1.,length(located-uSignalOrigin)/max(1.,uSignalRadius))*.13;
@@ -61,12 +66,14 @@ export function material(layer) {
     uniform vec2 uCenter;
     uniform vec4 uSurfaceBounds;
     uniform sampler2D uSurface;
-    uniform float uElevationOn;
+    uniform float uElevationOn,uConfidence,uSunOn;
+    uniform vec3 uSunDir;
     uniform float uSignal,uSignalPhase,uSignalRadius,uSignalXray,uSignalGrain;
     uniform vec2 uSignalOrigin;
     varying vec4 v;
     varying vec3 world;
     varying float dep;
+    varying float buried;
     float grid(float spacing) {
       vec2 p=world.xz/spacing;
       vec2 a=abs(fract(p-.5)-.5)/max(fwidth(p),.0005);
@@ -141,6 +148,7 @@ export function material(layer) {
         // Warm timing signal is illustrative, never an assertion of route color or live service.
         float live=pow(1.-abs(fract(v.w/300.-uTime*.075*uMotion)*2.-1.),16.);
         c=silver*(v.z>2.5?.20:.49)+warm*live*(v.z>2.5?.18:.51);
+        if(buried>.5)c*=.68;
       }
       if(uLayer==4){
         float texture=filmNoise(floor(world.xz/6.));
@@ -170,6 +178,7 @@ export function material(layer) {
       gl_FragColor=vec4(max(c,0.),1.);
     }
     void main(){
+      if(buried>.5&&(uSignal>.5||uMode==4||uMode==8)&&fract(v.w/25.)>.67)discard;
       if(uSignal>.5){
         if(uHideDetail>=0.0&&(uLayer==1||uLayer==7)&&abs(v.x-uHideDetail)<.25)discard;
         signalView();return;
@@ -200,6 +209,12 @@ export function material(layer) {
         if(uReveal<.12)discard;
         vec3 n=normalize(cross(dFdx(world),dFdy(world)));
         float light=.57+.35*abs(dot(n,normalize(vec3(-.38,.89,.29))));
+        if(uSunOn>.5){
+          // Screen-space derivatives produce a view-facing normal. Use its vertical component
+          // for roofs and two-sided sides for mesh rings, without implying cast shadows.
+          float direct=abs(dot(n,uSunDir));
+          light=.43+max(0.,uSunDir.y)*(.12+.38*direct);
+        }
         float roof=v.y;
         float height=clamp(v.w/65.,0.,1.);
         float horizontal=1.-smoothstep(.08,.25,abs(fract(world.y/3.1)-.5));
@@ -218,9 +233,13 @@ export function material(layer) {
         }
         if(uMode==3) c=mix(c,fire(height),.56)*light;
         if(uMode==4||uMode==5||uMode==7) c*=.62;
-        if(uMode==6) c=fire(v.z)*(.55+roof*.30);
+        if(uMode==6) c=fire(fract(v.z)/.99)*(.55+roof*.30);
         if(uMode==8) c+=uAccent*lip*.69;
         if(uMode==0||uMode==9) c*=.73+uDay*.42;
+        if(uConfidence>.5){
+          vec3 source=v.z>1.999?vec3(.30,.83,.68):v.z>.999?vec3(.38,.64,1.):vec3(.91,.61,.28);
+          c=source*(light*.79+roof*.18);
+        }
       }
       if(uLayer==2){
         if(uReveal<.045)discard;
@@ -228,6 +247,7 @@ export function material(layer) {
         c=uRoad*(.28+v.z*.23)*(.7+.3*line);
         if(uMode==1||uMode==5) c+=uRoad*(.33+v.z*.13)*pow(1.-abs(fract(v.w/(55.+v.z*40.)-uTime*.48*uMotion)*2.-1.),11.)*line;
         if(uMode==4||uMode==7) c*=.49;
+        if(buried>.5)c*=.7;
       }
       if(uLayer==3) {
         if(uReveal<.62)discard;
@@ -235,6 +255,7 @@ export function material(layer) {
         float pulse=pow(1.-abs(fract(v.w/170.-uTime*.23*uMotion)*2.-1.),18.);
         c=uRail*(uMode==4?.92:.55)+uRail*pulse*(uMode==4?.7:.30);
         if(v.z>2.5)c=mix(c,uRoad*.52,.67);
+        if(buried>.5)c*=.68;
       }
       if(uLayer==4){
         c=uGreen*(.62+.38*sin(world.x*.021+cos(world.z*.03))*sin(world.z*.024));
