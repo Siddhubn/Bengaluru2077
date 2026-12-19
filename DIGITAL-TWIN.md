@@ -60,3 +60,17 @@ The gallery pairs the same coordinates, camera, time of day and style in each bu
 | Central Reality | 154,369 triangles / 10 draws | 154,395 triangles / 10 draws |
 
 Matched frames used Chromium 131 / ANGLE SwiftShader (software WebGL 2), 1140×740 CSS px, DPR 1, Auto, reduced motion, AMD EPYC 7763 cloud host. Representative first meaningful frames in the matched sequence: 6.22 s / 5.37 s for metro and 6.65 s / 5.65 s for Central (before/after). These are measured session samples under variable CPU contention, not a speed-up promise. Idle frame counters fall to zero by design; neither native RTX 3050 frame rates, browser-wide frame stability, nor GPU memory were measured.
+
+## Navigation performance follow-up
+
+Cross-city selections now move the camera immediately instead of playing a long flyover. Detailed data is fetched and processed in a worker. Previously visited tiles stay in a bounded memory cache, and the worker stores compressed source files rather than inflated map objects. The initial place manifest is 26,999 bytes, down from 1,025,120 bytes (97% smaller); the full text index follows separately. The map uses lighter source-derived roofs at a distance and restores full mesh detail up close. High/Ultra keep a higher raster budget and enable antialiasing after reload; Auto prioritizes interaction.
+
+| First building mesh drawn after selecting a place | Before | After |
+|---|---:|---:|
+| Whitefield | 1.73 s | 1.06 s |
+| Electronic City | 1.56 s | 0.57 s |
+| Airport | 0.88 s | 0.07 s |
+| Manyata | 3.76 s | 1.70 s |
+| Return to already-loaded Whitefield | 896 ms | 11 ms |
+
+Each is a median of three fresh browser contexts on a local HTTP mirror using Chromium 140/SwiftShader, 1080×720, DPR 1, Reality mode and Auto. The test measures the first matching building mesh submitted for drawing, not physical display latency. It does not predict native-GPU frame rates or CDN latency. Cold startup was not reliably faster (2.00 s vs 2.20 s to the first frame in these samples); the gains here are for navigation after the app opens. Reproduce with **benchmark-navigation.py** against a checkout of each version.

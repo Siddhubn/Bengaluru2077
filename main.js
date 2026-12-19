@@ -1,8 +1,8 @@
 import * as T from 'three';
 import {OrbitControls} from './OrbitControls.js';
 import {ORIGIN,project,inverse,distance,polygonArea,inside} from './geo.js';
-import {getTile,workerClient} from './tile-store.js';
-import {material,modes,palette,shared,palettes} from './shaders.js';
+import {workerClient} from './tile-store.js?v=nav2';
+import {material,modes,palette,shared,palettes} from './shaders.js?v=nav2';
 import {parseCoordinates, measurePath, measurePolygon, measurementGeoJSON, discoverNearby} from './twin-analysis.js';
 import {createSectorPanel} from './twin-sector-panel.js';
 import {createTwinCamera,encodeTwinView,readTwinView} from './twin-camera.js';
@@ -10,14 +10,15 @@ import {createWeatherFeed,formatLocalTime,localSunHour,solarPosition,WEATHER_ATT
 import {createSketchbook,validateSketch,SCENARIO_POINTS} from './twin-scenario.js';
 import {createCitySignal} from './signal.js';
 import {createCityActivity} from './signal-activity.js';
-import {createParkCanopy} from './park-canopy.js';
+import {createParkCanopy} from './park-canopy.js?v=nav2';
 import {addGlassHouse,GLASSHOUSE} from './glasshouse-detail.js';
-import {createMetroSignal} from './metro-signal.js';
+import {createMetroSignal} from './metro-signal.js?v=nav2';
 import {addVidhanaSoudha,VIDHANA} from './landmark-detail.js';
 const $=id=>document.getElementById(id), on=(id,type,fn)=>$(id)?.addEventListener(type,fn);
 const put=(id,value)=>{if($(id))$(id).textContent=value;};
-const status=s=>put('status',s);
+const status=s=>{if($('status')?.textContent!==s)put('status',s);};
 const viewport=$('viewport');
+const mobile=matchMedia('(pointer: coarse)').matches;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 shared.uMotion.value=reduced?0:1;
 const q=new URLSearchParams(location.search);
@@ -30,7 +31,13 @@ let mode=[...modes,'signal'].includes(q.get('mode'))?q.get('mode'):'neon';
 let when=num(q.get('hour'),20,0,24);
 const location0={lat:num(q.get('lat'),ORIGIN[0],12.73,13.25),lon:num(q.get('lon'),ORIGIN[1],77.36,77.89)};
 const selected={key:null,index:-1};
-const cache=new Map(), busy=new Map(), tileErrors=new Map();
+const cache=new Map(), busy=new Map(), tileErrors=new Map(), effects=new Map();
+let detailTiles=[],overviewTiles=[],labelsIndex=[],stationsIndex=[],searchIndex=[],placeIndexReady=false,fullIndex;
+let renderScale=0, surfaceWidth=0,surfaceHeight=0, lastCameraMove=-Infinity,lastLabels=-Infinity, labelsDirty=true;
+let requestedTile=null, desiredTiles=new Set(), visibleTiles=new Set(), waitingFor='',firstLoadTile,peekTimer;
+let workFrameMs=0,drawInterval=0,lastDrawAt=0,fastIntervals=0,quickRender=false,softwareGpu=false,nextPrefetch=0;
+const documentIsExploring=()=>document.body.dataset.signal==='explore';
+
 let scenarioActive=false,scenarioDraft=[],scenarioMesh;
 const sketches=createSketchbook();
 let navigation,surface,atlas, central, renderer, orbit,camera,scene, build, signal,landmark,glasshouse,activity,canopy,metroSignal,positionTween,touring,introStarted=-1,pulseStarted=-1;
@@ -89,8 +96,8 @@ async function getSurface(){
 function reportPlace(p) {
   put('location-title',p.name);
   put('location-coordinates',p.lat.toFixed(4)+'° N  /  '+p.lon.toFixed(4)+'° E');
-  const stations=atlas.places.filter(p=>p.category==='metro').map(s=>({s,d:distance(p,s)})).sort((a,b)=>a.d-b.d);
-  const nearest=stations[0];
+  let nearest=null;
+  for(const s of stationsIndex){const d=distance(p,s);if(!nearest||d<nearest.d)nearest={s,d};}
   selectionPanel(p.name,p.kn||p.category||'Mapped location',[
     ['Coordinates',p.lat.toFixed(5)+', '+p.lon.toFixed(5)],
     ...(elevationAt(p)!=null?[['Surface elevation',elevationAt(p)+' m (coarse DSM)']]:[]),
@@ -104,15 +111,15 @@ function locate(p,move=true) {
     const model=mode==='signal'&&p.name===GLASSHOUSE.name?GLASSHOUSE:mode==='signal'&&p.name===VIDHANA.name?VIDHANA:null;
     const target=worldPos(model??p);
     if(model)target.y=model===VIDHANA?19:5;
+    prioritize(p);
     focus(target,model===VIDHANA?285:model===GLASSHOUSE?155:p.tile&&p.tile!==central?.id?1550:1150,model===VIDHANA?.81:.4,model?31:undefined);
-    if (p.tile) {const tile=atlas?.tiles.find(t=>t.id===p.tile);if(tile)void load(tile);}
   }
 }
 function syncLayers(){
   lastMove=clock();const enabled=layers(), cinema=['ready','active'].includes(document.body.dataset.signal), isolate=cinema?'all':$('xray')?.value??'all';
   for (const tile of cache.values()) for(const mesh of tile.group.children){
     const k=mesh.userData.layer;
-    if(k==='edges')mesh.visible=shared.uSignal.value>0&&(cinema||enabled.has('buildings'))&&(isolate==='all'||isolate==='buildings');
+    if(k==='edges')mesh.visible=!tile.far&&shared.uSignal.value>0&&(cinema||enabled.has('buildings'))&&(isolate==='all'||isolate==='buildings');
     else if(k==='density')mesh.visible=!cinema&&mode==='density'&&isolate==='all';
     else mesh.visible=(cinema||enabled.has(k))&&(isolate==='all'||isolate===k);
     if(k==='buildings'){
@@ -122,6 +129,7 @@ function syncLayers(){
     }
   }
   if($('layers'))$('layers').dataset.isolated=isolate;
+  labelsDirty=true;
 }
 function setMode(id){
   if(![...modes,'signal'].includes(id))return;
@@ -157,21 +165,31 @@ function setHour(value,daylight){
   const minutes=Math.round(when*60);
   put('sun-text',String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0'));
 }
-function quality() {
+function quality(quick=false) {
   if(!renderer)return;
   const chosen=$('quality')?.value||'auto';
-  const touch=matchMedia('(pointer: coarse)').matches;
-  const limit=({battery:.55,low:.75,medium:1,high:1.5,ultra:2.25})[chosen]??(touch?1:1.4);
-  const ratio=Math.min(limit,devicePixelRatio||1)*(chosen==='auto'?autoScale:1);
-  renderer.setPixelRatio(ratio);
-  renderer.setSize(viewport.clientWidth,viewport.clientHeight,false);
+  const sizeX=Math.max(1,viewport.clientWidth),sizeY=Math.max(1,viewport.clientHeight);
+  const limit=({battery:.55,low:.75,medium:1,high:1.5,ultra:2.25})[chosen]??(softwareGpu?.66:mobile?1:1.25);
+  const budget=chosen==='auto'?Math.sqrt((mobile?550000:1150000)/(sizeX*sizeY)):Infinity;
+  const ratio=Math.round(Math.min(limit,budget,devicePixelRatio||1)*(chosen==='auto'?autoScale*(quick?.72:1):1)*100)/100;
+  const raster=Math.max(.38,ratio);
+  if(raster===renderScale&&sizeX===surfaceWidth&&sizeY===surfaceHeight)return;
+  renderScale=raster;surfaceWidth=sizeX;surfaceHeight=sizeY;
+  renderer.setDrawingBufferSize(sizeX,sizeY,renderScale);
+  document.body.dataset.pixelRatio=renderScale;
+  lastMove=clock();labelsDirty=true;
 }
 function focus(target,d=1450,az=orbit.getAzimuthalAngle(),tilt=Number($('tilt')?.value??55)){
   if(['street','drone'].includes(navigation?.mode))setCameraMode('orbit');
   const theta=(90-tilt)*Math.PI/180+.23;
   const delta=new T.Vector3().setFromSphericalCoords(d,theta,az);
   const end=target.clone().add(delta);
-  positionTween={start:clock(),time:reduced?.001:1.12,from:orbit.target.clone(),to:target.clone(),cameraFrom:camera.position.clone(),cameraTo:end};
+  lastCameraMove=clock();
+  const acrossCity=target.distanceTo(orbit.target)>2200;
+  if(reduced||acrossCity){ // Seek immediately; build the new sector without blocking the camera.
+    positionTween=null;orbit.target.copy(target);camera.position.copy(end);orbit.update();lastMove=clock();return;
+  }
+  positionTween={start:clock(),time:.48,from:orbit.target.clone(),to:target.clone(),cameraFrom:camera.position.clone(),cameraTo:end};
 }
 function gotoHome(){
   if(!orbit)return;
@@ -181,70 +199,168 @@ function gotoHome(){
   selectionPanel('Explore the city','Select a building or search for a landmark.');
 }
 function removeTile(id,tile){
-  scene.remove(tile.group);tile.group.traverse(obj=>{obj.geometry?.dispose();obj.material?.dispose();});
-  cache.delete(id);canopy?.forget(id); if(selected.key===id){selected.key=null;shared.uSelected.value=-1;}
+  scene.remove(tile.group);
+  tile.group.traverse(obj=>{
+    obj.userData.far?.dispose();obj.userData.near?.dispose();obj.material?.dispose();
+  });
+  cache.delete(id);effects.delete(id);canopy?.forget(id);
+  if(selected.key===id){selected.key=null;shared.uSelected.value=-1;}
 }
-function meshFor(layer,buff,id){
+function meshFor(layer,buff,id,far){
   const geom=new T.BufferGeometry();
   geom.setAttribute('position',new T.BufferAttribute(buff.p,3));
-  geom.setAttribute('details',new T.BufferAttribute(buff.a,4));geom.computeBoundingSphere();
+  geom.setAttribute('details',new T.BufferAttribute(buff.a,4));
+  if(buff.i)geom.setIndex(new T.BufferAttribute(buff.i,1));
+  if(buff.bounds){const [x,y,z,r]=buff.bounds;geom.boundingSphere=new T.Sphere(new T.Vector3(x,y,z),r);}
+  else geom.computeBoundingSphere();
   const mat=material(layer);
-  const mesh=layer==='edges'?new T.LineSegments(geom,mat):new T.Mesh(geom,mat);mesh.userData={layer,id};
+  const mesh=layer==='edges'?new T.LineSegments(geom,mat):new T.Mesh(geom,mat);
+  const farGeo=far?.i?new T.BufferGeometry():null;
+  if(farGeo){
+    farGeo.setAttribute('position',geom.attributes.position);
+    farGeo.setAttribute('details',geom.attributes.details);
+    farGeo.setIndex(new T.BufferAttribute(far.i,1));farGeo.boundingSphere=geom.boundingSphere;
+  }
+  mesh.userData={layer,id,near:geom,far:farGeo};
   mesh.onBeforeRender=()=>{
-    mesh.material.uniforms.uActive.value=selected.key===id?1:0;
-    mesh.material.uniformsNeedUpdate=true;
+    const value=selected.key===id?1:0;
+    if(mat.uniforms.uActive.value!==value){mat.uniforms.uActive.value=value;mat.uniformsNeedUpdate=true;}
   };
   return mesh;
 }
-async function load(tile){
-  if(!build||cache.has(tile.id)||busy.has(tile.id)||(tileErrors.get(tile.id)??0)>Date.now())return;
-  const abort=new AbortController();busy.set(tile.id,abort);
+function ingestEffects(id,data){
+  if(!cache.has(id)&&!busy.has(id))return;
+  effects.set(id,data);
+  if(data.train)activity?.ingest({id},{elements:data.train});
+  if(data.metro)metroSignal?.ingest({id},{preparedMetro:data.metro},stationsIndex);
+  if(data.samples&&shared.uSignal.value>0)canopy?.ingest(id,data);
+  lastMove=clock();
+}
+async function load(tile,priority='auto'){
+  if(!build||busy.size>=2||cache.has(tile.id)||busy.has(tile.id)||(tileErrors.get(tile.id)??0)>Date.now())return;
+  const abort=new AbortController();
+  busy.set(tile.id,{abort,priority,started:clock()});
   try{
-    const {payload,cached}=await getTile(tile,atlas.version??atlas.snapshot,abort.signal);
-    if(cached)tileHits++;
-    const {geom,features,stations,counts}=await build(payload,abort.signal);
+    const {geom,geomFar,features,stations,counts,cached,blocks,decodeMs,buildMs}=await build(tile,atlas.version??atlas.snapshot,abort.signal,priority);
     if(abort.signal.aborted)return;
-    const group=new T.Group();activity?.ingest(tile,payload);canopy?.ingest(tile.id,payload);metroSignal?.ingest(tile,payload,atlas.places);
+    if(cached)tileHits++;
+    const group=new T.Group();
     const hero=features.findIndex(f=>f.type==='relation'&&f.id===VIDHANA.osmId||f.type==='way'&&f.id===31226326);
     for(const [layer,buff] of Object.entries(geom))if(buff.p.length){
-      const mesh=meshFor(layer,buff,tile.id);
+      const mesh=meshFor(layer,buff,tile.id,geomFar?.[layer]);
       mesh.material.uniforms.uHideDetail.value=hero;
-      if(tile.overview && ['roads','metro','green','water'].includes(layer))mesh.position.y=-.1;
+      if(tile.overview&&['roads','metro','green','water'].includes(layer))mesh.position.y=-.1;
       group.add(mesh);
     }
     if(!group.children.length)throw new Error('No usable features in tile');
     scene.add(group);tileErrors.delete(tile.id);lastMove=clock();
-    cache.set(tile.id,{group,features,stations,counts,tile,blocks:blockIndex(features)});
+    cache.set(tile.id,{group,features,stations,counts,tile,blocks,usedAt:clock(),far:false});
+    document.body.dataset.lastTile=tile.id;
+    document.body.dataset.tileDecodeMs=decodeMs;
+    document.body.dataset.tileBuildMs=buildMs;
+    document.dispatchEvent(new CustomEvent('atlas:tile-ready',{detail:{id:tile.id,cached,decodeMs,buildMs}}));
     syncLayers();
-    if(stage.place)reportPlace(stage.place);
-    if($('retry'))$('retry').hidden=true;
-    status(cache.size+' map '+(cache.size===1?'tile':'tiles')+' loaded · static OSM snapshot');
+    if(waitingFor===tile.id){waitingFor='';status(tile.label+' · map ready');}
+    if(!tileErrors.size)$('retry').hidden=true;
   }catch(error){
     if(abort.signal.aborted)return;
     tileErrors.set(tile.id,Date.now()+12000);
-    status(cache.size?'A map tile is unavailable. Loaded coverage remains usable.':'Map data could not load. Retry to restore the map.');
-    if($('retry'))$('retry').hidden=false;
+    if(tile.id===waitingFor||!cache.size){
+      status(cache.size?'Detail unavailable for '+tile.label+'. Existing map remains usable.':'Map data could not load. Retry to restore the map.');
+    }
+    $('retry').hidden=false;
     console.warn('Bengaluru atlas tile '+tile.id,error.message);
-  }finally{busy.delete(tile.id);}
+  }finally{
+    if(busy.get(tile.id)?.abort===abort)busy.delete(tile.id);
+    if(documentIsExploring()&&orbit)seek(worldPoint(orbit.target.x,orbit.target.z));
+  }
 }
 function tileDistance(tile,at){
   const [s,w,n,e]=tile.bbox;
   return distance(at,{lat:T.MathUtils.clamp(at.lat,s,n),lon:T.MathUtils.clamp(at.lon,w,e)});
 }
+function nearestDetail(at,limit=350){
+  let winner=null,h=limit;
+  for(const tile of detailTiles){const d=tileDistance(tile,at);if(d<=h){winner=tile;h=d;}}
+  return winner;
+}
+function prioritize(at){
+  if(!atlas||!build||!orbit||!documentIsExploring())return;
+  const tile=detailTiles.find(t=>t.id===at.tile&&tileDistance(t,at)<400)??nearestDetail(at);
+  requestedTile=tile?{tile,until:clock()+2.2}:null;
+  if(tile){
+    if(cache.has(tile.id)){
+      cache.get(tile.id).usedAt=clock();waitingFor='';status(tile.label+' · map ready');
+    }else{
+      waitingFor=tile.id;status('Loading '+tile.label+' detail…');
+      // Don't let an off-route speculative fetch delay an explicit destination.
+      if(!busy.has(tile.id)&&busy.size>=2){
+        const disposable=[...busy].find(([id,v])=>id!==tile.id&&v.priority==='low')??
+          [...busy].find(([id])=>id!==tile.id&&!visibleTiles.has(id)&&!overviewTiles.some(t=>t.id===id));
+        if(disposable){disposable[1].abort.abort();busy.delete(disposable[0]);}
+      }
+      void load(tile,'high');
+    }
+  }else{
+    waitingFor='';status('City overview · no detailed buildings mapped here');
+  }
+  seek(worldPoint(orbit.target.x,orbit.target.z));
+}
+function peekPlace(p){
+  if(!orbit||!documentIsExploring())return;
+  const tile=detailTiles.find(t=>t.id===p.tile)??nearestDetail(p);
+  if(!tile||cache.has(tile.id)||busy.has(tile.id))return;
+  clearTimeout(peekTimer);
+  peekTimer=setTimeout(()=>{
+    if(documentIsExploring()&&busy.size===0&&cache.size<(mobile?4:6))void load(tile,'low');
+  },160);
+}
 function seek(at){
-  if(!firstFrame && busy.has(central.id))return;
-  const all=atlas.tiles.filter(t=>!t.overview);
-  const max=matchMedia('(pointer: coarse)').matches?3:5;
-  const range=camera.position.distanceTo(orbit.target)>5000?1300:160;
-  const needed=all.filter(t=>tileDistance(t,at)<=range || t.id===central.id && !firstFrame).sort((a,b)=>tileDistance(a,at)-tileDistance(b,at)).slice(0,max);
-  const want=new Set(needed.map(t=>t.id));
-  atlas.tiles.filter(t=>t.overview).forEach(t=>want.add(t.id));
-  if(stage.place?.tile && positionTween)want.add(stage.place.tile);
-  for(const [id,abort] of busy)if(!want.has(id))abort.abort();
-  const stale=[...cache.values()].filter(t=>!want.has(t.tile.id)).sort((a,b)=>tileDistance(b.tile,at)-tileDistance(a.tile,at));
-  while(cache.size+busy.size>=max+2 && stale.length){const t=stale.shift();removeTile(t.tile.id,t);}
-  for(const tile of atlas.tiles)if(tile.overview)void load(tile);
-  if(busy.size<2)needed.filter(t=>!cache.has(t.id)&&!busy.has(t.id)).slice(0,1).forEach(t=>void load(t));
+  if(!firstFrame&&busy.has(firstLoadTile?.id))return;
+  const now=clock(),max=mobile?3:4;
+  const d=camera.position.distanceTo(orbit.target);
+  const visibleRange=Math.max(900,Math.min(6500,d*.8));
+  const loadRange=d>5000?1450:320;
+  const byDistance=detailTiles.map(t=>[t,tileDistance(t,at)]).sort((a,b)=>a[1]-b[1]);
+  const nearby=byDistance.filter(([,d])=>d<=loadRange).slice(0,max).map(([t])=>t);
+  const intent=requestedTile?.until>now?requestedTile.tile:null;
+  const overview=overviewTiles[0];
+  visibleTiles=new Set(byDistance.filter(([,d])=>d<=visibleRange).map(([t])=>t.id));
+  desiredTiles=new Set([...nearby,...(intent?[intent]:[]),...overviewTiles].map(t=>t.id));
+  for(const id of desiredTiles){const t=cache.get(id);if(t)t.usedAt=now;}
+  // Keep recent areas resident without drawing their meshes outside the useful view.
+  const candidates=[...cache.values()].filter(x=>!desiredTiles.has(x.tile.id))
+    .sort((a,b)=>a.usedAt-b.usedAt);
+  while(cache.size>(mobile?4:6)&&candidates.length){const t=candidates.shift();removeTile(t.tile.id,t);}
+  if(intent)void load(intent,'high');
+  for(const t of nearby)if(!cache.has(t.id)&&!busy.has(t.id)){void load(t,'high');break;}
+  if(overview)void load(overview,'auto');
+  if(!intent&&now>=nextPrefetch&&now-lastCameraMove>1.25&&cache.size<(mobile?3:5)&&busy.size===0){
+    // One adjacent sector is prefetched only after visible geometry is available.
+    const next=byDistance.find(([t,d])=>d>loadRange&&d<2200&&!cache.has(t.id)&&!tileErrors.has(t.id));
+    if(next){nextPrefetch=now+5;void load(next[0],'low');}
+  }
+}
+function adjustDetail(quick,cinema){
+  const d=camera.position.distanceTo(orbit.target);
+  for(const row of cache.values()){
+    const visible=cinema||row.tile.overview||visibleTiles.has(row.tile.id)||requestedTile?.tile===row.tile||!firstFrame;
+    if(row.group.visible!==visible){row.group.visible=visible;lastMove=clock();}
+    if(!visible)continue;
+    const edge=row.group.children.find(o=>o.userData.layer==='edges');
+    const mesh=row.group.children.find(o=>o.userData.layer==='buildings');
+    if(!mesh?.userData.far)continue;
+    const threshold=quick?3100:5200;
+    const far=!cinema&&navigation.mode!=='street'&&d>(row.far?threshold-500:threshold);
+    if(row.far!==far){row.far=far;mesh.geometry=far?mesh.userData.far:mesh.userData.near;syncLayers();}
+    if(mesh.material.uniforms.uEconomy){
+      const value=!cinema&&(far||quick)?1:0;
+      if(mesh.material.uniforms.uEconomy.value!==value){
+        mesh.material.uniforms.uEconomy.value=value;mesh.material.uniformsNeedUpdate=true;
+      }
+    }
+    if(edge&&far)edge.visible=false;
+  }
 }
 function selectAt(clientX,clientY){
   if(!renderer||!cache.size)return;
@@ -264,7 +380,7 @@ function selectAt(clientX,clientY){
     measured.push(hit);
     updateMeasure();return;
   }
-  const meshes=[...cache.values()].flatMap(t=>t.group.children.filter(o=>o.visible && !['density','edges'].includes(o.userData.layer)));
+  const meshes=[...cache.values()].filter(t=>t.group.visible).flatMap(t=>t.group.children.filter(o=>o.visible && !['density','edges'].includes(o.userData.layer)));
   const hit=r.intersectObjects(meshes,false)[0];if(!hit)return;
   const id=hit.object.userData.id;
   const index=hit.object.geometry.attributes.details.getX(hit.face.a);
@@ -316,12 +432,12 @@ function map2d(){
     ctx.strokeStyle=cache.has(tile.id)?'#5fbbc8':'#46616a';ctx.strokeRect(x,y,X-x,Y-y);
   }
   ctx.fillStyle='#e5ce9a';
-  for(const p of atlas.places.filter(p=>p.featured)){const [x,y]=xy(p);ctx.fillRect(x-1,y-1,2,2);}
+  for(const {p} of labelsIndex){if(!p.featured)continue;const [x,y]=xy(p);ctx.fillRect(x-1,y-1,2,2);}
   const [x,y]=xy(here),az=orbit?.getAzimuthalAngle()??0;
   ctx.save();ctx.translate(x,y);ctx.rotate(-az);ctx.fillStyle='#ecfdfc';ctx.beginPath();ctx.moveTo(0,-7);ctx.lineTo(4,5);ctx.lineTo(0,2);ctx.lineTo(-4,5);ctx.closePath();ctx.fill();ctx.restore();
   c.onclick=e=>{
     const r=c.getBoundingClientRect(),lat=maxRect[2]-(e.clientY-r.top)/r.height*(maxRect[2]-maxRect[0]),lon=maxRect[1]+(e.clientX-r.left)/r.width*(maxRect[3]-maxRect[1]);
-    if(orbit)focus(worldPos({lat,lon}),2400);
+    if(orbit){prioritize({lat,lon});focus(worldPos({lat,lon}),2400);}
   };
 }
 let measureLine;
@@ -442,7 +558,8 @@ function drawScenario(){
   $('scenario-undo').disabled=!sketches.undoable;$('scenario-redo').disabled=!sketches.redoable;
   $('scenario-reset').disabled=!count;$('scenario-export').disabled=!count;
 }
-function discover(){
+async function discover(){
+  if(!placeIndexReady)await loadFullIndex();
   const list=$('discover-list'),center=orbit?worldPoint(orbit.target.x,orbit.target.z):stage.place??location0;
   list.replaceChildren();
   const items=discoverNearby(atlas.places,center,{
@@ -467,13 +584,16 @@ function matches(){
     }else row.textContent='Coordinates are outside this Bengaluru atlas.';
     list.append(row);list.hidden=false;return;
   }
-  const rank=p=>p.name.toLowerCase()===key||p.kn?.toLowerCase()===key?0:p.name.toLowerCase().startsWith(key)?1:p.featured?2:3;
-  for(const p of atlas.places.filter(p=>[p.name,p.kn,p.category].some(label=>label?.toLowerCase().includes(key))).sort((a,b)=>rank(a)-rank(b)).slice(0,8)){
+  const rank=({name,kn,p})=>name===key||kn===key?0:name.startsWith(key)?1:p.featured?2:3;
+  for(const {p} of searchIndex.filter(({name,kn,category})=>name.includes(key)||kn.includes(key)||category.includes(key)).sort((a,b)=>rank(a)-rank(b)).slice(0,8)){
     const row=document.createElement('li'), b=textEl('button',p.name+(p.kn?' · '+p.kn:''));b.type='button';
-    b.onclick=()=>{locate(p);list.setAttribute('hidden','');$('search').value=p.name;viewport.focus();};
+    b.onclick=()=>{clearTimeout(peekTimer);locate(p);list.setAttribute('hidden','');$('search').value=p.name;viewport.focus();};
+    b.onpointerenter=()=>peekPlace(p);
+    b.onpointerleave=()=>clearTimeout(peekTimer);
     row.append(b);list.append(row);
   }
-  if(!list.children.length)list.append(textEl('li','No matches in this snapshot.'));
+  if(!list.children.length)list.append(textEl('li',placeIndexReady?'No matches in this snapshot.':'Loading the full place index…'));
+  if(!placeIndexReady)void loadFullIndex();
   list.removeAttribute('hidden');
 }
 function loadSearch(){
@@ -481,6 +601,7 @@ function loadSearch(){
   for(const p of locations){
     const o=textEl('option',p.name+(p.kn?' · '+p.kn:'')); o.value=p.id;$('place')?.append(o);
   }
+  on('search','focus',()=>void loadFullIndex());
   on('search','input',matches);
   on('search','keydown',e=>{
     const results=$('results');
@@ -513,15 +634,15 @@ function loadSearch(){
 }
 function updateLabels(){
   if(!orbit || !atlas)return;
-  const w=viewport.clientWidth,h=viewport.clientHeight, candidates=[],displayCamera=navigation.renderCamera();
-  for(const p of atlas.places){
+  const w=surfaceWidth,h=surfaceHeight,candidates=[],displayCamera=navigation.renderCamera();
+  const labelRange=Math.min(11000,camera.position.distanceTo(orbit.target)*1.8);
+  for(const {p,pos} of labelsIndex){
     if(p.category==='metro' && mode!=='metro')continue;
-    if(!p.featured && p.category!=='metro')continue;
-    const pos=worldPos(p);const dist=orbit.target.distanceTo(pos);
-    if(dist>Math.min(11000,camera.position.distanceTo(orbit.target)*1.8))continue;
-    pos.y=32;pos.project(displayCamera);
-    const x=(pos.x+1)*w/2,y=(1-pos.y)*h/2;
-    if(pos.z>1||x<w*(w>760?.23:.16)||x>w*(w>760?.73:.84)||y<68||y>h-65)continue;
+    const dist=orbit.target.distanceTo(pos);
+    if(dist>labelRange)continue;
+    const projected=pos.clone().project(displayCamera);
+    const x=(projected.x+1)*w/2,y=(1-projected.y)*h/2;
+    if(projected.z>1||x<w*(w>760?.23:.16)||x>w*(w>760?.73:.84)||y<68||y>h-65)continue;
     candidates.push({p,x,y,dist});
   }
   const active=new Set(),taken=[];
@@ -573,13 +694,22 @@ function showStats(now){
   const sum=k=>values.reduce((a,b)=>a+(b.counts[k]??0),0);
   const fmt=x=>x.toLocaleString();
   put('stat-buildings',fmt(sum('buildings')));put('stat-roads',fmt(sum('roads')));
-  put('stat-tiles',fmt(values.length));put('stat-metro',fmt(atlas.places.filter(p=>p.category==='metro' && (p.tile ? cache.has(p.tile) : values.some(t=>t.tile.overview))).length));
+  const hasOverview=values.some(t=>t.tile.overview);
+  put('stat-tiles',fmt(values.length));put('stat-metro',fmt(stationsIndex.filter(p=>p.tile?cache.has(p.tile):hasOverview).length));
   put('stat-draws',fmt(renderer.info.render.calls));put('stat-triangles',fmt(renderer.info.render.triangles));
   const fps=Math.round(frames/Math.max(.01,now-lastStats));
   put('stat-fps',fps||'–');
-  if(firstFrame && $('quality')?.value==='auto' && !reduced){
-    slowIntervals=(fps<24 && fps>0)?slowIntervals+1:0;
-    if(slowIntervals>=3 && autoScale>.7){autoScale=Math.max(.7,autoScale-.15);slowIntervals=0;quality();}
+  // Adapt only when frames were actually requested. A static map deliberately draws
+  // zero frames when idle; that is not a signal to lower its visual quality.
+  if(documentIsExploring()&&$('quality')?.value==='auto'&&frames>0&&workFrameMs>0){
+    const cost=Math.max(workFrameMs,drawInterval);
+    slowIntervals=cost>35?slowIntervals+1:0;
+    fastIntervals=cost<21?fastIntervals+1:0;
+    if(slowIntervals>=2&&autoScale>.57){
+      autoScale=Math.max(.57,autoScale-.13);slowIntervals=0;quality(quickRender);
+    }else if(fastIntervals>=4&&autoScale<1&&!quickRender){
+      autoScale=Math.min(1,autoScale+.08);fastIntervals=0;quality();
+    }
   }
   lastStats=now;frames=0;
   document.body.dataset.tileCount=values.length;document.body.dataset.cacheHits=tileHits;
@@ -587,22 +717,10 @@ function showStats(now){
   document.body.dataset.renderDraws=renderer.info.render.calls;document.body.dataset.fps=fps;
   if(firstFrame)document.body.dataset.firstFrame=Math.round(firstFrame*1000);
 }
-// A 64m spatial index limits the street camera obstruction check to nearby mapped footprints.
-function blockIndex(features){
- const bins=new Map();
- for(const f of features){
-  if(!f.bounds)continue;
-  const [a,b,c,d]=f.bounds,step=64;
-  if((c-a)*(d-b)>750000)continue;
-  for(let x=Math.floor(a/step);x<=Math.floor(c/step);x++)for(let z=Math.floor(b/step);z<=Math.floor(d/step);z++){
-   const key=x+':'+z;if(!bins.has(key))bins.set(key,[]);bins.get(key).push(f);
-  }
- }
- return bins;
-}
 function streetBlocked(x,z,y){
   const key=Math.floor(x/64)+':'+Math.floor(z/64);
-  for(const t of cache.values())for(const f of t.blocks.get(key)??[]){
+  for(const t of cache.values())for(const i of t.blocks.get(key)??[]){
+    const f=t.features[i];
     const [a,b,c,d]=f.bounds;
     if(x>a+.25&&x<c-.25&&z>b+.25&&z<d-.25&&y<f.height&&y>=(f.minHeight??0))return true;
   }
@@ -612,7 +730,8 @@ function guardCamera(p){
  const v=p.clone();
  if(v.y>380)return v;
  const key=Math.floor(v.x/64)+':'+Math.floor(v.z/64);
- for(const t of cache.values())for(const f of t.blocks.get(key)??[]){
+ for(const t of cache.values())for(const i of t.blocks.get(key)??[]){
+    const f=t.features[i];
   const [x,z,X,Z]=f.bounds;
   if(v.x>x+.2&&v.x<X-.2&&v.z>z+.2&&v.z<Z-.2&&v.y<f.height+4)v.y=f.height+4;
  }
@@ -620,18 +739,17 @@ function guardCamera(p){
 }
 function signalRequest(ids){
  const allowed=new Set(ids);allowed.add(central.id);
- for(const [id,abort] of busy)if(!allowed.has(id))abort.abort();
+ for(const [id,job] of busy)if(!allowed.has(id)){job.abort.abort();busy.delete(id);}
  if(cache.size>5)for(const [id,t] of cache)if(!allowed.has(id))removeTile(id,t);
- if(busy.size>=2)return;
  for(const id of ids){
   const tile=atlas.tiles.find(t=>t.id===id);
   if(!tile||cache.has(id)||busy.has(id))continue;
-  void load(tile);if(busy.size>=2)break;
+  void load(tile,'high');if(busy.size>=2)break;
  }
 }
 function frame(){
   if(contextLost||document.hidden)return;
-  const now=clock();if(now-last<.013)return;last=now;
+  const now=clock();if(now-last<.012)return;last=now;
   const cin=signal?.active?signal.tick(now):null;
   if(positionTween&&!cin){
     const q=T.MathUtils.clamp((now-positionTween.start)/positionTween.time,0,1),t=q*q*(3-2*q);
@@ -645,7 +763,13 @@ function frame(){
     else{touring=null;put('tour-toggle','Start tour');}
   }
   if(!cin){navigation.tick(now);orbit.update();}
-  if(!cin&&now-lastSeek>.36){
+  const exploring=documentIsExploring();
+  const cinema=!exploring;
+  const cameraMoving=exploring&&(!!positionTween||now-lastCameraMove<.23);
+  const quick=exploring&&(cameraMoving||(quickRender&&now-lastCameraMove<.55))&&$('quality')?.value==='auto'&&!softwareGpu;
+  if(quick!==quickRender){quickRender=quick;quality(quick);}
+  const interval=quick? .12:.24;
+  if(exploring&&now-lastSeek>interval){
     const at=worldPoint(orbit.target.x,orbit.target.z);seek(at);map2d();lastSeek=now;
     if(!stage.place){
       put('location-coordinates',at.lat.toFixed(4)+'° N  /  '+at.lon.toFixed(4)+'° E');
@@ -658,27 +782,42 @@ function frame(){
   shared.uCenter.value.set(orbit.target.x,orbit.target.z);
   shared.uPulse.value=cin?.s?.key==='build'&&!reduced?Math.max(-1,(signal.time-10)*265):pulseStarted<0||now-pulseStarted>5?-1:(now-pulseStarted)*660;
   shared.uReveal.value=introStarted<0?1:Math.min(1,Math.max(.01,(now-introStarted)/3.3));
-  const animated=!cin&&document.body.dataset.signal==='explore'&&!reduced && (['neon','hologram','metro','roads'].includes(mode) || shared.uPulse.value>=0 || shared.uReveal.value<1);
+  const effect=shared.uPulse.value>=0||shared.uReveal.value<1;
+  const ambient=exploring&&!reduced&&!quick&&['neon','hologram','metro','roads'].includes(mode);
+  const ambientHz=$('quality')?.value==='battery'?12:autoScale<.80?20:26;
+  const animated=exploring&&!reduced&&(effect||ambient);
+  if(cin||cache.size)adjustDetail(quick||softwareGpu&&cameraMoving,cinema);
   const showModel=shared.uSignal.value>0&&cache.has('central')&&shared.uSignalPhase.value>.74;
   landmark?.update({time:cin?signal.time:now,enabled:showModel,reveal:shared.uSignalPhase.value,scan:cin?.s?.key==='heritage'?.60:0,clean:shared.uSignal.value>1,cameraDistance:camera.position.distanceTo(heroPos)});
   glasshouse?.update({enabled:shared.uSignal.value>0&&cache.has('lalbagh'),reveal:shared.uSignalPhase.value,cameraDistance:camera.position.distanceTo(glassPos)});
-  if(cin?.s)activity?.update(cin.s.key,signal.time,{mobile:matchMedia('(pointer: coarse)').matches});
+  if(cin?.s&&cin.refresh)activity?.update(cin.s.key,signal.time,{mobile});
   if(!cin&&activity)activity.group.visible=false;
+  if(shared.uSignal.value>0){for(const [id,data] of effects)if(data.samples&&cache.has(id))canopy?.ingest(id,data);}
   canopy?.update({enabled:shared.uSignal.value>0&&shared.uSignalPhase.value>.84&&cin?.s?.key!=='network',cameraDistance:camera.position.distanceTo(orbit.target),quality:$('quality')?.value||'auto'});
   metroSignal?.update(cin?.s?.key==='network',reduced?0:(signal?.time??0));
   if(cin?.s?.key==='network')put('signal-data',metroSignal?.counts.segmentCount.toLocaleString()+' metro alignment segments');
   else if(cin?.refresh)put('signal-data',renderer.info.render.triangles.toLocaleString()+' rendered triangles');
 
   const battery=$('quality')?.value==='battery';
-  if(cache.size && (!battery||cin||now-renderedAt>=1/24) && (cin?.refresh || (animated && now-renderedAt>=1/42)||lastMove>renderedAt||positionTween||!firstFrame)){
+  const draw=cache.size&&(!battery||cin||now-renderedAt>=1/24)&&
+    (cin?.refresh||(animated&&now-renderedAt>=1/ambientHz)||lastMove>renderedAt||positionTween||!firstFrame);
+  if(draw){
+    const from=clock();
     renderer.render(scene,cin?camera:navigation.renderCamera());frames++;renderedAt=clock();
+    const work=(renderedAt-from)*1000,span=(renderedAt-lastDrawAt)*1000;
+    workFrameMs=workFrameMs*.72+work*.28;
+    drawInterval=span<250?drawInterval*.75+span*.25:work;
+    lastDrawAt=renderedAt;
     if(!firstFrame){
       firstFrame=renderedAt;
       if($('signal-watch'))$('signal-watch').disabled=false;
       put('signal-ready-note',reduced?'Reduced motion is on. Select chapters at your own pace.':'Rendered live · no video playback · map data by OpenStreetMap contributors');
+      setTimeout(()=>void loadFullIndex(),380);
     }
   }
-  if(!cin&&document.body.dataset.signal==='explore')updateLabels();
+  if(exploring&&(labelsDirty||cameraMoving)&&now-lastLabels>(cameraMoving?.115:.05)){
+    lastLabels=now;labelsDirty=false;updateLabels();
+  }
   if(now-lastStats>=.95)showStats(now);
 }
 function refreshCameraControls(){
@@ -735,23 +874,62 @@ function setupConditions(){
   });
 }
 const fallbackAtlas={snapshot:'Dec 18, 2026',tiles:[{id:'central',label:'Central Bengaluru',url:'bengaluru-osm.json',bbox:[12.960,77.582,12.984,77.608]}],places:[]};
+function setPlaceIndex(places){
+  atlas.places=places;
+  const glass=places.find(p=>p.id==='node-'+GLASSHOUSE.node);
+  if(glass){glass.name=GLASSHOUSE.name;glass.featured=true;}
+  stationsIndex=places.filter(p=>p.category==='metro');
+  labelsIndex=places.filter(p=>p.featured||p.category==='metro').map(p=>({p,pos:worldPos(p).setY(32)}));
+  searchIndex=places.map(p=>({p,name:p.name.toLowerCase(),kn:p.kn?.toLowerCase()??'',category:p.category?.toLowerCase()??''}));
+  labelsDirty=true;previousMapKey='';
+}
+async function fetchIndex(file){
+  const response=await fetch(file,{signal:AbortSignal.timeout(8000)});
+  if(!response.ok)throw new Error('Manifest unavailable');
+  const a=await response.json();
+  if(!a.tiles?.length||!Array.isArray(a.places))throw new Error('Invalid manifest');
+  return a;
+}
+function loadFullIndex(){
+  if(placeIndexReady)return Promise.resolve();
+  if(fullIndex)return fullIndex;
+  fullIndex=fetchIndex('./atlas-data.json').then(a=>{
+    if(atlas.version&&a.version!==atlas.version)throw new Error('Inconsistent atlas revision');
+    setPlaceIndex(a.places);placeIndexReady=true;
+    document.body.dataset.placeIndex='full';
+    if($('search')?.value&&$('search')===document.activeElement)matches();
+    map2d();lastMove=clock();
+  }).catch(()=>{
+    document.body.dataset.placeIndex='unavailable';
+    if(!$('results').hidden&&!$('results').querySelector('button'))
+      $('results').replaceChildren(textEl('li','The full place index is unavailable. Curated places and coordinates still work.'));
+  }).finally(()=>{fullIndex=null;});
+  return fullIndex;
+}
 async function start(){
-  try{
-    const response=await fetch('./atlas-data.json',{signal:AbortSignal.timeout(8000)});
-    if(!response.ok)throw new Error('Manifest unavailable');
-    atlas=await response.json();
-    if(!atlas.tiles?.length || !Array.isArray(atlas.places))throw new Error('Invalid manifest');
-  }catch{atlas=fallbackAtlas;}
-  if(atlas.tiles.some(t=>t.id==='lalbagh')){
-    const mapped=atlas.places.find(p=>p.id==='node-'+GLASSHOUSE.node);
-    if(mapped){mapped.name=GLASSHOUSE.name;mapped.featured=true;}
+  try{atlas=await fetchIndex('./atlas-layout.json');}
+  catch{
+    try{atlas=await fetchIndex('./atlas-data.json');placeIndexReady=true;}
+    catch{atlas={...fallbackAtlas};}
   }
+  detailTiles=atlas.tiles.filter(t=>!t.overview);
+  overviewTiles=atlas.tiles.filter(t=>t.overview);
+  setPlaceIndex(atlas.places);
+  if(placeIndexReady)document.body.dataset.placeIndex='full';
   central=atlas.tiles.find(t=>t.id==='central')??atlas.tiles.find(t=>!t.overview)??atlas.tiles[0];
   put('snapshot-date',atlas.snapshot);
   loadSearch();createSectorPanel(atlas);setupConditions();on('discover-run','click',discover);setMode(mode);setHour(when);
   $('minimap')?.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){e.preventDefault();$('place')?.focus();} });
-  try{renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});}
-  catch{showFallback('WebGL 2 is unavailable. Search mapped places and open them on OpenStreetMap.');return;}
+  try{
+    let preset='';try{preset=localStorage.getItem('bluru2077-quality')??'';}catch{}
+    renderer=new T.WebGLRenderer({
+      antialias:['high','ultra'].includes(preset),
+      powerPreference:'high-performance'
+    });
+    const gl=renderer.getContext(),ext=gl.getExtension('WEBGL_debug_renderer_info');
+    softwareGpu=/swiftshader|llvmpipe|software|lavapipe/i.test(ext?String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)):'');
+  }
+  catch{showFallback('WebGL 2 is unavailable. Search mapped places and open them on OpenStreetMap.');void loadFullIndex();return;}
   const canvas=renderer.domElement;canvas.setAttribute('aria-label','Interactive 3D map of Bengaluru');viewport.prepend(canvas);
   scene=new T.Scene();scene.background=new T.Color();camera=new T.PerspectiveCamera(46,1,4,85000);
   orbit=new OrbitControls(camera,canvas);orbit.enableDamping=true;orbit.dampingFactor=.095;
@@ -764,7 +942,7 @@ async function start(){
   navigation=createTwinCamera({camera,orbit,viewport,mapCamera:new T.OrthographicCamera(-1,1,1,-1,.1,85000),
     invalidate:()=>{lastMove=clock();},
     allow:()=>!signal?.active&&!contextLost&&!positionTween&&document.body.dataset.signal==='explore',
-    onMovement:()=>{stage.place=null;}, reduced,
+    onMovement:()=>{stage.place=null;lastCameraMove=clock();}, reduced,
     canWalk:(from,to)=>streetBlocked(from.x,from.z,from.y)||!streetBlocked(to.x,to.z,to.y)
   });
   navigation.restore(sharedView);refreshCameraControls();
@@ -783,15 +961,15 @@ async function start(){
   ground.position.y=-.5;scene.add(ground);setupScenario();
   const resize=()=>{camera.aspect=Math.max(1,viewport.clientWidth)/Math.max(1,viewport.clientHeight);camera.updateProjectionMatrix();quality();lastMove=clock();};
   new ResizeObserver(resize).observe(viewport);resize();
-  build=workerClient();
+  build=workerClient(ingestEffects);
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();contextLost=true;showFallback('Graphics context lost. The map will resume if your browser restores the context.');});
   canvas.addEventListener('webglcontextrestored',()=>{contextLost=false;if($('fallback'))$('fallback').hidden=true;delete document.body.dataset.fallback;status('Graphics restored.');lastMove=clock();});
   canvas.addEventListener('pointerdown',e=>{pointerDown=[e.clientX,e.clientY];dragDistance=0;});
   canvas.addEventListener('pointermove',e=>{if(pointerDown)dragDistance=Math.max(dragDistance,Math.hypot(e.clientX-pointerDown[0],e.clientY-pointerDown[1]));});
   canvas.addEventListener('pointerup',e=>{if(pointerDown&&dragDistance<5&&e.button===0&&!signal?.active)selectAt(e.clientX,e.clientY);pointerDown=null;});
   canvas.addEventListener('pointercancel',()=>{pointerDown=null;});
-  orbit.addEventListener('start',()=>{positionTween=null;stage.place=null;touring=null;put('tour-toggle','Start tour');});
-  orbit.addEventListener('change',()=>{lastMove=clock();});
+  orbit.addEventListener('start',()=>{positionTween=null;requestedTile=null;stage.place=null;touring=null;lastCameraMove=clock();put('tour-toggle','Start tour');});
+  orbit.addEventListener('change',()=>{lastMove=clock();lastCameraMove=lastMove;labelsDirty=true;});
   viewport.addEventListener('keydown',e=>{
     if(e.target!==viewport||signal?.active)return;
     if((measure||scenarioActive)&&e.key==='Enter'){
@@ -832,12 +1010,18 @@ async function start(){
   on('measure-start','click',()=>{if(measure){measure=false;viewport.classList.remove('measuring');$('measure').setAttribute('aria-pressed','false');put('measure-start','Start');}else toggleMeasure(true);});
   on('measure-kind','change',updateMeasure);on('measure-undo','click',()=>{measured.pop();updateMeasure();});
   on('measure-export','click',exportMeasurement);
-  on('retry','click',()=>{tileErrors.clear();$('retry').hidden=true;if(!cache.size)void load(central);});
+  on('retry','click',()=>{
+    tileErrors.clear();$('retry').hidden=true;
+    if(!cache.size)void load(firstLoadTile??central,'high');
+    else seek(worldPoint(orbit.target.x,orbit.target.z));
+  });
   on('postcard','click',postcard);on('signal-frame','click',postcard);
   on('fullscreen','click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{status('Fullscreen is unavailable in this browser.');}});
   renderer.setAnimationLoop(frame);
-  status('Loading Bengaluru map geometry…');
-  void load(central);
+  firstLoadTile=documentIsExploring()?(nearestDetail(location0)||overviewTiles[0]||central):central;
+  waitingFor=firstLoadTile.id;status('Loading '+firstLoadTile.label+'…');
+  void load(firstLoadTile,'high');
+
 }
 on('mode','change',e=>setMode(e.target.value));
 document.querySelectorAll('button[data-mode]').forEach(btn=>btn.addEventListener('click',()=>setMode(btn.dataset.mode)));

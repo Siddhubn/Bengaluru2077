@@ -41,7 +41,7 @@ export function createMetroSignal(scene){
  const time={value:0};let mesh,stations;
  function ingest(tile,payload,places=[]){
   if(tile.id!=='network'||mesh)return;
-  const {positions,details,segmentCount,labelled}=prepareMetroLines(payload.elements??[]);
+  const {positions,details,segmentCount,labelled}=payload.preparedMetro??prepareMetroLines(payload.elements??[]);
   if(!positions.length)return;
   const g=new T.BufferGeometry();
   g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
