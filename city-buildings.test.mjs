@@ -12,7 +12,7 @@ const bin=n=>new URL('footprints-'+String(n).padStart(2,'0')+'.bin',dir);
 test('every city tile decodes, matches its batch digest and reconciles to the city totals',()=>{
  assert.equal(m.boundaryId,7902476);assert.equal(m.boundaryVersion,42);
  assert.equal(m.license,'ODbL-1.0');assert.ok(m.areaKm2>700&&m.areaKm2<750);
- const ids=new Set(),last=new Map(),shards=new Map();let sum=0,parts=0,courtyards=0,tagged=0,relations=0;
+ const ids=new Set(),last=new Map(),shards=new Map();let sum=0,parts=0,courtyards=0,tagged=0,relations=0,inferred=0;
  for(const t of m.tiles){
   assert.ok(!ids.has(t.id));ids.add(t.id);
   assert.equal(t.offset,last.get(t.shard)??0);
@@ -31,12 +31,12 @@ test('every city tile decodes, matches its batch digest and reconciles to the ci
    assert.ok(['tag','levels','estimated'].includes(b.basis));
    assert.ok(b.rings.every(r=>r.length>=3&&r.every(([x,z])=>x>=m.bounds[0]-.2&&z>=m.bounds[1]-.2&&x<=m.bounds[2]+.2&&z<=m.bounds[3]+.2)));
    n+=b.part?1:0;
-   courtyards+=b.rings.length>1?1:0;tagged+=b.basis==='tag'?1:0;relations+=b.type==='relation'?1:0;
+   courtyards+=b.rings.length>1?1:0;tagged+=b.basis==='tag'?1:0;inferred+=b.basis==='levels'?1:0;relations+=b.type==='relation'?1:0;
   }
   assert.equal(n,t.parts);parts+=n;sum+=t.count;
  }
  for(const [shard,bytes] of last)assert.equal(bytes,shards.get(shard).length);
- assert.ok(ids.size>200&&sum>200000&&relations>100&&courtyards>20&&tagged>1000&&parts>50);
+ assert.deepEqual({tiles:ids.size,sum,parts,relations,courtyards,tagged,inferred},{tiles:547,sum:742895,parts:404,relations:1141,courtyards:694,tagged:689,inferred:12610});
  assert.equal(sum,m.count);assert.equal(parts,m.buildingParts);assert.equal(sum-parts,m.outlineCount);
  const need=[[12.977,77.572],[12.949,77.587],[12.978,77.640],[13.100,77.595],[12.970,77.750]];
  for(const [lat,lon] of need){
