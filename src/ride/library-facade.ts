@@ -1,10 +1,20 @@
 import * as T from 'three';
-import type {WorldPoint} from './world';
+import type {RideBuilding,WorldPoint} from './world';
 
 export const stateLibraryId=52032473;
 export const stateLibraryFront={yaw:-.267,distance:47,target:8,name:'State Central Library'} as const;
 const facadeCenter:WorldPoint=[-437.21,-299.07];
-const brick=0xac402b, warmBrick=0xcb5138, shadeBrick=0x853326, cream=0xdebea0, plinth=0x8f8074, wood=0x4b3423, glass=0x282d28;
+const brick=0xc4563d, warmBrick=0xd76246, shadeBrick=0x9b3e2b, cream=0xdebea0, plinth=0x8f8074, wood=0x4b3423, glass=0x282d28;
+// The very thin mapped face and its finial report unusually steep 10–20 m
+// vertical bounds. Keep source geometry/data, but use the shallower pediment
+// pitch inferred from the dated frontal photographs in the ride renderer.
+export function libraryExteriorDimensions(b:Pick<RideBuilding,'id'|'part'|'parentId'|'parentType'|'height'|'minHeight'>){
+ if(b.part&&b.parentId===stateLibraryId&&(b.parentType??'way')==='way'){
+  if(b.id===373005812||b.id===373043388)return {height:b.id===373005812?13.5:13.4,minHeight:b.minHeight};
+  if(b.id===373043379)return {height:14.25,minHeight:13.35};
+ }
+ return {height:b.height,minHeight:b.minHeight};
+}
 type Point3=[number,number,number];
 type Section={center:number;depth:number;span:number};
 

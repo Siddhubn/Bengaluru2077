@@ -6,6 +6,7 @@ import {civicRoof, closedRing, coversSurfaceStreet, facade, inFootprint, roadFin
 import {addStreetInfrastructure} from './infrastructure';
 import {buildingRoof} from './building-volumes';
 import {buildLandmarkFacade,hasLandmarkFacade,landmarkFronts,landmarkMaterial,openAssemblyPortico} from './landmark-facades';
+import {libraryExteriorDimensions} from './library-facade';
 export type Point = WorldPoint;
 export type Sector = RideWorld;
 function motorcycle(){
@@ -183,8 +184,9 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   if(!rings.length || (b.kind==='train_station' && coversSurfaceStreet(rings,world.roads)))continue;
   const ctr=rings[0].reduce((p,q)=>[p[0]+q[0]/rings[0].length,p[1]+q[1]/rings[0].length],[0,0]);
   const origin=b.part&&b.parentId!==undefined?sourceAnchor.get((b.parentType??'way')+':'+b.parentId):undefined;
-  const c=cell(...(origin??[ctr[0],ctr[1]])), y=heightAt(ctr[0],ctr[1]), h=Math.max(.5,Math.min(b.height,350));
-  const floor=y+Math.max(b.part?0:-1,Math.min(b.minHeight??(b.part?0:-1),h-.12));
+  const dimensions=libraryExteriorDimensions(b);
+  const c=cell(...(origin??[ctr[0],ctr[1]])), y=heightAt(ctr[0],ctr[1]), h=Math.max(.5,Math.min(dimensions.height,350));
+  const floor=y+Math.max(b.part?0:-1,Math.min(dimensions.minHeight??(b.part?0:-1),h-.12));
   const {wall,roof,style}=facade(b);
   const curated=landmarkMaterial(b.id,b.parentId);
   if(curated){wall.setHex(curated.wall);roof.setHex(curated.roof);}
@@ -194,7 +196,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    if(b.id===5284317&&mappedParts.some(p=>p.id===5519270))rings[0]=openAssemblyPortico(rings[0]);
   }
   const partFacade=curated?0:b.part&&(b.volumeTag==='roof'||b.roofShape==='dome'||b.roofShape==='onion')?0:style, outline=rings.map(r=>r.map(x=>new T.Vector2(...x))), verts=rings.flat();
-  const detailed=buildingRoof(rings,{...b,height:h});
+  const detailed=buildingRoof(rings,{...b,...dimensions,height:h});
   const eaves=y+(detailed?.eaves??h);
   const push=(p:Point,y0:number,color:T.Color,mode:number)=>{c.b.push(p[0],y0,p[1]);c.c.push(color.r,color.g,color.b);c.styles.push(mode);};
   if(eaves-floor>.035)for(const ring of rings)for(let j=0;j<ring.length;j++){
@@ -254,7 +256,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const loX=Math.min(...xs),hiX=Math.max(...xs),loZ=Math.min(...zs),hiZ=Math.max(...zs);
   const x=(loX+hiX)/2,z=(loZ+hiZ)/2,l=Math.hypot(hiX-loX,hiZ-loZ);
   const yaw=({5284317:.88,52032473:2.23,1124083558:2.19,52058543:1.58,446900:.48,3366845:.60,372861582:1.40,373431282:1.40} as Record<number,number>)[id]??1.08;
-  const peak=Math.max(...[...footprint,...parts].map(b=>b.height));
+  const peak=Math.max(...[...footprint,...parts].map(b=>libraryExteriorDimensions(b).height));
   if(hasLandmarkFacade(id)){
    const front=landmarkFronts[id],dx=Math.sin(front.yaw),dz=Math.cos(front.yaw);
    // Aim from the street-side elevation; both buildings face the same
