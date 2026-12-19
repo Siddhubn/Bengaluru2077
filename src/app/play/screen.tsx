@@ -3,12 +3,40 @@ import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import type {BikeInput,BikePose} from '../../ride/physics';
 import type {Point, Sector} from '../../ride/scene';
+
 import './ride.css';
 const idle=():BikeInput=>({throttle:0,brake:0,steer:0});
 const defaults={quality:'Auto',weather:'Day',handling:'balanced',paint:'#e8a34d'};
 const cameraLabels=['Chase','Rider','Map view'];
 const keys=new Set(['KeyW','ArrowUp','KeyS','ArrowDown','Space','KeyA','ArrowLeft','KeyD','ArrowRight','KeyC','KeyR','KeyM','Escape']);
 type Command=(action:string,value?:string)=>void;
+const pinnedViews=[
+ {name:'Richmond Circle Flyover',lat:12.96516,lon:77.59929,osm:36851615,kind:'Road flyover'},
+ {name:'K.R. Circle Underpass',lat:12.97576,lon:77.58766,osm:52032737,kind:'Road underpass'},
+ {name:'Ananda Rao Flyover',lat:12.98066,lon:77.57421,osm:36884551,kind:'Road flyover'},
+ {name:'Millers Road Underpass',lat:12.99456,lon:77.59594,osm:143364234,kind:'Road underpass'},
+] as const;
+function atlasLink(lat:number,lon:number,underground=false){return `/atlas/index.html?view=explore&lat=${lat}&lon=${lon}&distance=430&polar=0.93${underground?'&cutaway=1':''}`;}
+function StreetDetails({world,close}:{world:Sector;close:()=>void}){
+ const structures=world.structures??[], signals=world.signals??[];
+ const visible=structures.filter(f=>f.scope!=='nearby');
+ return <section className="street-details" aria-label="Street infrastructure">
+  <header><h2>Street details</h2><button type="button" onClick={close} aria-label="Close street details">×</button></header>
+  <p>OpenStreetMap locations. Deck heights, depths and signal hardware are visual approximations, not live conditions.</p>
+  <div className="map-key">
+   <span><i className="surface-dot"/>Surface roads</span>
+   <span><i className="elevated-dot"/>Elevated roads</span>
+   <span><i className="rail-dot"/>Elevated metro</span>
+   <span><i className="tunnel-dot"/>Below ground</span>
+   <span><i className="signal-dot"/>Mapped signals</span>
+  </div>
+  <p className="street-scope">{visible.filter(f=>f.kind==='rail').length} mapped metro segments · {signals.length} mapped signal nodes. Routes stay on the playable surface network.</p>
+  <h3>Inspect beyond the ride boundary</h3>
+  <ul>{pinnedViews.map(s=><li key={s.osm}><a href={atlasLink(s.lat,s.lon,s.kind.includes('underpass'))} target="_blank" rel="noreferrer">{s.name} ↗</a><a className="osm-way" href={`https://www.openstreetmap.org/way/${s.osm}`} target="_blank" rel="noreferrer" aria-label={`OpenStreetMap source for ${s.name}`}>OSM</a></li>)}</ul>
+  <h3>Mapped building examples</h3>
+  <ul>{world.buildings.filter(b=>[5284317,52032473,1124083558].includes(b.id)).map(b=><li key={b.id}><a href={`https://www.openstreetmap.org/${b.sourceType??'way'}/${b.id}`} target="_blank" rel="noreferrer">{b.name} ↗</a><span>{b.heightBasis==='Sourced'?'Tagged height':'Estimated height'}</span></li>)}</ul>
+ </section>;
+}
 type Display={speed:number;gear:number;rpm:number;edge:boolean;road:string;roadKn:string;nearby:string; progress:number};
 const initial={speed:0,gear:1,rpm:0,edge:false,road:'Central Bengaluru',roadKn:'',nearby:'',progress:0};
 const fill=(el:HTMLCanvasElement,w:Sector,p:BikePose,path?:Point[])=>{
@@ -21,8 +49,28 @@ const fill=(el:HTMLCanvasElement,w:Sector,p:BikePose,path?:Point[])=>{
   ctx.beginPath();for(let i=0;i<points.length;i++)if(i)ctx.lineTo(...points[i]);else ctx.moveTo(...points[i]);ctx.stroke();
  }
  ctx.lineCap='round';ctx.lineJoin='round';
- ctx.strokeStyle='#526761';ctx.lineWidth=2.4;
- for(const r of w.roads){if(!r.points.some(q=>Math.abs(q[0]-p.x)<190&&Math.abs(q[1]-p.z)<190))continue;draw(r.points);}
+ const near=([x,z]:Point)=>Math.abs(x-p.x)<182&&Math.abs(z-p.z)<182;
+ for(const b of w.buildings){
+  if(!b.rings[0]?.some(near))continue;
+  ctx.fillStyle=b.heightBasis==='Sourced'?'#75847c':'#384a43';
+  ctx.beginPath();for(const ring of b.rings){
+   if(!ring.length)continue;
+   ctx.moveTo(...ring[0]);for(const pt of ring.slice(1))ctx.lineTo(...pt);ctx.closePath();
+  }
+  ctx.fill('evenodd');
+ }
+ ctx.strokeStyle='#879f92';ctx.lineWidth=2.1;
+ for(const r of w.roads){if(r.points.some(near))draw(r.points);}
+ for(const f of w.structures??[]){
+  if(!f.points.some(near)||f.grade==='building-passage'||f.height===0)continue;
+  ctx.strokeStyle=f.height<0?'#7fc3ff':f.kind==='rail'?'#d6a3e0':'#edba7a';
+  ctx.lineWidth=f.height<0?2:3;
+  ctx.setLineDash(f.height<0?[5,5]:[]);draw(f.points);ctx.setLineDash([]);
+ }
+ for(const f of w.signals??[]){
+  if(!near([f.x,f.z]))continue;
+  ctx.beginPath();ctx.fillStyle='#ffcb74';ctx.arc(f.x,f.z,3.2,0,Math.PI*2);ctx.fill();
+ }
  if(path){ctx.strokeStyle='#bbf798';ctx.lineWidth=4;draw(path);}
  ctx.restore();ctx.save();ctx.translate(width/2,height/2);ctx.rotate(p.heading);
  ctx.fillStyle='#f3bb73';ctx.beginPath();ctx.moveTo(0,-9);ctx.lineTo(6,7);ctx.lineTo(0,4);ctx.lineTo(-6,7);ctx.fill();ctx.restore();
@@ -32,7 +80,7 @@ export default function RideScreen(){
  const canvas=useRef<HTMLCanvasElement>(null),map=useRef<HTMLCanvasElement>(null),cmd=useRef<Command>(()=>{}), settings=useRef(defaults),buttons=useRef(new Set<string>());
  const [attempt,retry]=useState(0),[world,setWorld]=useState<Sector|null>(null),[message,setMessage]=useState('Loading world and physics…'),[ready,setReady]=useState(false);
  const [pose,setPose]=useState<Display>(initial),[camera,setCamera]=useState(0),[paused,setPaused]=useState(false),[mapShown,showMap]=useState(true);
- const [garage,showGarage]=useState(false),[places,setPlaces]=useState<string>(''),[destination,setDestination]=useState(''),[route,setRoute]=useState<string>(''),[prefs,setPrefs]=useState(defaults),[audio,setAudio]=useState(false);
+ const [garage,showGarage]=useState(false),[mapDetails,showDetails]=useState(false),[places,setPlaces]=useState<string>(''),[destination,setDestination]=useState(''),[route,setRoute]=useState<string>(''),[prefs,setPrefs]=useState(defaults),[audio,setAudio]=useState(false);
  useEffect(()=>{
   let stop=false,frame=0,cleanup=()=>{};const abort=new AbortController();
   const read=async()=>{
@@ -137,7 +185,8 @@ export default function RideScreen(){
  return <div className="ride" onPointerDown={e=>{if(e.target===canvas.current)canvas.current?.focus();}}>
   <canvas ref={canvas} className="ride-canvas" aria-label="Interactive three-dimensional motorcycle view" tabIndex={0}/>
   <section className="sector-tag"><p className="hud-label"><span className="dot"/> FREE RIDE · CENTRAL SECTOR</p><h1>{pose.road}</h1>{pose.roadKn&&<p className="road-kannada" lang="kn">{pose.roadKn}</p>}{pose.nearby&&<p className="road-nearby">Near {pose.nearby}</p>}<small>{prefs.weather==='Wet'?'Simulated wet road':prefs.weather==='Night'?'Simulated night':'OSM roads · interpreted scenery'}</small></section>
-  <div className="ride-actions"><button onClick={()=>cmd.current('camera')} disabled={!ready}>Camera: {cameraLabels[camera]}</button><button onClick={()=>cmd.current('map')} disabled={!ready} aria-pressed={mapShown}>Map</button><button onClick={()=>showGarage(!garage)} aria-expanded={garage} disabled={!ready}>Setup</button><button onClick={()=>cmd.current('pause')} disabled={!ready}>{paused?'Resume':'Pause'}</button></div>
+  <div className="ride-actions"><button onClick={()=>cmd.current('camera')} disabled={!ready}>Camera: {cameraLabels[camera]}</button><button onClick={()=>cmd.current('map')} disabled={!ready} aria-pressed={mapShown}>Map</button><button onClick={()=>{showGarage(false);showDetails(!mapDetails);}} aria-expanded={mapDetails} disabled={!ready}>Street details</button><button onClick={()=>{showDetails(false);showGarage(!garage);}} aria-expanded={garage} disabled={!ready}>Setup</button><button onClick={()=>cmd.current('pause')} disabled={!ready}>{paused?'Resume':'Pause'}</button></div>
+  {mapDetails&&world&&ready&&<StreetDetails world={world} close={()=>showDetails(false)}/>}
   {garage&&ready&&<section className="ride-setup" aria-label="Ride setup">
    <label>Handling<select aria-label="Handling" value={prefs.handling} onChange={e=>cmd.current('handling',e.target.value)}><option value="balanced">Balanced</option><option value="arcade">Arcade</option><option value="simulation">Simulation-inspired</option><option value="assisted">Assisted</option></select></label>
    <label>Quality<select aria-label="Quality" value={prefs.quality} onChange={e=>cmd.current('quality',e.target.value)}><option>Auto</option><option>Low</option><option>High</option></select></label>
@@ -146,7 +195,7 @@ export default function RideScreen(){
    <button onClick={()=>cmd.current('sound')} aria-pressed={audio}>{audio?'Mute engine':'Enable engine audio'}</button>
   </section>}
   {ready&&<><div className="speed" aria-label="Speed and gear"><strong data-testid="speed">{pose.speed}</strong><div><small>KM/H</small><b>G{pose.gear}</b></div><meter min="0" max="9500" value={pose.rpm} aria-label="Engine RPM"/></div>
-   {mapShown&&<section className="navmap" aria-label="Sector navigation"><canvas width={222} height={168} ref={map} aria-label="North-up road minimap"/><label>Start<select aria-label="Start" value={places} onChange={e=>cmd.current('spawn',e.target.value)}>{world?.landmarks.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+   {mapShown&&<section className="navmap" aria-label="Sector navigation"><canvas width={222} height={168} ref={map} aria-label="North-up map: surface roads, mapped buildings, signals and grade-separated structures"/><label>Start<select aria-label="Start" value={places} onChange={e=>cmd.current('spawn',e.target.value)}>{world?.landmarks.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
    <label>Route<select aria-label="Route" value={destination} onChange={e=>cmd.current('goal',e.target.value)}><option value="">Free ride</option>{world?.landmarks.filter(l=>l.id!==places).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
    {destination&&<p className="route-output">{route?pose.progress<16?'At destination':route+' mapped route':'Select a different start and destination'}</p>}</section>}
    <div className="instructions"><kbd>W</kbd> accelerate <kbd>S</kbd> brake <kbd>A</kbd><kbd>D</kbd> steer <kbd>C</kbd> camera <kbd>R</kbd> recover <kbd>Esc</kbd> pause <button onClick={()=>cmd.current('reset')}>Recover</button></div>
