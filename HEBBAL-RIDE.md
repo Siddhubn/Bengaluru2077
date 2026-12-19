@@ -10,6 +10,6 @@ Simulated cars, buses, autos and bikes follow modeled levels and one-way directi
 
 ## Riding over kerbs
 
-Low dividers and mapped footpaths are now mountable across City Ride. Approach with light throttle. The bike rises onto the surface, has less grip and slows down. A direct hit at speed can topple the bike; a shallow approach is less severe. Solid guardrails, Metro pillars and bridge railings still stop the bike. Press **R** or use **Recover** after a crash. Holding **S** still brakes, then reverses from a stop.
+Low dividers and mapped footpaths are now mountable across City Ride. Approach with light throttle. The bike rises onto the surface, has less grip and slows down. Crash mode is temporarily disabled. Solid guardrails, Metro pillars and bridge railings still stop the bike. Press **R** or **Recover here** to steady and stop at the current spot. Holding **S** still brakes, then reverses from a stop.
 
 Validation covers the source-connected portals, preserved island holes, separate traffic decks, low-speed mounts, impact angle, solid collisions and manual recovery. These responses are a game model, not rider or traffic training. See the [source geometry audit](HEBBAL-MAP.md) for the checked way IDs and reproducible archive replay.
