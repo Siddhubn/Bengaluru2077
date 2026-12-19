@@ -322,12 +322,16 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   };
   for(const f of t.structures){
    const positive=f.height>0,grade=f.profile;
-   if(!grade&&!positive)continue;
+   // Keep mapped motor underpasses visible even when source portals do
+   // not provide a safe ride profile. The lane remains non-drivable.
+   const sceneryUnderpass=!positive&&!grade&&f.motor&&!!f.name&&!!f.sourceTag&&!['layer','culvert','building_passage'].includes(f.sourceTag);
+   if(!grade&&!positive&&!sceneryUnderpass)continue;
    const width=f.width/2;
    let distance=0;
    for(let i=1;i<f.points.length;i++){
     const a=f.points[i-1],b=f.points[i],dx=b[0]-a[0],dz=b[1]-a[1],n=Math.hypot(dx,dz);if(n<.05)continue;
-    const ny=grade?.[i-1]??f.height,nz=grade?.[i]??f.height;
+    const fallback=sceneryUnderpass?Math.max(-4.2,f.height):f.height;
+    const ny=grade?.[i-1]??fallback,nz=grade?.[i]??fallback;
     const start=distance;distance+=n;
     // Never place a support pillar in a mapped live lane. Steel/concrete
     // dimensions and spacing are visual approximations, not surveyed piers.
@@ -341,7 +345,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
     const at=(end:boolean,k:number,lift=0):P3=>{const c=end?b:a;return [c[0]+dz*k/n,(end?nz:ny)+lift,c[1]-dx*k/n];};
     const deck=f.kind==='rail'?railbed:asphalt;
     quad(at(false,-width,.033),at(true,-width,.033),at(true,width,.033),at(false,width,.033),deck);
-    if(!positive&&grade){
+    if(!positive&&(grade||sceneryUnderpass)){
      for(const side of [-width,width]){
       quad(at(false,side),at(true,side),at(true,side,Math.max(.22,-nz+.22)),at(false,side,Math.max(.22,-ny+.22)),wall);
       quad(at(false,side-.12,Math.max(.22,-ny+.22)),at(true,side-.12,Math.max(.22,-nz+.22)),at(true,side+.12,Math.max(.22,-nz+.22)),at(false,side+.12,Math.max(.22,-ny+.22)),rails);
@@ -385,9 +389,14 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    for(const i of [0,1,2,0,2,3])line.r.push(r[i][0],lift,r[i][1]);
    roadColour(line.rc,color,6);
   };
-  const joint=new T.Color(0x65636a), kerbLight=new T.Color(0xc6c5ba), kerbDark=new T.Color(0x343b3c),
+  const joint=new T.Color(0x625f59),kerbLight=new T.Color(0xc6c5ba),kerbDark=new T.Color(0x343b3c),
     medianPaving=new T.Color(0x938c81),medianVerge=new T.Color(0x637049);
-  for(const {ring} of t.form.junctions)flatQuad(ring,.033,joint);
+  const surfaceById=new Map(t.roads.map(r=>[r.id,r]));
+  for(const {ring,roads} of t.form.junctions){
+   const legs=roads.flatMap(id=>surfaceById.get(id)??[]);
+   const color=legs.length?legs.reduce((p,r)=>p.add(new T.Color(roadFinish(r).color)),new T.Color(0,0,0)).multiplyScalar(.98/legs.length):joint;
+   flatQuad(ring,.033,color);
+  }
   for(const {ring} of t.form.medians){
    const width=Math.hypot(ring[3][0]-ring[0][0],ring[3][1]-ring[0][1]);
    flatQuad(ring,.237,width>3?medianVerge:medianPaving);

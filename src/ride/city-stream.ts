@@ -38,11 +38,11 @@ export function decodeStreetTile(raw:StreetTile,id:string,index:Pick<Index,'vers
  const land=(kind:'water'|'green')=>raw.land.flatMap(([k,ring],i)=>k===kind?[{id:i,rings:[ring],kind}]:[]);
  return {id,bounds:tileBox(id,index.tileSize),roads,walk:raw.walk.map(road),signals:raw.signals.map(([id,x,z])=>({id,x,z,kind:'traffic_signals'})),greens:land('green'),water:land('water'),
    structures:raw.structures.map((r,part)=>({id:r[0],part,kind:r[11]?'rail':'road',className:r[1],name:r[7],nameKn:r[8],
-    points:r[13],nodeIds:r[14],width:r[2],widthBasis:'Class estimate',level:r[10],profile:r[16],sourceTag:r[15]?.tag,grade:r[10]<0?'underpass':r[11]?'elevated':'flyover',
+    points:r[13],nodeIds:r[14],width:r[2],widthBasis:'Class estimate',level:r[10],profile:r[16],sourceTag:r[15]?.tag,motor:r[15]?.motor,grade:r[10]<0?'underpass':r[11]?'elevated':'flyover',
     height:r[10]*5.6,tagBasis:'layer'})),index:roadIndex,form};
 }
 export async function createCityStream(parent:AbortSignal){
- const index=await getJson<Index>('/api/ride-city',parent);
+ const index=await getJson<Index>('/api/ride-city?rev=street-junctions',parent);
  if(index.version!=='20261201-v2'||index.tileSize!==600||!Array.isArray(index.tiles)||index.tiles.length>6000||
     !index.tiles.every(t=>typeof t==='string'&&SHAPE.test(t))||index.origin[0]!==12.9716||index.origin[1]!==77.5946)throw Error('Bengaluru road index is unavailable.');
  const roads=new Map<string,ContextTile>(),buildings=new Map<string,BuildingTile>(), roadIds=new Set(index.tiles);
@@ -70,7 +70,7 @@ export async function createCityStream(parent:AbortSignal){
  }
  refreshDetailIndex();
  async function getRoad(id:string,signal:AbortSignal){
-  const raw=await getJson<StreetTile>('/api/ride-city?tile='+id,signal);
+  const raw=await getJson<StreetTile>('/api/ride-city?rev=street-junctions&tile='+id,signal);
   const decoded=decodeStreetTile(raw,id,index);
   if(!signal.aborted&&!closed){roads.set(id,decoded);serial++;}
  }
