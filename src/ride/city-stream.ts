@@ -1,3 +1,4 @@
+import {recentTiles} from './recent-tiles';
 import {createRoadIndex,type RideWorld,type RideRoad,type RideShape,type RideLandmark,type RoadMatch,type WorldPoint,type WorldBounds,insideRideBounds} from './world';
 import type {Feature} from '../app/buildings/city-scene';
 import {OPEN_GROUND_Y,obstacleIndex} from './open-terrain';
@@ -68,6 +69,17 @@ export async function createCityStream(parent:AbortSignal){
  const roads=new Map<string,ContextTile>(),buildings=new Map<string,BuildingTile>(), roadIds=new Set(index.tiles);
  const loads=new Map<string,AbortController>(),cooldown=new Map<string,number>();let buildingIds=new Set<string>(),detailIds=new Set<string>(),serial=0,closed=false,nextManifest=0,nextDetail=0,tick=0;
  const details=new Map<string,DetailTile>(),detailBlocks=new Map<string,RoadDetail[]>(),detailWalk=new Map<string,ReturnType<typeof walkingSurfaceIndex>>();
+ // Keep decoded CPU data for recent returns while the renderer still drops distant GPU meshes.
+ // Budgets use conservative relative weights; dense tiles consume more of the retained window.
+ const geometryCost=(ring:readonly WorldPoint[])=>96+ring.length*120;
+ const recentRoads=recentTiles<ContextTile>(28,15_000_000,t=>512+
+  [...t.roads,...t.walk,...t.structures].reduce((n,r)=>n+256+geometryCost(r.points),0)+
+  [...t.greens,...t.water].reduce((n,f)=>n+f.rings.reduce((a,r)=>a+geometryCost(r),0),0));
+ const recentBuildings=recentTiles<BuildingTile>(12,15_000_000,t=>512+
+  t.features.reduce((n,f)=>n+256+f.rings.reduce((a,r)=>a+geometryCost(r),0),0));
+ type WarmDetail={data:DetailTile;blocks:RoadDetail[];walk:ReturnType<typeof walkingSurfaceIndex>};
+ const recentDetails=recentTiles<WarmDetail>(24,6_000_000,t=>512+
+  t.data.features.reduce((n,f)=>n+240+(f.points?geometryCost(f.points):0)+(f.rings?.reduce((a,r)=>a+geometryCost(r),0)??0),0));
  const shared=new AbortController();
  const waterGroups=new Map<string,WaterGroup>();let waterIndex:ReturnType<typeof obstacleIndex>|undefined,nextWater=0,waterFailed=false;
  function refreshWater(){
@@ -88,7 +100,7 @@ export async function createCityStream(parent:AbortSignal){
   }).catch(()=>{waterFailed=true;});
  }
  refreshWater();
- const dispose=()=>{closed=true;shared.abort();for(const c of loads.values())c.abort();loads.clear();roads.clear();buildings.clear();details.clear();detailBlocks.clear();detailWalk.clear();waterGroups.clear();waterIndex=undefined;cooldown.clear();parent.removeEventListener('abort',dispose);};
+ const dispose=()=>{closed=true;shared.abort();for(const c of loads.values())c.abort();loads.clear();roads.clear();buildings.clear();details.clear();detailBlocks.clear();detailWalk.clear();waterGroups.clear();waterIndex=undefined;recentRoads.clear();recentBuildings.clear();recentDetails.clear();cooldown.clear();parent.removeEventListener('abort',dispose);};
  if(parent.aborted)dispose();else parent.addEventListener('abort',dispose,{once:true});
  function refreshBuildingIndex(){
   if(closed||buildingIds.size||performance.now()<nextManifest)return;
@@ -113,7 +125,26 @@ export async function createCityStream(parent:AbortSignal){
   const decoded=decodeStreetTile(raw,id,index);
   if(!signal.aborted&&!closed){roads.set(id,decoded);serial++;}
  }
+ function restoreRoad(id:string){
+  if(roads.has(id))return;
+  const cached=recentRoads.take(id);
+  if(cached){roads.set(id,cached);serial++;}
+ }
+ function restoreBuilding(id:string){
+  if(buildings.has(id))return;
+  const cached=recentBuildings.take(id);
+  if(cached)buildings.set(id,cached);
+ }
+ function restoreDetail(id:string){
+  if(details.has(id))return;
+  const cached=recentDetails.take(id);
+  if(cached){details.set(id,cached.data);detailBlocks.set(id,cached.blocks);detailWalk.set(id,cached.walk);}
+ }
  async function prime(x:number,z:number){
+  if(closed)return;
+  nearby(roadIds,600,x,z,630).forEach(({id})=>restoreRoad(id));
+  nearby(buildingIds,1200,x,z,620).forEach(({id})=>restoreBuilding(id));
+  nearby(detailIds,600,x,z,465).forEach(({id})=>restoreDetail(id));
   await Promise.all(nearby(roadIds,600,x,z,150).map(async ({id})=>{if(!roads.has(id))await getRoad(id,shared.signal);}));
  }
  function update(x:number,z:number,heading:number,speed:number,force=false){
@@ -125,9 +156,16 @@ export async function createCityStream(parent:AbortSignal){
   const wantBuilding=nearby(buildingIds,1200,x,z,620),wantDetail=nearby(detailIds,600,x,z,465);
   const keep=new Set([...wantRoad.map(p=>'r'+p.id),...wantBuilding.map(p=>'b'+p.id),...wantDetail.map(p=>'d'+p.id)]);
   for(const [key,c] of loads)if(!keep.has(key))c.abort();
-  for(const [id,t] of roads)if(boxDistance(x,z,t.bounds)>920){roads.delete(id);serial++;}
-  for(const [id,t] of buildings)if(boxDistance(x,z,t.bounds)>920)buildings.delete(id);
-  for(const id of details.keys())if(boxDistance(x,z,tileBox(id,600))>780){details.delete(id);detailBlocks.delete(id);detailWalk.delete(id);}
+  for(const [id,t] of roads)if(boxDistance(x,z,t.bounds)>920){recentRoads.put(id,t);roads.delete(id);serial++;}
+  for(const [id,t] of buildings)if(boxDistance(x,z,t.bounds)>920){recentBuildings.put(id,t);buildings.delete(id);}
+  for(const [id,data] of details)if(boxDistance(x,z,tileBox(id,600))>780){
+   const blocks=detailBlocks.get(id),walk=detailWalk.get(id);
+   if(blocks&&walk)recentDetails.put(id,{data,blocks,walk});
+   details.delete(id);detailBlocks.delete(id);detailWalk.delete(id);
+  }
+  wantRoad.forEach(({id})=>restoreRoad(id));
+  wantBuilding.forEach(({id})=>restoreBuilding(id));
+  wantDetail.forEach(({id})=>restoreDetail(id));
   for(const [key,until] of cooldown)if(until<=now)cooldown.delete(key);
   const load=(kind:'r'|'b'|'d',id:string)=>{
    const key=kind+id;if(loads.has(key)||cooldown.has(key)||(kind==='r'?roads.has(id):kind==='b'?buildings.has(id):details.has(id)))return;
