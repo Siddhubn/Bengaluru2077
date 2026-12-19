@@ -10,3 +10,17 @@ The riding beta runs [Rapier 3D](https://rapier.rs/) WASM in the browser. The ph
 This is an assisted, game-oriented model, not a validated motorsport or crash-dynamics simulator. The chassis stays upright for stability and the rendered lean is an approximation. The wheel contacts sample a shared surface rather than independently simulating deformable tyres or articulated swingarms. An OSM centreline alone does not establish ramps, lane rules, measured pavement grade or physics readiness; the active scene's data and coverage determine those limits.
 
 Tests: `node --test ride-physics.test.mjs` under Node 24. These cover acceleration and braking, equal results at 30/120 display Hz, a Rapier obstacle collision, recovery, the coverage boundary, uphill dynamics and wet/preset differences.
+
+## Street handling refinement
+
+Lever pressure now ramps in and releases over time. Front and rear modelled load follows the force the tyres actually support and the road grade. Each contact has a shared cornering/braking budget: braking while leaned over gives up some available braking force. Grip on a wet, unpaved, or otherwise lower-grip surface produces more lateral drift and less supported force. The optional local grip sampler reads ahead/behind at 20 Hz; the environment coefficient multiplies these samples. Instrument and model state include estimated front load, brake pressure, tyre slip and signed pitch from grade and load. These signals are simulation estimates, not tyre or road measurements.
+
+A deterministic flat-world Rapier test starts from 14.56 m/s (52.4 km/h), then brakes until below 0.07 m/s. It runs at 120 physics steps per second with 60 Hz input under Node 24:
+
+| Input | Previous stop distance | Current stop distance | Current time |
+| --- | ---: | ---: | ---: |
+| Straight, dry | 10.18 m | 11.44 m | 1.52 s |
+| Straight, model grip factor 0.55 | 16.60 m | 14.56 m | 1.97 s |
+| Dry with 90% right steer | 10.18 m | 14.43 m | 1.80 s |
+
+Distances are accumulated along the simulated path, not straight-line displacement. The smaller wet/dry gap is a consequence of per-axle load allocation and the replacement of a direct wet braking multiplier with a grip ceiling. This is a repeatable behaviour check, not calibration against a road vehicle. Four additional regression tests check brake progression, brake/steering competition, bounded local-grip sampling with weather, and slope-aware recovery.

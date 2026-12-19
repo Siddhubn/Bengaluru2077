@@ -87,3 +87,64 @@ test('assisted preset reduces top speed and a wet grip setting increases stoppin
   assert.ok(assist.speed < sim.speed - 1);
   assert.ok(wet > dry + 3);
 });
+
+test('digital brake pressure ramps instead of snapping and transfers load to the front', () =>
+  verifying({}, bike => {
+    const before = run(bike, 3, accelerate);
+    const initial = run(bike, .05, stop);
+    const settled = run(bike, .35, stop);
+    assert.ok(initial.brakePressure > .2 && initial.brakePressure < .65);
+    assert.ok(settled.brakePressure > .93 && settled.frontLoad > .63);
+    assert.ok(settled.frontLoad - before.frontLoad > .24);
+    assert.ok(settled.pitch < -.02 && settled.frontCompression > settled.rearCompression);
+    const released = run(bike, .3, idle);
+    assert.ok(released.brakePressure < .02);
+  }));
+
+test('simultaneously cornering and braking takes more road than upright braking', async () => {
+  const sampleStop = async (steer) => {
+    let distance = 0, slip = 0;
+    await verifying({}, bike => {
+      let state = run(bike, 3, accelerate);
+      for (let i = 0; i < 240 && state.speed > .07; i++) {
+        bike.update(1 / 60, {...stop, steer});
+        const next = bike.getState();
+        distance += Math.hypot(next.x - state.x, next.z - state.z);
+        slip = Math.max(slip, next.tireSlip);
+        state = next;
+      }
+      assert.ok(state.speed <= .07);
+    });
+    return {distance, slip};
+  };
+  const straight = await sampleStop(0), turning = await sampleStop(.9);
+  assert.ok(turning.distance - straight.distance > 1.5);
+  assert.ok(turning.slip > straight.slip + .15);
+});
+
+test('local surface grip affects stopping; samples are bounded and combine with weather', async () => {
+  let queries = 0, wetLoose, wetRoad;
+  const speedAfterOneSecond = bike => {
+    run(bike, 3, accelerate);
+    bike.setSurfaceGrip(.70);
+    return run(bike, 1, stop).speed;
+  };
+  await verifying({surfaceGripAt: (_x, z) => {
+    queries++;
+    return z < -18 ? .66 : 1;
+  }}, bike => { wetLoose = speedAfterOneSecond(bike); });
+  await verifying({}, bike => { wetRoad = speedAfterOneSecond(bike); });
+  assert.ok(queries >= 154 && queries <= 162, 'two wheel samples at about 20 Hz for 4 seconds');
+  assert.ok(wetLoose > wetRoad + 1.5);
+});
+
+test('recovering on a grade preserves geometric pitch and clears the brake and slip state', () =>
+  verifying({heightAt: (_x,z) => -.075 * z}, bike => {
+    run(bike, 3, accelerate);
+    const braking = run(bike, .5, {...stop, steer:.5});
+    assert.ok(braking.brakePressure > .9);
+    const reset = bike.recover();
+    assert.ok(Math.abs(reset.pitch - Math.atan(.075)) < .00001);
+    assert.equal(reset.tireSlip, 0);
+    assert.equal(reset.brakePressure, 0);
+  }));

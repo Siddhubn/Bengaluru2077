@@ -23,7 +23,7 @@ test('Ride world contains original OSM-derived and in-bound surface geometry',()
  assert.equal(createHash('sha256').update(central).digest('hex'),world.source.sha256);
  assert.equal(createHash('sha256').update(supplement).digest('hex'),world.source.supplementSha256);
  assert.equal(world.source.license,'ODbL-1.0');
- const original=new Map(JSON.parse(gunzipSync(central)).elements.filter(e=>e.type==='way').map(e=>[e.id,e]));
+ const original=new Map(JSON.parse(gunzipSync(central)).elements.filter(e=>e.type==='way'||e.type==='relation').map(e=>[e.id,e]));
  const {ways}=JSON.parse(gunzipSync(supplement));
  const [w,n,e,s]=world.bounds;
  for(const r of world.roads){
@@ -31,6 +31,10 @@ test('Ride world contains original OSM-derived and in-bound surface geometry',()
   assert.equal(r.level,0);
   assert.equal(r.points.length,r.nodeIds.length);
   const tags=enrichWayTags(source,source.tags,ways);
+  if(r.lanes!==undefined)assert.equal(r.lanes,Number(tags.lanes));
+  if(r.surface!==undefined)assert.equal(r.surface,tags.surface);
+  if(r.maxSpeedKph!==undefined)assert.equal(r.maxSpeedKph,Number(tags.maxspeed));
+  if(r.nameKn)assert.equal(r.nameKn,tags['name:kn'].normalize('NFC').trim());
   assert.ok(!tags.layer||tags.layer==='0');
   assert.ok([undefined,'no'].includes(tags.bridge));
   assert.ok([undefined,'no'].includes(tags.tunnel));
@@ -46,6 +50,42 @@ test('Ride world contains original OSM-derived and in-bound surface geometry',()
  }
  assert.ok(world.buildings.length>1000);
  assert.ok(world.buildings.every(b=>original.get(b.id)?.tags?.building&&b.height>0));
+ for(const b of world.buildings){
+  const source=original.get(b.id),tags=enrichWayTags(source,source.tags,ways);
+  assert.equal(b.sourceType,source.type);
+  assert.equal(b.kind,tags.building);
+  if(b.use!==undefined)assert.equal(b.use,tags[b.useAttribute]);
+  if(b.levels!==undefined)assert.equal(b.levels,Number(tags['building:levels']));
+  if(b.roofShape!==undefined)assert.equal(b.roofShape,tags['roof:shape']);
+  if(b.nameKn!==undefined)assert.equal(b.nameKn,tags['name:kn'].normalize('NFC').trim());
+ }
+});
+
+test('Vidhana Soudha retains both mapped courtyards; named site outlines are never relabelled as building footprints',()=>{
+ const vidhana=world.buildings.find(b=>b.id===5284317);
+ assert.equal(vidhana?.sourceType,'relation');
+ assert.equal(vidhana?.name,'Vidhana Soudha');
+ assert.equal(vidhana?.height,30);
+ assert.equal(vidhana?.heightBasis,'Sourced');
+ assert.equal(vidhana?.levels,4);
+ assert.equal(vidhana?.rings?.length,3);
+ const projectRing=ring=>ring.slice(0,-1).map(p=>project(p).map(v=>Math.round(v*100)/100));
+ const bases=JSON.parse(gunzipSync(read('./tile-central.json.gz'))).elements;
+ const source=bases.find(e=>e.type==='relation'&&e.id===5284317);
+ assert.deepEqual(vidhana.rings,[source.geometry,...source.holes].map(projectRing));
+ assert.ok(world.places.length>=10);
+ assert.equal(world.places.find(p=>p.id===28126916)?.geometryBasis,'Mapped site perimeter');
+ assert.equal(world.buildings.find(p=>p.id===28126916),undefined);
+ for(const p of world.places){
+  const source=bases.find(e=>e.type===p.sourceType&&e.id===p.id);
+  assert.equal(p.name,source.tags.name.normalize('NFC').trim());
+  assert.ok(Number.isFinite(p.x)&&Number.isFinite(p.z));
+  assert.deepEqual(p.rings,[source.geometry,...(source.holes??[])].map(projectRing));
+  assert.equal(p.geometryBasis,source.tags.building?'Mapped building footprint':'Mapped site perimeter');
+ }
+ assert.equal(world.detailCoverage.roadLanes,world.roads.filter(r=>r.lanes).length);
+ assert.equal(world.detailCoverage.roadSurface,world.roads.filter(r=>r.surface).length);
+ assert.equal(world.detailCoverage.buildingKind,world.buildings.filter(b=>b.kind&&b.kind!=='yes').length);
 });
 
 test('Each preset landmark route uses contiguous directed source segments and drivable midpoints',()=>{
