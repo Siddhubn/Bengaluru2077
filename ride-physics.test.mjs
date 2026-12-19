@@ -249,3 +249,44 @@ test('keeps road edge, true limit, missing tiles, metro and traffic separate',as
     });
   }
 });
+
+test('slow mounts climb footpaths and dividers and cap speed',async()=>{
+ for(const kind of ['footpath','divider']){
+  const edge=-1,h=kind==='divider'?.17:.12,max=kind==='divider'?3.8:5.5;
+  await verifying({movementContactAt:(_x,z)=>({blockedBy:null,surface:z<edge?{kind,curbHeight:h}:{kind:'road'}}),heightAt:(_x,z)=>z<edge?h:0},bike=>{
+   const p=run(bike,5,accelerate);assert.ok(p.z<edge-6&&p.rideSurface===kind&&!p.crashed&&p.speed<max+.01);
+   assert.ok(Math.abs(p.y-(.82+h))<.08);
+  });
+ }
+});
+test('fast direct curb impact crashes; a shallow approach mounts and slows',async()=>{
+ const edge=-17;
+ async function runOne(normal){
+  const crosses=(x,z)=>x*normal[0]+(z-edge)*normal[1]<0;let state;
+  await verifying({movementContactAt:(x,z)=>({blockedBy:null,surface:crosses(x,z)?{kind:'footpath',curbHeight:.18}:{kind:'road'}}),heightAt:(x,z)=>crosses(x,z)?.18:0},bike=>{state=run(bike,5,accelerate);});return state;
+ }
+ const direct=await runOne([0,1]),shallow=await runOne([.96,.28]);
+ assert.ok(direct.crashed&&direct.impactSpeed>7&&direct.z>edge&&direct.speed===0);
+ assert.ok(!shallow.crashed&&shallow.z<edge-5&&shallow.rideSurface==='footpath'&&shallow.speed<5.6);
+});
+test('solids crash with explicit recovery only; map limits never crash',async()=>{
+ for(const reason of ['divider','metro-support','traffic','rail-guard','city-limit','unavailable','road-edge','loading']){
+  const solid=['divider','metro-support','traffic','rail-guard'].includes(reason);
+  await verifying({movementContactAt:(_x,z)=>({blockedBy:z<-17?reason:null,normal:[0,1]})},bike=>{
+   const hit=run(bike,4,accelerate);assert.ok(hit.z>-17&&hit.speed===0);assert.equal(hit.crashed,solid,reason);assert.equal(hit.blockedBy,reason);
+   if(solid){assert.ok(hit.impactSpeed>=5.7);assert.deepEqual(run(bike,1,{...idle,reverse:1,steer:1}),hit);
+    const reset=bike.recover();assert.ok(!reset.crashed&&reset.impactSpeed===0&&reset.z===0);assert.ok(run(bike,.8,accelerate).z<-.6);}
+  });
+ }
+});
+
+test('traffic crash uses relative approach speed, not road speed alone',async()=>{
+ for(const speed of [0,9.5]){
+  await verifying({movementContactAt:(_x,z)=>({blockedBy:z<-17?'traffic':null,normal:[0,1],obstacleVelocity:[0,-speed]})},bike=>{
+   // Stop at first impact; a full stop next to a moving car is not a second impact.
+   let hit;
+   for(let i=0;i<480;i++){bike.update(1/120,accelerate);const s=bike.getState();if(s.atBoundary){hit=s;break;}}
+   assert.ok(hit); assert.equal(hit.crashed,speed===0);
+  });
+ }
+});
