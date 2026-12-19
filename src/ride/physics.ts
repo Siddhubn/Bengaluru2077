@@ -1,23 +1,23 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 
 export type BikePreset = 'arcade' | 'balanced' | 'simulation' | 'assisted';
-export type BikeInput = { throttle: number; brake: number; steer: number };
+export type BikeInput = { throttle: number; brake: number; steer: number; reverse?: number };
 export type BikeSpawn = { x: number; z: number; heading: number };
 export type BikeObstacle = { x: number; z: number; width: number; depth: number; height: number; heading?: number };
 export type BikePose = BikeSpawn & {
   y: number; speed: number; lean: number; steer: number; wheelAngle: number;
   frontCompression: number; rearCompression: number; grounded: boolean;
-  rpm: number; gear: number; atBoundary: boolean;
+  rpm: number; gear: number; atBoundary: boolean; reversing: boolean;
   /** Radians, positive nose-up. Other values are normalized estimates (0–1). */
   pitch: number; frontLoad: number; brakePressure: number; tireSlip: number;
 };
 export type BikeOptions = {
   spawn: BikeSpawn;
-  heightAt?: (x: number, z: number) => number;
+  heightAt?: (x: number, z: number, referenceY?:number) => number;
   /** Relative dry grip by world position; a value of 1 is ordinary paved road. */
-  surfaceGripAt?: (x: number, z: number) => number;
+  surfaceGripAt?: (x: number, z: number, referenceY?:number) => number;
   /** Must return false if collision/geo data are absent or the gameplay boundary was reached. */
-  isDrivable?: (x: number, z: number) => boolean;
+  isDrivable?: (x: number, z: number, referenceY?:number) => boolean;
   obstacles?: BikeObstacle[];
   preset?: BikePreset;
 };
@@ -37,6 +37,7 @@ const WHEEL_RADIUS = 0.325;
 const HALF_WHEELBASE = 0.7;
 const WHEELBASE = HALF_WHEELBASE * 2;
 const COM_HEIGHT = 0.58;
+const BACKING_LIMIT=1.65, BACKING_START_SPEED=.16, BACKING_ACCELERATION=1.35, BACKING_DECELERATION=3.4;
 const GRIP_SAMPLE_STEPS = 6;
 const GEAR_CEILINGS = [8.4, 13.4, 18.4, 23.1, 28, 35];
 const TAU = Math.PI * 2;
@@ -53,8 +54,8 @@ export async function createMotorcycle(options: BikeOptions) {
   await wasm;
   const world = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
   world.timestep = BIKE_STEP;
-  const height = (x: number, z: number) => {
-    const y = options.heightAt?.(x, z) ?? 0;
+  const height = (x: number, z: number, referenceY?:number) => {
+    const y = options.heightAt?.(x, z, referenceY) ?? 0;
     return Number.isFinite(y) ? y : 0;
   };
   const allowed = options.isDrivable ?? (() => true);
@@ -77,7 +78,7 @@ export async function createMotorcycle(options: BikeOptions) {
 
   let heading = wrap(spawn.heading);
   let lean = 0, steer = 0, wheelAngle = 0, frontCompression = 0, rearCompression = 0;
-  let throttle = 0, rpm = 1150, gear = 1;
+  let throttle = 0, rpm = 1150, gear = 1, backing = false;
   let pitch = 0, frontLoad = 0.49, brakePressure = 0, tireSlip = 0;
   let frontRoadGrip = 1, rearRoadGrip = 1, gripSteps = 0;
   let grounded = true, atBoundary = false, pending = 0, surfaceGrip = 1, disposed = false;
@@ -86,7 +87,7 @@ export async function createMotorcycle(options: BikeOptions) {
     const {x, y, z} = body.translation();
     const v = body.linvel();
     return { x, y, z, heading, speed: Math.hypot(v.x, v.z), lean, steer,
-      wheelAngle, frontCompression, rearCompression, grounded, rpm, gear, atBoundary,
+      wheelAngle, frontCompression, rearCompression, grounded, rpm, gear, atBoundary,reversing:backing && v.x*Math.sin(heading)-v.z*Math.cos(heading)<-.025,
       pitch, frontLoad, brakePressure, tireSlip };
   }
 
@@ -102,7 +103,7 @@ export async function createMotorcycle(options: BikeOptions) {
     body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     heading = wrap(spawn.heading);
     lean = steer = wheelAngle = frontCompression = rearCompression = throttle = pending = 0;
-    rpm = 1150; gear = 1; grounded = true; atBoundary = false;
+    rpm = 1150; gear = 1; grounded = true; atBoundary = backing = false;
     pitch = Math.atan2(
       height(spawn.x + Math.sin(heading) * HALF_WHEELBASE, spawn.z - Math.cos(heading) * HALF_WHEELBASE) -
       height(spawn.x - Math.sin(heading) * HALF_WHEELBASE, spawn.z + Math.cos(heading) * HALF_WHEELBASE), WHEELBASE);
@@ -118,21 +119,23 @@ export async function createMotorcycle(options: BikeOptions) {
     const oldHeading = heading;
     const hx = Math.sin(heading), hz = -Math.cos(heading);
     const rx = -hz, rz = hx;
-    const speed = Math.max(0, priorVelocity.x * hx + priorVelocity.z * hz);
+    const signedSpeed=priorVelocity.x*hx+priorVelocity.z*hz;
+    const speed=Math.max(0,signedSpeed);
     const lateral = priorVelocity.x * rx + priorVelocity.z * rz;
-    throttle = smooth(throttle, control(input.throttle, 0, 1), 8);
-    const brake = control(input.brake, 0, 1);
+    const accelerator=control(input.throttle,0,1),brake=control(input.brake,0,1),reverse=control(input.reverse??0,0,1);
+    throttle=smooth(throttle,backing?0:accelerator,8);
     brakePressure = smooth(brakePressure, brake, brake > brakePressure ? 11 : 16);
     if (gear < GEAR_CEILINGS.length && speed > GEAR_CEILINGS[gear - 1]) gear++;
     if (gear > 1 && speed < GEAR_CEILINGS[gear - 2] - 2.0) gear--;
     const gearFraction = clamp(speed / GEAR_CEILINGS[gear - 1], 0, 1.06);
     rpm = smooth(rpm, 1150 + 6700 * Math.pow(gearFraction, 0.68) + 800 * throttle * (1 - clamp(gearFraction, 0, 1)), 12);
 
+    const referenceY=priorPosition.y-RIDE_HEIGHT;
     const frontX = priorPosition.x + hx * HALF_WHEELBASE, frontZ = priorPosition.z + hz * HALF_WHEELBASE;
     const rearX = priorPosition.x - hx * HALF_WHEELBASE, rearZ = priorPosition.z - hz * HALF_WHEELBASE;
     if (options.surfaceGripAt && gripSteps-- <= 0) {
       const readGrip = (x: number, z: number) => {
-        const value = options.surfaceGripAt!(x, z);
+        const value = options.surfaceGripAt!(x, z, referenceY);
         return Number.isFinite(value) ? clamp(value, 0.35, 1) : 1;
       };
       frontRoadGrip = readGrip(frontX, frontZ);
@@ -141,7 +144,7 @@ export async function createMotorcycle(options: BikeOptions) {
     }
     const frontGrip = frontRoadGrip * surfaceGrip, rearGrip = rearRoadGrip * surfaceGrip;
     const roadGrip = (frontGrip + rearGrip) * 0.5;
-    const frontGround = height(frontX, frontZ), rearGround = height(rearX, rearZ);
+    const frontGround = height(frontX, frontZ, referenceY), rearGround = height(rearX, rearZ, referenceY);
     const roadHeight = (frontGround + rearGround) * 0.5;
     const slope = clamp((frontGround - rearGround) / WHEELBASE, -0.35, 0.35);
     const frontGap = priorPosition.y - frontGround - RIDE_HEIGHT + Math.sin(pitch) * HALF_WHEELBASE;
@@ -149,6 +152,10 @@ export async function createMotorcycle(options: BikeOptions) {
     const frontContact = frontGap < 0.19;
     const rearContact = rearGap < 0.19;
     grounded = frontContact || rearContact;
+    const canPaddle=reverse>0&&accelerator<.01&&brake<.01&&frontContact&&rearContact;
+    if(!backing&&canPaddle&&Math.hypot(priorVelocity.x,priorVelocity.z)<=BACKING_START_SPEED){
+      backing=true;throttle=0;gear=1;
+    }else if(backing&&!canPaddle&&signedSpeed>=-.015)backing=false;
     const spring = (gap: number, contact: boolean) =>
       contact ? clamp(GRAVITY + (-gap * 125) - priorVelocity.y * 16, 0, 46) : 0;
     const support = (spring(frontGap, frontContact) + spring(rearGap, rearContact)) * 0.5;
@@ -186,8 +193,13 @@ export async function createMotorcycle(options: BikeOptions) {
 
     const aero = speed > 0.015 ? (0.25 + (1 - throttle) * 0.65 + 0.006 * speed * speed) : 0;
     const grade = grounded ? slope * GRAVITY : 0;
-    const nextSpeed = (speed < 0.14 && throttle < 0.015) ? 0 :
-      clamp(speed + (motor - aero - frontBrake - rearBrake - grade) * BIKE_STEP, 0, tune.limit);
+    const reverseSpeed=Math.max(0,-signedSpeed);
+    const reverseTarget=canPaddle?BACKING_LIMIT*reverse:0;
+    const nextSpeed=backing
+      ? -clamp(reverseSpeed+clamp(reverseTarget-reverseSpeed,
+          -(BACKING_DECELERATION+brakePressure*6)*BIKE_STEP,BACKING_ACCELERATION*BIKE_STEP),0,BACKING_LIMIT)
+      : (speed<.14&&throttle<.015)?0:
+        clamp(speed+(motor-aero-frontBrake-rearBrake-grade)*BIKE_STEP,0,tune.limit);
     const lowSpeedYaw = clamp(nextSpeed * Math.tan(steer) / WHEELBASE, -1.35, 1.35)
       / (1 + Math.pow(speed / 20, 2));
     const yawLimit = lateralCapacity * 0.88 / Math.max(1.3, speed);
@@ -198,13 +210,13 @@ export async function createMotorcycle(options: BikeOptions) {
     const damping = grounded ? tune.grip * roadGrip : 0.8;
     // Keep a little of the old travel direction as the chassis turns. With weaker
     // grip, that slip angle dissipates more slowly instead of snapping to heading.
-    const drift = (lateral * Math.cos(deltaHeading) - speed * Math.sin(deltaHeading))
+    const drift = (lateral * Math.cos(deltaHeading) - (backing?signedSpeed:speed) * Math.sin(deltaHeading))
       * Math.exp(-BIKE_STEP * damping);
     const fx = Math.sin(nextHeading), fz = -Math.cos(nextHeading);
     const vx = fx * nextSpeed - fz * drift, vz = fz * nextSpeed + fx * drift;
     const px = priorPosition.x + vx * BIKE_STEP, pz = priorPosition.z + vz * BIKE_STEP;
     const moving = Math.hypot(vx, vz) > 0.015;
-    atBoundary = moving && !allowed(px, pz);
+    atBoundary = moving && !allowed(px, pz, referenceY);
     if (!atBoundary) heading = nextHeading;
     else if (speed < 0.7 && Math.abs(steer) > 0.04 && throttle > 0.10)
       heading = wrap(heading + steer * 1.65 * BIKE_STEP); // low-speed pivot assist at a blocked edge
@@ -218,7 +230,7 @@ export async function createMotorcycle(options: BikeOptions) {
     world.step();
     let after = body.translation();
     // Collision resolution can shift the chassis a few centimetres. Recheck coverage afterwards.
-    if (!allowed(after.x, after.z) && allowed(priorPosition.x, priorPosition.z)) {
+    if (!allowed(after.x, after.z, referenceY) && allowed(priorPosition.x, priorPosition.z, referenceY)) {
       const corrected = body.linvel();
       body.setTranslation({x: priorPosition.x, y: after.y, z: priorPosition.z}, true);
       body.setLinvel({x: 0, y: corrected.y, z: 0}, true);

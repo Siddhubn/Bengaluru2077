@@ -166,3 +166,29 @@ test('sideways scrub does not add to wheel roll', () =>
     assert.ok(total-forward>.04);
     assert.ok(Math.abs(roll-forward)<1e-5,[roll,forward]);
   }));
+
+const back={...idle,reverse:1};
+const unwrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+test('dedicated foot-paddling reverses steering and wheel roll; tightly capped, independent of brake',()=>verifying({},bike=>{
+  const brakeOnly=run(bike,2,stop);
+  assert.ok(!brakeOnly.reversing&&brakeOnly.z===0);
+  let prev=bike.getState(),roll=0;
+  for(let i=0;i<240;i++){
+   bike.update(1/120,back);
+   const next=bike.getState();roll+=unwrap(next.wheelAngle-prev.wheelAngle)*.325;prev=next;
+  }
+  assert.ok(prev.reversing&&prev.z>2&&prev.speed>1.55&&prev.speed<1.652);
+  assert.ok(Math.abs(roll+prev.z)<1e-4);
+  const turn=run(bike,1,{...back,steer:.8});assert.ok(turn.reversing&&turn.heading<-.12);
+  assert.ok(!run(bike,1,idle).reversing);
+}));
+test('reverse does not override acceleration or braking; the street boundary and recover remain intact',()=>verifying({isDrivable:(_x,z)=>z<2},bike=>{
+  const forward=run(bike,1,{...accelerate,reverse:1});assert.ok(forward.z<0&&!forward.reversing);
+  const coasting=run(bike,.15,back);assert.ok(coasting.z<forward.z&&!coasting.reversing);
+  bike.recover();
+  const moving=run(bike,.75,back);const brake=run(bike,.75,{...back,brake:1});
+  assert.ok(brake.z>moving.z&&brake.z-moving.z<.45&&!brake.reversing&&brake.speed<.025);
+  const edge=run(bike,3,back);assert.ok(edge.atBoundary&&edge.z<2&&edge.z>1.97&&edge.speed<.03);
+  assert.equal(run(bike,1,back).wheelAngle,edge.wheelAngle);
+  const reset=bike.recover();assert.ok(!reset.reversing&&reset.speed===0&&reset.wheelAngle===0);
+}));
