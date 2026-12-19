@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test geo.test.mjs signal-details.test.mjs signal.test.mjs",
-    "check": "node --check main.js && node --check shaders.js && node --check geometry-worker.js && node --check tile-store.js && node --check signal.js && node --check signal-activity.js && node --check metro-signal.js"
+    "test": "node --test *.test.mjs",
+    "check": "for file in *.js; do node --check \"$file\" || exit 1; done"
   }
 }
