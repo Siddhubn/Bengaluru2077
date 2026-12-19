@@ -1,11 +1,13 @@
 import * as T from 'three';
 import type {WorldPoint} from './world';
+import {buildGpoFacade,gpoFront,gpoId} from './gpo-facade';
 import {buildLibraryFacade,stateLibraryFront,stateLibraryId} from './library-facade';
 
 export const landmarkFronts = {
  5284317: {yaw:.813, distance:185, target:35, name:'Vidhana Soudha'},
  446900: {yaw:-2.337, distance:150, target:24, name:'Attara Kacheri'},
  [stateLibraryId]:stateLibraryFront,
+ [gpoId]:gpoFront,
 } as const;
 type LandmarkId=keyof typeof landmarkFronts;
 export function hasLandmarkFacade(id:number):id is LandmarkId {return id in landmarkFronts;}
@@ -37,12 +39,14 @@ export function landmarkMaterial(id:number,parentId?:number){
  const key=parentId??id;
  if(key===5284317)return {wall:stone.wall,roof:0xb2a38b};
  if(key===446900)return {wall:court.wall,roof:0x8c4737};
+ if(key===gpoId)return {wall:0xe0c8a9,roof:0xc8b090};
  if(key===stateLibraryId)return {wall:0xac402b,roof:0x8a4034};
  return null;
 }
 
 type P3=[number,number,number];
 export function buildLandmarkFacade(id:LandmarkId,ring:WorldPoint[],x:number,y:number,z:number,height:number){
+ if(id===gpoId)return buildGpoFacade(ring,x,y,z);
  if(id===stateLibraryId)return buildLibraryFacade(ring,x,y,z);
  const isCourt=id===446900, palette=isCourt?court:stone;
  const g=new T.Group();
