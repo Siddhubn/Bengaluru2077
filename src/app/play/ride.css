@@ -13,3 +13,6 @@
 .building-views small{display:block;color:var(--muted);letter-spacing:.02em;font-size:.7rem;margin-top:.16rem}
 .building-view-banner{position:absolute;z-index:2;left:50%;bottom:38px;translate:-50%;border:1px solid #91aa9770;border-radius:8px;background:#111b1bf2;padding:.6rem .85rem;text-align:center;width:min(350px,calc(100% - 28px))}.building-view-banner h2{font-size:1.17rem;margin:.27rem 0 .45rem}.building-view-banner small{color:var(--green)}
 @media(max-width:760px){.building-view-banner{bottom:103px}}
+
+.sector-link{border:1px solid #748e7592;color:var(--green);background:#111b1be8;border-radius:5px;min-height:34px;padding:.44rem .55rem;text-decoration:none;display:inline-flex;align-items:center;font-size:.82rem}.sector-link:hover,.sector-link:focus-visible{border-color:var(--green);text-decoration:underline}
+@media(max-width:760px){.sector-link{font-size:.68rem;min-height:31px;padding:.3rem .45rem}}
