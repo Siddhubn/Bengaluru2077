@@ -9,8 +9,8 @@ const defaults={quality:'Auto',weather:'Day',handling:'balanced',paint:'#e8a34d'
 const cameraLabels=['Chase','Rider','Map view'];
 const keys=new Set(['KeyW','ArrowUp','KeyS','ArrowDown','Space','KeyA','ArrowLeft','KeyD','ArrowRight','KeyC','KeyR','KeyM','Escape']);
 type Command=(action:string,value?:string)=>void;
-type Display={speed:number;gear:number;rpm:number;edge:boolean;road:string;progress:number};
-const initial={speed:0,gear:1,rpm:0,edge:false,road:'Central Bengaluru',progress:0};
+type Display={speed:number;gear:number;rpm:number;edge:boolean;road:string;roadKn:string;nearby:string; progress:number};
+const initial={speed:0,gear:1,rpm:0,edge:false,road:'Central Bengaluru',roadKn:'',nearby:'',progress:0};
 const fill=(el:HTMLCanvasElement,w:Sector,p:BikePose,path?:Point[])=>{
  const context=el.getContext('2d');if(!context)return;const ctx=context;
  const {width,height}=el;
@@ -39,14 +39,14 @@ export default function RideScreen(){
    const res=await fetch('/ride/world.json',{signal:abort.signal});if(!res.ok)throw new Error('World data is unavailable.');
    const data:Sector=await res.json();
    if(!data.landmarks.length||!data.roads.length||!data.buildings.length)throw new Error('The riding sector is incomplete.');
-   const [{createScene},{createMotorcycle},{createRoadIndex,createRideNavigator}]=await Promise.all([import('../../ride/scene'),import('../../ride/physics'), import('../../ride/world')]);
+   const [{createScene},{createMotorcycle},{createRoadIndex,createRideNavigator},{roadFinish}]=await Promise.all([import('../../ride/scene'),import('../../ride/physics'), import('../../ride/world'),import('../../ride/streetscape')]);
    if(stop||!canvas.current)return;
    const c=canvas.current, geo=createRoadIndex(data);
    const navigatorGraph=createRideNavigator(data,geo);
    let spawn=data.landmarks.find(s=>s.id===data.defaultSpawn)??data.landmarks[0];let render:ReturnType<typeof createScene>|undefined;
    try{render=createScene(c,data,geo.heightAt);}catch{throw new Error('WebGL 2 is unavailable. Try a browser with hardware acceleration, or open the atlas or film.');}
    cleanup=()=>render?.dispose();
-   const sim=await createMotorcycle({spawn,heightAt:geo.heightAt,isDrivable:geo.isDrivable});
+   const sim=await createMotorcycle({spawn,heightAt:geo.heightAt,isDrivable:geo.isDrivable,surfaceGripAt:(x,z)=>{const match=geo.nearestRoad(x,z,13);return match?roadFinish(match.road).grip:1;}});
    if(stop){sim.dispose();return;}
    let mode=0,halt=false,shown=true,goal:string='',path:Point[]|undefined, routeDistance=0,prev=performance.now(),lastUI=0,snap=true;
    let lastRoute=0;
@@ -121,7 +121,8 @@ export default function RideScreen(){
     if(now-lastUI>125){
       lastUI=now;if(goal&&now-lastRoute>800){lastRoute=now;updateRoute();}const nearest=geo.nearestRoad(p.x,p.z)?.road;
       const dest=data.landmarks.find(s=>s.id===goal);
-      setPose({speed:Math.round(p.speed*3.6),gear:p.gear,rpm:p.rpm,edge:p.atBoundary,road:nearest?.name||'Central Bengaluru',progress:dest?Math.hypot(dest.x-p.x,dest.z-p.z):0});
+      const nearby=data.places?.map(place=>({place,d:Math.hypot(p.x-place.x,p.z-place.z)})).filter(x=>x.d<245).sort((a,b)=>a.d-b.d)[0]?.place;
+      setPose({speed:Math.round(p.speed*3.6),gear:p.gear,rpm:p.rpm,edge:p.atBoundary,road:nearest?.name||'Central Bengaluru',roadKn:nearest?.nameKn??'',nearby:nearby?.name??'',progress:dest?Math.hypot(dest.x-p.x,dest.z-p.z):0});
       if(map.current&&shown)fill(map.current,data,p,path);
     }
     }catch{cancelAnimationFrame(frame);setReady(false);setMessage('The ride stopped unexpectedly. Reload the sector to recover.');}
@@ -135,7 +136,7 @@ export default function RideScreen(){
  const touch=(action:string,label:string,symbol:string)=><button type="button" aria-label={label} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);buttons.current.add(action);}} onPointerUp={()=>buttons.current.delete(action)} onPointerCancel={()=>buttons.current.delete(action)} onLostPointerCapture={()=>buttons.current.delete(action)}>{symbol}</button>;
  return <div className="ride" onPointerDown={e=>{if(e.target===canvas.current)canvas.current?.focus();}}>
   <canvas ref={canvas} className="ride-canvas" aria-label="Interactive three-dimensional motorcycle view" tabIndex={0}/>
-  <section className="sector-tag"><p className="hud-label"><span className="dot"/> FREE RIDE · CENTRAL SECTOR</p><h1>{pose.road}</h1><small>{prefs.weather==='Wet'?'Simulated wet road':prefs.weather==='Night'?'Simulated night':'Mapped roads · estimated scenery'}</small></section>
+  <section className="sector-tag"><p className="hud-label"><span className="dot"/> FREE RIDE · CENTRAL SECTOR</p><h1>{pose.road}</h1>{pose.roadKn&&<p className="road-kannada" lang="kn">{pose.roadKn}</p>}{pose.nearby&&<p className="road-nearby">Near {pose.nearby}</p>}<small>{prefs.weather==='Wet'?'Simulated wet road':prefs.weather==='Night'?'Simulated night':'OSM roads · interpreted scenery'}</small></section>
   <div className="ride-actions"><button onClick={()=>cmd.current('camera')} disabled={!ready}>Camera: {cameraLabels[camera]}</button><button onClick={()=>cmd.current('map')} disabled={!ready} aria-pressed={mapShown}>Map</button><button onClick={()=>showGarage(!garage)} aria-expanded={garage} disabled={!ready}>Setup</button><button onClick={()=>cmd.current('pause')} disabled={!ready}>{paused?'Resume':'Pause'}</button></div>
   {garage&&ready&&<section className="ride-setup" aria-label="Ride setup">
    <label>Handling<select aria-label="Handling" value={prefs.handling} onChange={e=>cmd.current('handling',e.target.value)}><option value="balanced">Balanced</option><option value="arcade">Arcade</option><option value="simulation">Simulation-inspired</option><option value="assisted">Assisted</option></select></label>

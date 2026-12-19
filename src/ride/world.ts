@@ -5,9 +5,19 @@ export type WorldBounds = [number, number, number, number];
 export type RideRoad = {
   id: number; name: string; nameKn: string; width: number; widthBasis: string;
   points: WorldPoint[]; kind: string; level: number; oneway: -1 | 0 | 1; nodeIds: number[];
+  lanes?: number; surface?: string; maxSpeedKph?: number; junction?: string; sidewalk?: string; lit?: boolean;
 };
-export type RideShape = {id: number; name?: string; rings: WorldPoint[][]};
-export type RideBuilding = RideShape & {height: number; heightBasis: 'Sourced' | 'Derived' | 'Estimated'};
+export type RideShape = {id: number; name?: string; nameKn?: string; kind?: string; rings: WorldPoint[][]};
+export type RideBuilding = RideShape & {
+  height: number; heightBasis: 'Sourced' | 'Derived' | 'Estimated';
+  sourceType?: 'way' | 'relation'; use?: string; useAttribute?: string; levels?: number;
+  minHeight?: number; minHeightBasis?: string; roofShape?: string; roofHeight?: number;
+  wallMaterial?: string; wallColour?: string; roofMaterial?: string; roofColour?: string;
+};
+export type RidePlace = RideShape & {
+  name: string; sourceType: 'way' | 'relation'; kind: string; x: number; z: number;
+  geometryBasis: 'Mapped building footprint' | 'Mapped site perimeter';
+};
 export type RideLandmark = {
   id: string; name: string; nameKn: string; x: number; z: number; heading: number;
   nodeId: number; wayId: number; road: string; clearRun: number;
@@ -19,9 +29,12 @@ export type RideRoute = {
 export type RideWorld = {
   version: 1; bounds: WorldBounds; origin: [number, number]; tileSize: number;
   defaultSpawn: string; roads: RideRoad[]; buildings: RideBuilding[]; greens: RideShape[];
-  water: RideShape[]; landmarks: RideLandmark[]; routes: RideRoute[];
+  water: RideShape[]; places?: RidePlace[]; landmarks: RideLandmark[]; routes: RideRoute[];
   source: {attribution: string; license: string; url: string; captured: string; baseSnapshot: string;
-    base: string; sha256: string; supplement: string; supplementSha256: string; note: string};
+    base: string; sha256: string; supplement: string; supplementSha256: string; note: string; details?: string};
+  detailCoverage?: {roadLanes: number; roadSurface: number; roadMaxSpeed: number; roadKannada: number;
+    buildingKind: number; buildingLevels: number; buildingRoofShape: number; buildingKannada: number;
+    buildingHeightTagged: number; places: number};
   stats: {roadWays: number; roadCentrelinesMetres: number; projectedGameAreaKm2: number;
     buildings: number; greens: number; water: number; nodes: number};
 };
