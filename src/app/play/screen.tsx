@@ -108,8 +108,9 @@ export default function RideScreen(){
     const matching=['Richmond Circle Flyover','Vanivilas Flyover','Silk Board Flyover','Magadi Underpass road','Madiwala Underpass'];
     const chosen=params.get('start');
     const examples=[...matching.flatMap(label=>starts.find(s=>s.label===label)??[]),...starts.filter(s=>chosen==='grade-'+s.wayId)];
-    const unique=[...new Map(examples.map(s=>[s.wayId,s])).values()];
-    const grades=unique.map(s=>({id:'grade-'+s.wayId,name:s.label||('Mapped '+(s.level>0?'flyover':'underpass')+' '+s.wayId),nameKn:'',x:s.x,z:s.z,heading:s.heading,nodeId:s.nodeId,wayId:s.wayId,road:s.label,clearRun:s.span}));
+    const named=starts.filter(s=>/Flyover|Underpass|Fly-over|Viaduct|Skywalk|Elevated|Ramp|Interchange/i.test(s.label)&&!s.label.includes('Skywalk')).sort((a,b)=>a.label.localeCompare(b.label));
+    const unique=[...new Map([...examples,...named].map(s=>[s.wayId,s])).values()];
+    const grades=unique.map(s=>({id:'grade-'+s.wayId,name:(s.label||('Mapped '+(s.level>0?'flyover':'underpass')+' '+s.wayId))+(unique.filter(p=>p.label===s.label).length>1?' · approach '+(unique.filter(p=>p.label===s.label).findIndex(p=>p.wayId===s.wayId)+1):''),nameKn:'',x:s.x,z:s.z,heading:s.heading,nodeId:s.nodeId,wayId:s.wayId,road:s.label,clearRun:s.span}));
     data.landmarks=[...data.landmarks,...cityLandmarks,...grades];}
    const geo=city??createRoadIndex(data);
    const navigatorGraph=city?null:createRideNavigator(data);
@@ -260,7 +261,7 @@ export default function RideScreen(){
    <button onClick={()=>cmd.current('sound')} aria-pressed={audio}>{audio?'Mute engine':'Enable engine audio'}</button>
   </section>}
   {ready&&<><div className="speed" aria-label="Speed and gear"><strong data-testid="speed">{pose.speed}</strong><div><small>KM/H</small><b data-testid="gear" title={pose.reversing?'Backing on foot':'Forward gear'}>{pose.reversing?'REV':'G'+pose.gear}</b></div><meter min="0" max="9500" value={pose.rpm} aria-label="Engine RPM"/></div>
-   {mapShown&&<section className="navmap" aria-label="Sector navigation"><canvas width={222} height={168} ref={map} aria-label="North-up map: surface roads, mapped buildings, signals and grade-separated structures"/><label>Start<select aria-label="Start" value={places} onChange={e=>cmd.current('spawn',e.target.value)}>{world?.landmarks.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+   {mapShown&&<section className="navmap" aria-label="Sector navigation"><canvas width={222} height={168} ref={map} aria-label="North-up map: surface roads, mapped buildings, signals and grade-separated structures"/><label>Start<select aria-label="Start" value={places} onChange={e=>cmd.current('spawn',e.target.value)}>{world?.landmarks.filter(l=>!l.id.startsWith('grade-')).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}{cityMode&&world?.landmarks.some(l=>l.id.startsWith('grade-'))&&<optgroup label="Flyovers and underpasses">{world.landmarks.filter(l=>l.id.startsWith('grade-')).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</optgroup>}</select></label>
    {cityMode?<small>Free ride · pick a neighborhood to start</small>:<label>Route<select aria-label="Route" value={destination} onChange={e=>cmd.current('goal',e.target.value)}><option value="">Free ride</option>{world?.landmarks.filter(l=>l.id!==places).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>}
    {destination&&<p className="route-output">{route?pose.progress<16?'At destination':route+' mapped route':'Select a different start and destination'}</p>}</section>}
    <div className="instructions"><kbd>W</kbd> accelerate <kbd>S</kbd> brake / hold to reverse <kbd>B</kbd> reverse shortcut <kbd>A</kbd><kbd>D</kbd> steer <kbd>C</kbd> camera <kbd>R</kbd> recover <kbd>Esc</kbd> pause <button onClick={()=>cmd.current('reset')}>Recover</button></div>
