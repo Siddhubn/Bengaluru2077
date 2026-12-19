@@ -107,6 +107,13 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  let heritage:T.Group|undefined, entryArchitecture:T.Group|undefined;
  const mappedParts=world.buildingParts??[];
  const showing=[...world.buildings,...mappedParts.filter(b=>b.parentId!==undefined||(b.minHeight??0)<1.5)];
+ // Keep raised parts in their parent structure’s streaming group. Otherwise
+ // a dome one cell nearer the camera could outlive the hidden base walls.
+ const sourceAnchor=new Map(world.buildings.map(b=>{
+  const ring=closedRing(b.rings[0]??[]);
+  const center=ring.reduce<Point>((p,q)=>[p[0]+q[0]/ring.length,p[1]+q[1]/ring.length],[0,0]);
+  return [(b.sourceType??'way')+':'+b.id,center] as const;
+ }));
  const size=Math.max(160,world.tileSize??200);
  function cell(x:number,z:number){
   const i=Math.floor(x/size),j=Math.floor(z/size),key=i+':'+j;
@@ -172,7 +179,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const rings=b.rings.filter(r=>r.length>=3).map(closedRing);
   if(!rings.length || (b.kind==='train_station' && coversSurfaceStreet(rings,world.roads)))continue;
   const ctr=rings[0].reduce((p,q)=>[p[0]+q[0]/rings[0].length,p[1]+q[1]/rings[0].length],[0,0]);
-  const c=cell(ctr[0],ctr[1]), y=heightAt(ctr[0],ctr[1]), h=Math.max(.5,Math.min(b.height,350));
+  const origin=b.part&&b.parentId!==undefined?sourceAnchor.get((b.parentType??'way')+':'+b.parentId):undefined;
+  const c=cell(...(origin??[ctr[0],ctr[1]])), y=heightAt(ctr[0],ctr[1]), h=Math.max(.5,Math.min(b.height,350));
   const floor=y+Math.max(b.part?0:-1,Math.min(b.minHeight??(b.part?0:-1),h-.12));
   const {wall,roof,style}=facade(b), partFacade=b.part&&(b.volumeTag==='roof'||b.roofShape==='dome'||b.roofShape==='onion')?0:style, outline=rings.map(r=>r.map(x=>new T.Vector2(...x))), verts=rings.flat();
   const detailed=buildingRoof(rings,{...b,height:h});
