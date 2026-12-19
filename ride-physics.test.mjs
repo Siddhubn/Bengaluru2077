@@ -226,3 +226,26 @@ test('taps, recovery, input reset and hard brakes cannot inherit a reverse hold'
  assert.ok(!run(bike,2,stop).reversing&&bike.getState().z===0);
  assert.ok(run(bike,.75,{...idle,reverse:1}).reversing);
 }));
+
+test('reports attempted divider contact briefly, then clears while backing away',()=>verifying({
+    movementBlockAt:(_x,z)=>z < -5?'divider':null,
+  },bike=>{
+    const hit=run(bike,3,accelerate);
+    assert.ok(hit.atBoundary&&hit.blockedBy==='divider'&&hit.z> -5);
+    assert.equal(run(bike,.18,stop).blockedBy,'divider');
+    const retreat=run(bike,.8,{...idle,reverse:1});
+    assert.ok(retreat.reversing&&retreat.z>hit.z+.15&&!retreat.blockedBy);
+    assert.equal(bike.recover().blockedBy,null);
+  }));
+test('keeps road edge, true limit, missing tiles, metro and traffic separate',async()=>{
+  for(const reason of ['road-edge','city-limit','loading','unavailable','metro-support','traffic']){
+    let loaded=false;
+    await verifying({movementBlockAt:(_x,z)=>z < -4&&!loaded?reason:null},bike=>{
+      const hit=run(bike,2,accelerate);
+      assert.equal(hit.blockedBy,reason);assert.ok(hit.z> -4);
+      loaded=true;
+      const pass=run(bike,.8,accelerate);
+      assert.ok(pass.z< -4 && pass.blockedBy===null);
+    });
+  }
+});

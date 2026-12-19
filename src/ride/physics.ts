@@ -1,5 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 
+export type RideBlockReason='city-limit'|'road-edge'|'loading'|'unavailable'|'divider'|'metro-support'|'traffic';
 export type BikePreset = 'arcade' | 'balanced' | 'simulation' | 'assisted';
 export type BikeInput = { throttle: number; brake: number; steer: number; reverse?: number; brakeThenReverse?:boolean };
 export type BikeSpawn = { x: number; z: number; heading: number };
@@ -7,7 +8,7 @@ export type BikeObstacle = { x: number; z: number; width: number; depth: number;
 export type BikePose = BikeSpawn & {
   y: number; speed: number; lean: number; steer: number; wheelAngle: number;
   frontCompression: number; rearCompression: number; grounded: boolean;
-  rpm: number; gear: number; atBoundary: boolean; reversing: boolean;
+  rpm: number; gear: number; atBoundary: boolean; reversing: boolean; blockedBy:RideBlockReason|null;
   /** Radians, positive nose-up. Other values are normalized estimates (0–1). */
   pitch: number; frontLoad: number; brakePressure: number; tireSlip: number;
 };
@@ -18,6 +19,7 @@ export type BikeOptions = {
   surfaceGripAt?: (x: number, z: number, referenceY?:number) => number;
   /** Must return false if collision/geo data are absent or the gameplay boundary was reached. */
   isDrivable?: (x: number, z: number, referenceY?:number) => boolean;
+  movementBlockAt?: (x:number,z:number,referenceY?:number)=>RideBlockReason|null;
   obstacles?: BikeObstacle[];
   preset?: BikePreset;
 };
@@ -59,7 +61,8 @@ export async function createMotorcycle(options: BikeOptions) {
     const y = options.heightAt?.(x, z, referenceY) ?? 0;
     return Number.isFinite(y) ? y : 0;
   };
-  const allowed = options.isDrivable ?? (() => true);
+  const blockAt=options.movementBlockAt??((x:number,z:number,y?:number):RideBlockReason|null=>options.isDrivable?.(x,z,y)===false?'road-edge':null);
+  const allowed=(x:number,z:number,y?:number)=>blockAt(x,z,y)===null;
   let spawn = { ...options.spawn };
   let preset: BikePreset = options.preset ?? 'balanced';
   const body = world.createRigidBody(
@@ -83,13 +86,14 @@ export async function createMotorcycle(options: BikeOptions) {
   let brakeReverseHold=0;
   let pitch = 0, frontLoad = 0.49, brakePressure = 0, tireSlip = 0;
   let frontRoadGrip = 1, rearRoadGrip = 1, gripSteps = 0;
+  let blockedBy:RideBlockReason|null=null,blockHold=0;
   let grounded = true, atBoundary = false, pending = 0, surfaceGrip = 1, disposed = false;
 
   function sample(): BikePose {
     const {x, y, z} = body.translation();
     const v = body.linvel();
     return { x, y, z, heading, speed: Math.hypot(v.x, v.z), lean, steer,
-      wheelAngle, frontCompression, rearCompression, grounded, rpm, gear, atBoundary,reversing:backing && v.x*Math.sin(heading)-v.z*Math.cos(heading)<-.025,
+      wheelAngle, frontCompression, rearCompression, grounded, rpm, gear, atBoundary,blockedBy,reversing:backing && v.x*Math.sin(heading)-v.z*Math.cos(heading)<-.025,
       pitch, frontLoad, brakePressure, tireSlip };
   }
 
@@ -105,7 +109,7 @@ export async function createMotorcycle(options: BikeOptions) {
     body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     heading = wrap(spawn.heading);
     lean = steer = wheelAngle = frontCompression = rearCompression = throttle = pending = 0;
-    rpm = 1150; gear = 1; grounded = true; atBoundary = backing = false; brakeReverseHold=0;
+    rpm = 1150; gear = 1; grounded = true; atBoundary = backing = false; brakeReverseHold=0; blockedBy=null; blockHold=0;
     pitch = Math.atan2(
       height(spawn.x + Math.sin(heading) * HALF_WHEELBASE, spawn.z - Math.cos(heading) * HALF_WHEELBASE) -
       height(spawn.x - Math.sin(heading) * HALF_WHEELBASE, spawn.z + Math.cos(heading) * HALF_WHEELBASE), WHEELBASE);
@@ -227,7 +231,8 @@ export async function createMotorcycle(options: BikeOptions) {
     const vx = fx * nextSpeed - fz * drift, vz = fz * nextSpeed + fx * drift;
     const px = priorPosition.x + vx * BIKE_STEP, pz = priorPosition.z + vz * BIKE_STEP;
     const moving = Math.hypot(vx, vz) > 0.015;
-    atBoundary = moving && !allowed(px, pz, referenceY);
+    let attemptedBlock=moving?blockAt(px,pz,referenceY):null;
+    atBoundary=attemptedBlock!==null;
     if (!atBoundary) heading = nextHeading;
     else if (speed < 0.7 && Math.abs(steer) > 0.04 && throttle > 0.10)
       heading = wrap(heading + steer * 1.65 * BIKE_STEP); // low-speed pivot assist at a blocked edge
@@ -241,13 +246,17 @@ export async function createMotorcycle(options: BikeOptions) {
     world.step();
     let after = body.translation();
     // Collision resolution can shift the chassis a few centimetres. Recheck coverage afterwards.
-    if (!allowed(after.x, after.z, referenceY) && allowed(priorPosition.x, priorPosition.z, referenceY)) {
+    const actualBlock=blockAt(after.x,after.z,referenceY);
+    if(actualBlock&&allowed(priorPosition.x,priorPosition.z,referenceY)){
+      attemptedBlock??=actualBlock;
       const corrected = body.linvel();
       body.setTranslation({x: priorPosition.x, y: after.y, z: priorPosition.z}, true);
       body.setLinvel({x: 0, y: corrected.y, z: 0}, true);
       atBoundary = true;
       after = body.translation();
     }
+    if(attemptedBlock){blockedBy=attemptedBlock;blockHold=.65;}
+    else if(Math.hypot(after.x-priorPosition.x,after.z-priorPosition.z)>.00015||(blockHold=Math.max(0,blockHold-BIKE_STEP))===0){blockedBy=null;blockHold=0;}
     // Sideways scrub does not roll the wheels around their axles. Use accepted chassis travel.
     const travelHeading = oldHeading + wrap(heading - oldHeading) * .5;
     const rolling = (after.x - priorPosition.x)*Math.sin(travelHeading) - (after.z - priorPosition.z)*Math.cos(travelHeading);
