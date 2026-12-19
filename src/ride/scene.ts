@@ -305,6 +305,9 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    desired.set(lx+Math.sin(yaw)*distance,heightAt(lx,lz)+Math.max(6,street?peak*.44:peak*.61),lz+Math.cos(yaw)*distance);
    look.set(lx,heightAt(lx,lz)+peak*(street?.44:.46),lz);
   }
+  // Wider inspection lens on narrow screens, without changing riding FOV.
+  const fov=lookAtBuilding?.street&&camera.aspect<.84?82:61;
+  if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
   const terrain=heightAt(desired.x,desired.z)+.65;desired.y=Math.max(desired.y,terrain);
   if(snap||prevMode!==mode)camGoal.copy(desired);else camGoal.lerp(desired,1-Math.exp(-Math.min(dt,.08)*(mode===1?16:7)));
   camera.position.copy(camGoal);camera.lookAt(look);prevMode=mode;

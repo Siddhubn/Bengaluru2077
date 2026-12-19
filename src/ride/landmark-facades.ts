@@ -3,7 +3,7 @@ import type {WorldPoint} from './world';
 
 export const landmarkFronts = {
  5284317: {yaw:.813, distance:185, target:35, name:'Vidhana Soudha'},
- 446900: {yaw:-2.337, distance:204, target:24, name:'Attara Kacheri'},
+ 446900: {yaw:-2.337, distance:150, target:24, name:'Attara Kacheri'},
 } as const;
 type LandmarkId=keyof typeof landmarkFronts;
 export function hasLandmarkFacade(id:number):id is LandmarkId {return id in landmarkFronts;}
