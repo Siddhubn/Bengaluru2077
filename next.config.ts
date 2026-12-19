@@ -1,6 +1,7 @@
 import type { NextConfig } from 'next';
 const config: NextConfig = {
   poweredByHeader: false,
+  outputFileTracingIncludes: {'/api/buildings':['./data/city-buildings/manifest.json','./data/city-buildings/footprints-*.bin']},
   async headers() {
     return [
       { source: '/:path*', headers: [

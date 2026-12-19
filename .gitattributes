@@ -5,3 +5,5 @@ scripts/ride-building-detail-source.json -diff linguist-generated=true
 public/ride/world-west.json -diff linguist-generated=true
 public/ride/world-west-stream.json -diff linguist-generated=true
 public/ride/west-*.json -diff linguist-generated=true
+data/city-buildings/manifest.json -diff linguist-generated=true
+data/city-buildings/*.bin -diff linguist-generated=true
