@@ -2,9 +2,10 @@ import * as T from 'three';
 import type { BikePose } from './physics';
 import type { RideWorld, WorldPoint } from './world';
 import {createRoadIndex} from './world';
-import {civicRoof, closedRing, coversSurfaceStreet, facade, inFootprint, roadFinish, stable, vidhanaPortico} from './streetscape';
+import {civicRoof, closedRing, coversSurfaceStreet, facade, inFootprint, roadFinish, stable} from './streetscape';
 import {addStreetInfrastructure} from './infrastructure';
 import {buildingRoof} from './building-volumes';
+import {buildLandmarkFacade,hasLandmarkFacade,landmarkFronts,landmarkMaterial,openAssemblyPortico} from './landmark-facades';
 export type Point = WorldPoint;
 export type Sector = RideWorld;
 function motorcycle(){
@@ -104,7 +105,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  const crownMaterial=new T.MeshStandardMaterial({color:0xffffff,roughness:1});
  const treeColors=[0x597552,0x687f4d,0x526c4d,0x7b8951,0x466957].map(c=>new T.Color(c));
  const treeObject=new T.Object3D();
- let heritage:T.Group|undefined, entryArchitecture:T.Group|undefined;
+ let heritage:T.Group|undefined;
+ const elevationDetails:T.Group[]=[];
  const mappedParts=world.buildingParts??[];
  const showing=[...world.buildings,...mappedParts.filter(b=>b.parentId!==undefined||(b.minHeight??0)<1.5)];
  // Keep raised parts in their parent structure’s streaming group. Otherwise
@@ -176,13 +178,22 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   }
  }
  for(const b of showing){
+  if(b.parentId===5284317&&[5518183,5518184,5519270,371511883].includes(b.id))continue;
   const rings=b.rings.filter(r=>r.length>=3).map(closedRing);
   if(!rings.length || (b.kind==='train_station' && coversSurfaceStreet(rings,world.roads)))continue;
   const ctr=rings[0].reduce((p,q)=>[p[0]+q[0]/rings[0].length,p[1]+q[1]/rings[0].length],[0,0]);
   const origin=b.part&&b.parentId!==undefined?sourceAnchor.get((b.parentType??'way')+':'+b.parentId):undefined;
   const c=cell(...(origin??[ctr[0],ctr[1]])), y=heightAt(ctr[0],ctr[1]), h=Math.max(.5,Math.min(b.height,350));
   const floor=y+Math.max(b.part?0:-1,Math.min(b.minHeight??(b.part?0:-1),h-.12));
-  const {wall,roof,style}=facade(b), partFacade=b.part&&(b.volumeTag==='roof'||b.roofShape==='dome'||b.roofShape==='onion')?0:style, outline=rings.map(r=>r.map(x=>new T.Vector2(...x))), verts=rings.flat();
+  const {wall,roof,style}=facade(b);
+  const curated=landmarkMaterial(b.id,b.parentId);
+  if(curated){wall.setHex(curated.wall);roof.setHex(curated.roof);}
+  if(!b.part&&hasLandmarkFacade(b.id)){
+   const detailMesh=buildLandmarkFacade(b.id,rings[0],ctr[0],y,ctr[1],h);
+   elevationDetails.push(detailMesh);scene.add(detailMesh);
+   if(b.id===5284317&&mappedParts.some(p=>p.id===5519270))rings[0]=openAssemblyPortico(rings[0]);
+  }
+  const partFacade=curated?0:b.part&&(b.volumeTag==='roof'||b.roofShape==='dome'||b.roofShape==='onion')?0:style, outline=rings.map(r=>r.map(x=>new T.Vector2(...x))), verts=rings.flat();
   const detailed=buildingRoof(rings,{...b,height:h});
   const eaves=y+(detailed?.eaves??h);
   const push=(p:Point,y0:number,color:T.Color,mode:number)=>{c.b.push(p[0],y0,p[1]);c.c.push(color.r,color.g,color.b);c.styles.push(mode);};
@@ -198,7 +209,6 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   }
   if(b.id===5284317&&!b.part){
    const x=(77.59070442-world.origin[1])*111195.0802*Math.cos(world.origin[0]*Math.PI/180),z=(world.origin[0]-12.97971161)*111195.0802;
-   entryArchitecture=vidhanaPortico(x,z,heightAt(x,z));scene.add(entryArchitecture);
    if(!mappedParts.some(part=>part.parentId===b.id&&['dome','onion'].includes(part.roofShape??''))) {
     heritage=civicRoof(x,z,h,heightAt);scene.add(heritage);
    }
@@ -233,7 +243,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(data,3));if(col)geo.setAttribute('color',new T.Float32BufferAttribute(col,3));if(styles)geo.setAttribute('facadeStyle',new T.Float32BufferAttribute(styles,1));geo.computeVertexNormals();return new T.Mesh(geo,mat);
  }
  const bike=motorcycle();scene.add(bike.root);const camGoal=new T.Vector3(),look=new T.Vector3(),desired=new T.Vector3();
- let lookAtBuilding:{x:number;z:number;distance:number;peak:number;yaw:number}|null=null;
+ let lookAtBuilding:{x:number;z:number;distance:number;peak:number;yaw:number;street:boolean}|null=null;
  function viewBuilding(id:number|null) {
   if(id===null){lookAtBuilding=null;return true;}
   const shell=world.buildings.find(b=>b.id===id&&!b.part);
@@ -245,7 +255,14 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const x=(loX+hiX)/2,z=(loZ+hiZ)/2,l=Math.hypot(hiX-loX,hiZ-loZ);
   const yaw=({5284317:.88,52032473:2.23,1124083558:2.19,52058543:1.58,446900:.48,3366845:.60,372861582:1.40,373431282:1.40} as Record<number,number>)[id]??1.08;
   const peak=Math.max(...[...footprint,...parts].map(b=>b.height));
-  lookAtBuilding={x,z,distance:Math.max(l*.83,28),peak,yaw};return true;
+  if(hasLandmarkFacade(id)){
+   const front=landmarkFronts[id],dx=Math.sin(front.yaw),dz=Math.cos(front.yaw);
+   // Aim from the street-side elevation; both buildings face the same
+   // avenue from opposing sides. Keep portrait views legible without
+   // having to back the camera through the opposite building.
+   lookAtBuilding={x:x+dx*front.target,z:z+dz*front.target,distance:front.distance,peak,yaw:front.yaw,street:true};
+  }else lookAtBuilding={x,z,distance:Math.max(l*.83,28),peak,yaw,street:false};
+  return true;
  }
  let prevMode=-1, ticks=0, detail=500;const groupLimit=36;
  const toClean=new Set<T.Material>();
@@ -267,7 +284,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  setWeather('Day');
  function draw(p:BikePose,dt:number,mode:number,snap=false,braking=false){
   if(ticks++%12===0||snap){
-   const fx=lookAtBuilding?.x??p.x,fz=lookAtBuilding?.z??p.z;infrastructure.updateNear(fx,fz,detail);if(entryArchitecture)entryArchitecture.visible=Math.hypot(entryArchitecture.position.x-fx,entryArchitecture.position.z-fz)<detail+165;
+   const fx=lookAtBuilding?.x??p.x,fz=lookAtBuilding?.z??p.z;infrastructure.updateNear(fx,fz,detail);for(const landmark of elevationDetails)landmark.visible=Math.hypot(landmark.position.x-fx,landmark.position.z-fz)<Math.min(detail,360);
    const sorted=[...grid.values()].map(c=>[Math.hypot(c.x-fx,c.z-fz),c] as const).sort((a,b)=>a[0]-b[0]);let active=0;
    for(const [dist,c] of sorted){
     const visible=dist<detail, activeNow=visible&&active++<groupLimit;
@@ -284,10 +301,13 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   if(mode===1){desired.set(x+s*.05,y+1.02,z-c*.05);look.set(x+s*26,y+.90,z-c*26);}
   if(mode===2){desired.set(x,y+58,z+30);look.set(x,y,z);}
   if(lookAtBuilding){
-   const {x:lx,z:lz,distance,peak,yaw}=lookAtBuilding;
-   desired.set(lx+Math.sin(yaw)*distance,heightAt(lx,lz)+Math.max(6,peak*.61),lz+Math.cos(yaw)*distance);
-   look.set(lx,heightAt(lx,lz)+peak*.46,lz);
+   const {x:lx,z:lz,distance,peak,yaw,street}=lookAtBuilding;
+   desired.set(lx+Math.sin(yaw)*distance,heightAt(lx,lz)+Math.max(6,street?peak*.44:peak*.61),lz+Math.cos(yaw)*distance);
+   look.set(lx,heightAt(lx,lz)+peak*(street?.44:.46),lz);
   }
+  // Wider inspection lens on narrow screens, without changing riding FOV.
+  const fov=lookAtBuilding?.street&&camera.aspect<.84?82:61;
+  if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
   const terrain=heightAt(desired.x,desired.z)+.65;desired.y=Math.max(desired.y,terrain);
   if(snap||prevMode!==mode)camGoal.copy(desired);else camGoal.lerp(desired,1-Math.exp(-Math.min(dt,.08)*(mode===1?16:7)));
   camera.position.copy(camGoal);camera.lookAt(look);prevMode=mode;
