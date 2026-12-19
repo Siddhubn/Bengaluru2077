@@ -131,3 +131,28 @@ test('only broad median reservations get fitted shrubbery',async()=>{
  assert.ok(wide.positions.every((v,i)=>i%3!==2||(v>=0&&v<=2.4)));
  assert.equal(narrow.positions.length,0);
 });
+
+test('Hebbal ride starts match the exact packed portals; traffic retains deck heights and one-way flow',async()=>{
+ const {lanesForGrade}=await import('./src/ride/street-life.ts');
+ const curated=JSON.parse(readFileSync('src/ride/hebbal-grade-starts.json','utf8'));
+ assert.equal(curated.length,6);
+ for(const h of curated)assert.ok(m.gradeStarts.some(s=>s.wayId===h.wayId&&s.nodeId===h.nodeId&&s.x===h.x&&s.z===h.z&&s.heading===h.heading));
+ const t=decodeStreetTile(read(index.get('-1_-14')).json(),'-1_-14',m);
+ const sample=t.structures.find(r=>r.id===377832186&&r.profile&&r.profile.some(y=>y>2));
+ assert.ok(sample?.oneway&&sample.profile);
+ const lanes=lanesForGrade(sample);
+ assert.ok(lanes.some(l=>l.y0>2&&l.layered));
+ assert.ok(lanes.every(l=>l.y0>=0&&l.y1>=0&&l.n>0));
+ assert.ok(lanes.length<=sample.points.length-1);
+ assert.deepEqual(lanesForGrade({...sample,profile:undefined}),[]);
+});
+
+test('Hebbal at-grade walking surface can be sampled independently of the street',async()=>{
+ const {walkingSurfaceIndex}=await import('./src/ride/ride-surfaces.ts');
+ const raw={id:1,kind:'primary',width:7,sidewalk:'left',points:[[0,0],[16,0]]};
+ const at=walkingSurfaceIndex([raw],[],[]);
+ assert.equal(at(3,-4.2)?.kind,'footpath');assert.equal(at(3,-4.2)?.height,.065);
+ assert.equal(at(3,4.2),undefined);assert.equal(at(3,0),undefined);
+ const island=await import('./src/ride/ride-surfaces.ts');
+ assert.equal(island.islandSurface([[[0,0],[5,0],[5,3],[0,3]]],2,2,.22)?.kind,'divider');
+});
