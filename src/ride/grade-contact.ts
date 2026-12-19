@@ -28,3 +28,5 @@ export function chooseDriveSurface(ground:boolean,hits:GradeHit[],referenceY:num
  if(selected)return {height:selected.height,grade:selected};
  return ground&&Math.abs(y)<=1.15?{height:0,grade:undefined}:undefined;
 }
+
+export function coveredUnderpass(tag?:string){return !!tag&&['yes','tunnel','flooded','cut_and_cover'].includes(tag);}
