@@ -54,3 +54,28 @@ test('traffic uses left side of its own travel direction and respects one-way fl
  assert.equal(lanesFor(r,true).length,2);
  assert.equal(signalPhase(3,43),'green');assert.equal(signalPhase(20,43),'amber');assert.equal(signalPhase(25,43),'red');
 });
+
+test('CMH and 100 Feet Road have a paved turning junction and a solid divider beyond it',()=>{
+ const t=decodeStreetTile(read(index.get('8_-2')).json(),'8_-2',m);
+ const actual=t.form.junctions.find(x=>x.roads.includes(1332592277));
+ assert.ok(actual,'four mapped links around the screenshot junction');
+ assert.deepEqual(actual.roads.slice().sort((a,b)=>a-b),[1167293942,1167298925,1332592276,1332592277]);
+ assert.ok(!t.index.isDrivable(5013,-754),'centre was a false edge before this fix');
+ assert.ok(t.form.isJunction(5013,-754)&&!t.form.isMedian(5013,-754));
+ assert.ok(t.form.isMedian(5014,-700)&&!t.form.isJunction(5014,-700));
+ assert.ok(t.index.isDrivable(5010,-700)&&t.index.isDrivable(5021.5,-700));
+ assert.ok(!t.form.isMedian(5010,-700)&&!t.form.isMedian(5021.5,-700));
+});
+
+test('untagged divided-street proxies require the same named street, opposite travel and no paved connector',async()=>{
+ const {streetForm}=await import('./src/ride/street-form.ts');
+ const {createRoadIndex}=await import('./src/ride/world.ts');
+ const make=(id,points,opts={})=>({id,points,nodeIds:[id*10,id*10+1],name:'One Road',nameKn:'',kind:'primary',level:0,width:6,oneway:1,...opts});
+ const a=make(1,[[0,0],[0,48]]),b=make(2,[[10,48],[10,0]]);
+ const pack=(roads)=>streetForm(roads,createRoadIndex({roads,bounds:[-100,-100,100,100]}).isDrivable);
+ assert.ok(pack([a,b]).isMedian(5,30));
+ assert.ok(!pack([a,{...b,oneway:-1}]).isMedian(5,30));
+ assert.ok(!pack([a,{...b,name:'Another Street'}]).isMedian(5,30));
+ const c=make(3,[[-15,30],[25,30]],{name:'Cross Street',width:5,oneway:0});
+ assert.ok(!pack([a,b,c]).isMedian(5,30)&&pack([a,b,c]).isMedian(5,18));
+});

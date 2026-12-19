@@ -299,7 +299,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  const cutTiles=new Map<string,DeckCut[]>();
  function detailMeshes(id:string){
   const tile=city?.details.get(id);if(!city||!tile)return;
-  const b=streetDetailGeometry(tile.features,city.nearestRoad),group=new T.Group();
+  const b=streetDetailGeometry(tile.features,city.nearestRoad,(x,z)=>city.isDrivable(x,z)&&!city.contactDetail(x,z)),group=new T.Group();
   if(b.surface.length)group.add(mesh(b.surface,surfaces,b.colors));
   if(b.paint.length)group.add(mesh(b.paint,marking));
   scene.add(group);detailedTiles.set(id,{group,counts:b.counts});
@@ -311,13 +311,33 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const quad=(a:P3,b:P3,c:P3,d:P3,col:T.Color)=>{
    line.r.push(...a,...b,...c,...a,...c,...d);roadColour(line.rc,col,6);
   };
+  const pillarTone=new T.Color(0x777774);
+  const support=(x:number,z:number,y:number,dx:number,dz:number)=>{
+   const y0=-.24, end=y-.39;
+   const corners=[[-.62,-.52],[.62,-.52],[.62,.52],[-.62,.52]].map(([u,v])=>[x+u*dx+v*dz,z+u*dz-v*dx] as Point);
+   for(let j=0;j<4;j++){
+    const a=corners[j],b=corners[(j+1)%4];
+    quad([a[0],y0,a[1]],[b[0],y0,b[1]],[b[0],end,b[1]],[a[0],end,a[1]],pillarTone);
+   }
+  };
   for(const f of t.structures){
    const positive=f.height>0,grade=f.profile;
    if(!grade&&!positive)continue;
    const width=f.width/2;
+   let distance=0;
    for(let i=1;i<f.points.length;i++){
     const a=f.points[i-1],b=f.points[i],dx=b[0]-a[0],dz=b[1]-a[1],n=Math.hypot(dx,dz);if(n<.05)continue;
     const ny=grade?.[i-1]??f.height,nz=grade?.[i]??f.height;
+    const start=distance;distance+=n;
+    // Never place a support pillar in a mapped live lane. Steel/concrete
+    // dimensions and spacing are visual approximations, not surveyed piers.
+    if(positive&&(grade||f.kind==='rail')&&width>=2.4&&Math.min(ny,nz)>2.5){
+     const spacing=f.kind==='rail'?28:38, candidate=Math.ceil((start+.001)/spacing)*spacing;
+     if(candidate<distance){
+      const u=(candidate-start)/n,cx=a[0]+dx*u,cz=a[1]+dz*u, cy=ny+(nz-ny)*u;
+      if(city&&!city.isDrivable(cx,cz,-1.1))support(cx,cz,cy,dx/n,dz/n);
+     }
+    }
     const at=(end:boolean,k:number,lift=0):P3=>{const c=end?b:a;return [c[0]+dz*k/n,(end?nz:ny)+lift,c[1]-dx*k/n];};
     const deck=f.kind==='rail'?railbed:asphalt;
     quad(at(false,-width,.033),at(true,-width,.033),at(true,width,.033),at(false,width,.033),deck);
@@ -328,18 +348,26 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
      }
      if(Math.min(ny,nz)<-.09)openings.push({a,b,w:width+.08});
     }else{
+     const parapet=f.kind==='rail'?.55:grade?.72:.38;
      for(const side of [-width,width]){
-      quad(at(false,side,-.38),at(true,side,-.38),at(true,side,.39),at(false,side,.39),tone);
-      quad(at(false,side-.12,.39),at(true,side-.12,.39),at(true,side+.12,.39),at(false,side+.12,.39),rails);
+      quad(at(false,side,-.38),at(true,side,-.38),at(true,side,parapet),at(false,side,parapet),tone);
+      quad(at(false,side-.14,parapet),at(true,side-.14,parapet),at(true,side+.14,parapet),at(false,side+.14,parapet),rails);
      }
      quad(at(false,width,-.38),at(true,width,-.38),at(true,-width,-.38),at(false,-width,-.38),tone);
     }
     if(f.kind==='rail')for(const side of [-.69,.69]){
      quad(at(false,side-.05,.08),at(true,side-.05,.08),at(true,side+.05,.08),at(false,side+.05,.08),rails);
     }
-    if(grade&&f.width>=5&&i%2===0){
-     const p=at(false,-.055,.06),q=at(true,-.055,.06),r=at(true,.055,.06),s=at(false,.055,.06);
-     line.m.push(...p,...q,...r,...p,...r,...s);
+    if(grade&&f.width>=4.7){
+     const mark=(offset:number,from:number,to:number)=>{
+      const p=(u:number,o:number):P3=>[a[0]+dx*u+dz*o/n,ny+(nz-ny)*u+.055,a[1]+dz*u-dx*o/n];
+      const A=p(from,offset-.052),B=p(to,offset-.052),C=p(to,offset+.052),D=p(from,offset+.052);
+      line.m.push(...A,...B,...C,...A,...C,...D);
+     };
+     for(const edge of [-width+.22,width-.22])mark(edge,0,1);
+     if(f.width>=5.6)for(let p=Math.floor(start/8)*8;p<distance;p+=8){
+      const m=Math.max(p,start),z=Math.min(p+3,distance);if(z-m>.14)mark(0,(m-start)/n,(z-start)/n);
+     }
     }
    }
   }
@@ -353,6 +381,29 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  function addDistrict(t:ContextTile){
   const group=new T.Group(),line={r:[] as number[],rc:[] as number[],m:[] as number[]};
   addRoads(t.roads,()=>line,true);
+  const flatQuad=(r:Point[],lift:number,color:T.Color)=>{
+   for(const i of [0,1,2,0,2,3])line.r.push(r[i][0],lift,r[i][1]);
+   roadColour(line.rc,color,6);
+  };
+  const joint=new T.Color(0x65636a), kerbLight=new T.Color(0xc6c5ba), kerbDark=new T.Color(0x343b3c),
+    medianPaving=new T.Color(0x938c81),medianVerge=new T.Color(0x637049);
+  for(const {ring} of t.form.junctions)flatQuad(ring,.033,joint);
+  for(const {ring} of t.form.medians){
+   const width=Math.hypot(ring[3][0]-ring[0][0],ring[3][1]-ring[0][1]);
+   flatQuad(ring,.237,width>3?medianVerge:medianPaving);
+   for(const [a,b] of [[ring[0],ring[1]],[ring[2],ring[3]]]){
+    const dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);if(length<.06)continue;
+    // Anchor alternating faces to world distance, not to source segmentation.
+    const axis=Math.abs(dx)>Math.abs(dz)?0:1, dir=b[axis]>a[axis]?1:-1;
+    const steps=Math.max(1,Math.ceil(length/.9));
+    for(let k=0;k<steps;k++){
+     const u=k/steps,v=(k+1)/steps,x=a[0]+dx*u,z=a[1]+dz*u,X=a[0]+dx*v,Z=a[1]+dz*v;
+     const color=Math.floor((Math.min(a[axis],b[axis])+length*(dir>0?u:1-v))/.85)%2===0?kerbLight:kerbDark;
+     line.r.push(x,.033,z,X,.033,Z,X,.248,Z,x,.033,z,X,.248,Z,x,.248,z);roadColour(line.rc,color,6);
+     strip(line.r,x,z,X,Z,Math.min(.095,width/6),0,.25);roadColour(line.rc,color,6);
+    }
+   }
+  }
   for(const road of t.walk.filter(r=>!['footway','steps','pedestrian'].includes(r.kind)))for(let i=1;i<road.points.length;i++){
    const [a,z]=road.points[i-1],[b,w]=road.points[i];if(Math.hypot(b-a,w-z)<.16)continue;
    strip(line.r,a,z,b,w,.72,0,.018);roadColour(line.rc,pavement,6);
@@ -387,7 +438,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    d.group.visible=boxDistance(x,z,tileBox(id,600))<=range+48;
    if(d.group.visible){crossings+=d.counts.zebra??0;footpaths+=d.counts.footpath??0;for(const key of ['kerb','jersey_barrier','guard_rail','bollard','median'])barriers+=d.counts[key]??0;}
   }
-  canvas.dataset.cityCrossings=String(crossings);canvas.dataset.cityFootpaths=String(footpaths);canvas.dataset.cityDividers=String(barriers);
+  canvas.dataset.cityCrossings=String(crossings);canvas.dataset.cityFootpaths=String(footpaths);canvas.dataset.cityDividers=String(barriers+[...district.values()].reduce((n,d)=>n+d.tile.form.medians.length,0));
+  canvas.dataset.cityJunctions=String([...district.values()].reduce((n,d)=>n+d.tile.form.junctions.length,0));
   applyTerrainCuts(x,z);
   for(const [id,chunks] of shellChunks)if(!city.buildings.has(id)){for(const c of chunks){c.m?.geometry.dispose();c.m?.removeFromParent();}shellChunks.delete(id);}
   for(const t of city.buildings.values())if(!shellChunks.has(t.id)){prepareShells(t);break;}

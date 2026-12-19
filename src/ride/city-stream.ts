@@ -1,11 +1,12 @@
 import {createRoadIndex,type RideWorld,type RideRoad,type RideShape,type RideLandmark,type RoadMatch,type WorldPoint,type WorldBounds,insideRideBounds} from './world';
 import type {Feature} from '../app/buildings/city-scene';
+import {streetForm} from './street-form';
 import {chooseDriveSurface,gradeHits} from './grade-contact';
 import {detailObstacle,type DetailTile,type RoadDetail} from './road-detail';
 
 export type StreetRecord=[number,string,number,-1|0|1,number,string,number,string,string,string,number,number,number,WorldPoint[],number[],{tag:string;motor:boolean}?,number[]?];
 export type StreetTile={id:string;version:string;roads:StreetRecord[];walk:StreetRecord[];signals:[number,number,number][];structures:StreetRecord[];land:['water'|'green',WorldPoint[]][]};
-export type ContextTile={id:string;bounds:WorldBounds;roads:RideRoad[];walk:RideRoad[];signals:NonNullable<RideWorld['signals']>;structures:NonNullable<RideWorld['structures']>;greens:RideShape[];water:RideShape[];index:ReturnType<typeof createRoadIndex>};
+export type ContextTile={id:string;bounds:WorldBounds;roads:RideRoad[];walk:RideRoad[];signals:NonNullable<RideWorld['signals']>;structures:NonNullable<RideWorld['structures']>;greens:RideShape[];water:RideShape[];index:ReturnType<typeof createRoadIndex>;form:ReturnType<typeof streetForm>};
 export type BuildingTile={id:string;bounds:WorldBounds;features:Feature[]};
 type GradeStart={x:number;z:number;heading:number;wayId:number;nodeId:number;span:number;level:number;label:string};
 type Index={gradeStarts?:GradeStart[];version:string;tileSize:number;origin:WorldPoint;bounds:WorldBounds;tiles:string[]};
@@ -33,11 +34,12 @@ export function decodeStreetTile(raw:StreetTile,id:string,index:Pick<Index,'vers
  const road=(r:StreetRecord):RideRoad=>({id:r[0],kind:r[1],width:r[2],oneway:r[3],lanes:r[4]||undefined,surface:r[5]||undefined,maxSpeedKph:r[6]||undefined,
   name:r[7],nameKn:r[8],sidewalk:r[9]||undefined,level:r[10],widthBasis:r[12]?'OSM width':r[4]?'Tagged lanes':'Class estimate',points:r[13],nodeIds:r[14]});
  const roads=raw.roads.map(road);
+ const roadIndex=createRoadIndex({roads,bounds:index.bounds}),form=streetForm(roads,roadIndex.isDrivable);
  const land=(kind:'water'|'green')=>raw.land.flatMap(([k,ring],i)=>k===kind?[{id:i,rings:[ring],kind}]:[]);
  return {id,bounds:tileBox(id,index.tileSize),roads,walk:raw.walk.map(road),signals:raw.signals.map(([id,x,z])=>({id,x,z,kind:'traffic_signals'})),greens:land('green'),water:land('water'),
    structures:raw.structures.map((r,part)=>({id:r[0],part,kind:r[11]?'rail':'road',className:r[1],name:r[7],nameKn:r[8],
     points:r[13],nodeIds:r[14],width:r[2],widthBasis:'Class estimate',level:r[10],profile:r[16],sourceTag:r[15]?.tag,grade:r[10]<0?'underpass':r[11]?'elevated':'flyover',
-    height:r[10]*5.6,tagBasis:'layer'})),index:createRoadIndex({roads,bounds:index.bounds})};
+    height:r[10]*5.6,tagBasis:'layer'})),index:roadIndex,form};
 }
 export async function createCityStream(parent:AbortSignal){
  const index=await getJson<Index>('/api/ride-city',parent);
@@ -115,14 +117,14 @@ export async function createCityStream(parent:AbortSignal){
  }
  function isDrivable(x:number,z:number,inset=0){
   if(!insideRideBounds(index.bounds,x,z))return false;
-  for(const t of roads.values())if(boxDistance(x,z,t.bounds)<60&&t.index.isDrivable(x,z,inset))return true;
+  for(const t of roads.values())if(boxDistance(x,z,t.bounds)<60&&(t.index.isDrivable(x,z,inset)||t.form.isJunction(x,z)))return true;
   return false;
  }
  function sampleSurface(x:number,z:number,referenceY?:number,pad=0){
   if(!insideRideBounds(index.bounds,x,z))return undefined;
   let ground=false;const hits:ReturnType<typeof gradeHits>=[];
   for(const t of roads.values())if(boxDistance(x,z,t.bounds)<65){
-   if(!ground&&t.index.isDrivable(x,z,-pad))ground=true;
+   if(!ground&&(t.index.isDrivable(x,z,-pad)||t.form.isJunction(x,z)))ground=true;
    for(const hit of gradeHits(t.structures,x,z,pad))hits.push(hit);
   }
   return chooseDriveSurface(ground,hits,referenceY);
@@ -135,6 +137,7 @@ export async function createCityStream(parent:AbortSignal){
   if(x-i*600<1)xs.push(i-1);if((i+1)*600-x<1)xs.push(i+1);
   if(z-j*600<1)zs.push(j-1);if((j+1)*600-z<1)zs.push(j+1);
   for(const a of xs)for(const b of zs)if(detailBlocks.get(a+'_'+b)?.some(f=>detailObstacle(f,x,z)))return true;
+  for(const tile of roads.values())if(boxDistance(x,z,tile.bounds)<38&&tile.form.isMedian(x,z))return true;
   return false;
  }
  function groundStatus(x:number,z:number){

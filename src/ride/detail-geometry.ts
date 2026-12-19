@@ -5,7 +5,7 @@ export type DetailBatch={surface:number[];colors:number[];paint:number[];counts:
 type RoadMatch={x:number;z:number;distance:number;a:WorldPoint;b:WorldPoint;road:{id:number;width:number}};
 type Match=(x:number,z:number,r:number)=>RoadMatch|null;
 
-export function streetDetailGeometry(features:RoadDetail[],nearest:Match):DetailBatch{
+export function streetDetailGeometry(features:RoadDetail[],nearest:Match,onPavement?:(x:number,z:number)=>boolean):DetailBatch{
  const out:DetailBatch={surface:[],colors:[],paint:[],counts:{}};
  const tone={concrete:new T.Color(0xaca59a),slabs:new T.Color(0xa99b86),gravel:new T.Color(0x9a8569),kerb:new T.Color(0xaca696),guard:new T.Color(0x8a9a9e),island:new T.Color(0x5e6a45),post:new T.Color(0x7c8b86)};
  const point=(a:WorldPoint,y:number,dst:number[],c?:T.Color)=>{dst.push(a[0],y,a[1]);if(c)out.colors.push(c.r,c.g,c.b);};
@@ -57,7 +57,17 @@ export function streetDetailGeometry(features:RoadDetail[],nearest:Match):Detail
     const stop=Math.min(span-.06,start+.45);if(stop-start<.12)continue;
     const cx=left[0]+(start+stop)/2*nx,cz=left[1]+(start+stop)/2*nz;
     const a:WorldPoint=[cx-nz*stripeWidth/2,cz+nx*stripeWidth/2],b:WorldPoint=[cx+nz*stripeWidth/2,cz-nx*stripeWidth/2];
-    shape(a,b,stop-start,.057);
+    if(!onPavement)shape(a,b,stop-start,.057);
+    else if(onPavement(cx,cz)){
+     // Keep zebra paint on the carriageway, not on its raised reservation or sidewalk.
+     const pieces=Math.max(1,Math.ceil(stripeWidth/.32));
+     for(let j=0;j<pieces;j++){
+      const m=(j+.5)/pieces,MX=a[0]+(b[0]-a[0])*m,MZ=a[1]+(b[1]-a[1])*m;
+      if(!onPavement(MX,MZ))continue;
+      const at=(t:number):WorldPoint=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+      shape(at(j/pieces),at((j+1)/pieces),stop-start,.057);
+     }
+    }
    }
   }else if(f.kind==='footpath'&&f.points?.length){
    const tagged=f.tags.footway==='sidewalk',width=featureWidth(f,tagged?1.65:1.45),color=/gravel|ground|dirt/.test(f.tags.surface??'')?tone.gravel:/paving|brick|sett/.test(f.tags.surface??'')?tone.slabs:tone.concrete;
