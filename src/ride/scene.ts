@@ -12,6 +12,8 @@ import {buildLandmarkFacade,hasLandmarkFacade,landmarkFronts,landmarkMaterial,op
 import {libraryExteriorDimensions} from './library-facade';
 import {boxDistance,tileBox,tileKey,type CityStream,type BuildingTile,type ContextTile} from './city-stream';
 import {streetDetailGeometry} from './detail-geometry';
+import {elevatedMetro} from './metro-supports';
+import {medianFurniture,metroFurniture,type StreetFurniture} from './street-furniture';
 import {streetLife} from './street-life';
 import type {Feature} from '../app/buildings/city-scene';
 export type Point = WorldPoint;
@@ -326,7 +328,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    // not provide a safe ride profile. The lane remains non-drivable.
    const sceneryUnderpass=!positive&&!grade&&f.motor&&!!f.name&&!!f.sourceTag&&!['layer','culvert','building_passage'].includes(f.sourceTag);
    if(!grade&&!positive&&!sceneryUnderpass)continue;
-   const width=f.width/2;
+   const metro=elevatedMetro(f),width=metro?Math.max(1.82,f.width/2):f.width/2;
    let distance=0;
    for(let i=1;i<f.points.length;i++){
     const a=f.points[i-1],b=f.points[i],dx=b[0]-a[0],dz=b[1]-a[1],n=Math.hypot(dx,dz);if(n<.05)continue;
@@ -335,7 +337,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
     const start=distance;distance+=n;
     // Never place a support pillar in a mapped live lane. Steel/concrete
     // dimensions and spacing are visual approximations, not surveyed piers.
-    if(positive&&(grade||f.kind==='rail')&&width>=2.4&&Math.min(ny,nz)>2.5){
+    if(positive&&!metro&&(grade||f.kind==='rail')&&width>=2.4&&Math.min(ny,nz)>2.5){
      const spacing=f.kind==='rail'?28:38, candidate=Math.ceil((start+.001)/spacing)*spacing;
      if(candidate<distance){
       const u=(candidate-start)/n,cx=a[0]+dx*u,cz=a[1]+dz*u, cy=ny+(nz-ny)*u;
@@ -351,6 +353,16 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
       quad(at(false,side-.12,Math.max(.22,-ny+.22)),at(true,side-.12,Math.max(.22,-nz+.22)),at(true,side+.12,Math.max(.22,-nz+.22)),at(false,side+.12,Math.max(.22,-ny+.22)),rails);
      }
      if(Math.min(ny,nz)<-.09)openings.push({a,b,w:width+.08});
+    }else if(metro){
+     // Precast segmental box silhouette: deck flange over tapered web,
+     // underslung soffit, continuous service walk and guard at track level.
+     const web=width*.66,bottom=-.78,concrete=new T.Color(0xa3a091),soffit=new T.Color(0x7b7a6e);
+     for(const side of [-1,1]){
+      quad(at(false,side*width,.03),at(true,side*width,.03),at(true,side*web,bottom),at(false,side*web,bottom),concrete);
+      quad(at(false,side*width,.03),at(true,side*width,.03),at(true,side*width,.40),at(false,side*width,.40),tone);
+      quad(at(false,side*(width-.10),.40),at(true,side*(width-.10),.40),at(true,side*(width+.08),.40),at(false,side*(width+.08),.40),rails);
+     }
+     quad(at(false,-web,bottom),at(true,-web,bottom),at(true,web,bottom),at(false,web,bottom),soffit);
     }else{
      const parapet=f.kind==='rail'?.55:grade?.72:.38;
      for(const side of [-width,width]){
@@ -384,6 +396,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  const cleanStreet=(g:T.Group)=>{g.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();if(o.material!==surfaces&&o.material!==marking)o.material.dispose();}});g.removeFromParent();};
  function addDistrict(t:ContextTile){
   const group=new T.Group(),line={r:[] as number[],rc:[] as number[],m:[] as number[]};
+  const furniture:StreetFurniture={positions:[],colors:[]};
   addRoads(t.roads,()=>line,true);
   const flatQuad=(r:Point[],lift:number,color:T.Color)=>{
    for(const i of [0,1,2,0,2,3])line.r.push(r[i][0],lift,r[i][1]);
@@ -399,7 +412,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   }
   for(const {ring} of t.form.medians){
    const width=Math.hypot(ring[3][0]-ring[0][0],ring[3][1]-ring[0][1]);
-   flatQuad(ring,.237,width>3?medianVerge:medianPaving);
+   flatQuad(ring,.237,width>1.42?medianVerge:medianPaving);
+   medianFurniture(furniture,ring,'inferred');
    for(const [a,b] of [[ring[0],ring[1]],[ring[2],ring[3]]]){
     const dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);if(length<.06)continue;
     // Anchor alternating faces to world distance, not to source segmentation.
@@ -419,6 +433,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   }
   landscape(t.greens,0x526b43,.002,group);landscape(t.water,0x376474,.023,group);
   drawDecks(t,line);
+  for(const s of t.metro)metroFurniture(furniture,s);
+  if(furniture.positions.length)group.add(mesh(furniture.positions,surfaces,furniture.colors));
   if(line.m.length)group.add(mesh(line.m,marking));
   if(line.r.length){const asphalt=mesh(line.r,surfaces,line.rc);asphalt.frustumCulled=false;group.add(asphalt);}
   scene.add(group);district.set(t.id,{tile:t,group});
@@ -449,6 +465,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   }
   canvas.dataset.cityCrossings=String(crossings);canvas.dataset.cityFootpaths=String(footpaths);canvas.dataset.cityDividers=String(barriers+[...district.values()].reduce((n,d)=>n+d.tile.form.medians.length,0));
   canvas.dataset.cityJunctions=String([...district.values()].reduce((n,d)=>n+d.tile.form.junctions.length,0));
+  canvas.dataset.metroPiers=String([...district.values()].reduce((n,d)=>n+d.tile.metro.reduce((a,p)=>a+p.columns.length,0),0));
+  canvas.dataset.mappedMetroPiers=String([...district.values()].reduce((n,d)=>n+d.tile.metro.filter(p=>p.source==='mapped-pier').length,0));
   applyTerrainCuts(x,z);
   for(const [id,chunks] of shellChunks)if(!city.buildings.has(id)){for(const c of chunks){c.m?.geometry.dispose();c.m?.removeFromParent();}shellChunks.delete(id);}
   for(const t of city.buildings.values())if(!shellChunks.has(t.id)){prepareShells(t);break;}

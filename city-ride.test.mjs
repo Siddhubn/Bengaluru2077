@@ -79,3 +79,55 @@ test('untagged divided-street proxies require the same named street, opposite tr
  const c=make(3,[[-15,30],[25,30]],{name:'Cross Street',width:5,oneway:0});
  assert.ok(!pack([a,b,c]).isMedian(5,30)&&pack([a,b,c]).isMedian(5,18));
 });
+
+test('a true municipal limit differs from a local road edge or an unloaded street',async()=>{
+ const {createCityStream}=await import('./src/ride/city-stream.ts');
+ const routes={
+  '/api/ride-city':(await import('./src/app/api/ride-city/route.ts')).GET,
+  '/api/ride-street-detail':(await import('./src/app/api/ride-street-detail/route.ts')).GET,
+  '/api/buildings':(await import('./src/app/api/buildings/route.ts')).GET,
+ };
+ const network=globalThis.fetch;
+ globalThis.fetch=(p)=>{const url=new URL(p,'http://ride-local.test');return routes[url.pathname](new Request(url));};
+ const abort=new AbortController();
+ try{
+  const city=await createCityStream(abort.signal);
+  assert.equal(city.boundaryStatus(m.bounds[0]+100,m.bounds[1]+100),'city-limit');
+  assert.equal(city.boundaryStatus(0,0),'loading');
+  await city.prime(-2199,-306);
+  city.update(-2199,-306,0,0,true);
+  for(let tries=0;tries<30&&!city.details.has('-4_-1');tries++){
+   await new Promise(fn=>setTimeout(fn,12));city.update(-2199,-306,0,0,true);
+  }
+  assert.ok(city.details.has('-4_-1'));
+  assert.equal(city.boundaryStatus(-2199,-306),'loaded');
+  assert.ok(!city.sampleSurface(-2199,-306)&&city.contactDetail(-2199,-306));
+  assert.ok(!city.contactDetail(-2201.4,-306)&&city.contactDetail(-2201.4,-306,1.05));
+  assert.equal(city.boundaryStatus(-2202.1,-306),'loaded');
+  assert.ok(!city.sampleSurface(-2202.1,-306)&&!city.contactDetail(-2202.1,-306,1.05));
+ }finally{abort.abort();globalThis.fetch=network;}
+});
+
+test('all 34 Indiranagar mapped pier footprints are preserved and visibly supported',async()=>{
+ const {metroFootprint}=await import('./src/ride/metro-supports.ts');
+ const all=JSON.parse(readFileSync('src/ride/metro-piers.json','utf8'));
+ assert.equal(all.length,1075);
+ const district=['7_-2','8_-2'].flatMap(id=>decodeStreetTile(read(index.get(id)).json(),id,m).metro);
+ const actual=all.filter(p=>p.id>=13111685124&&p.id<=13111685157);
+ assert.equal(actual.length,34);
+ for(const row of actual){
+  const k=district.find(s=>s.source==='mapped-pier'&&s.columns.some(p=>p[0]===row.point[0]&&p[1]===row.point[1]));
+  assert.ok(k);assert.equal(k.height,11.2);assert.ok(metroFootprint(k,...row.point));
+ }
+ assert.ok(district.every(k=>k.height>0&&k.cap.length===2));
+});
+
+test('only broad median reservations get fitted shrubbery',async()=>{
+ const {medianFurniture}=await import('./src/ride/street-furniture.ts');
+ const wide={positions:[],colors:[]},narrow={positions:[],colors:[]};
+ medianFurniture(wide,[[0,0],[40,0],[40,2.4],[0,2.4]],'inferred');
+ medianFurniture(narrow,[[0,0],[40,0],[40,.65],[0,.65]],'inferred');
+ assert.ok(wide.positions.length>100&&wide.positions.length===wide.colors.length);
+ assert.ok(wide.positions.every((v,i)=>i%3!==2||(v>=0&&v<=2.4)));
+ assert.equal(narrow.positions.length,0);
+});
