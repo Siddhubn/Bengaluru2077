@@ -1,9 +1,10 @@
 import * as T from 'three';
 import type { BikePose } from './physics';
 import type { RideWorld, WorldPoint } from './world';
+import {createRoadIndex} from './world';
+import {civicRoof, closedRing, facade, inFootprint, roadFinish, stable} from './streetscape';
 export type Point = WorldPoint;
 export type Sector = RideWorld;
-const colors=[0x757d6a,0x8b8e7d,0xab9e80,0x717f7e,0x9f8676,0x66746d].map(c=>new T.Color(c));
 function motorcycle(){
  const root=new T.Group(), front=new T.Group(), rear=new T.Group();
  const paint=new T.MeshStandardMaterial({color:'#e8a34d',roughness:.37,metalness:.39});
@@ -40,17 +41,34 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  const camera=new T.PerspectiveCamera(61,1,.06,1050);const fog=new T.FogExp2(0x99aba0,.0021);scene.fog=fog;
  const sun=new T.DirectionalLight(0xffe9b2,3.0);sun.position.set(-190,150,-110);scene.add(sun);
  const ambient=new T.HemisphereLight(0xc9e3d4,0x726657,2.15);scene.add(ambient);
- const surfaces=new T.MeshStandardMaterial({color:0x38423f,roughness:.97,side:T.DoubleSide});
+ const surfaces=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.97,side:T.DoubleSide});
+ surfaces.onBeforeCompile=shader=>{
+  shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vAsphalt;').replace('#include <begin_vertex>','#include <begin_vertex>\nvAsphalt=position.xz;');
+  shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vAsphalt;').replace('#include <color_fragment>',`#include <color_fragment>
+  vec2 pixel=floor(vAsphalt*22.0);
+  float grain=fract(sin(dot(pixel,vec2(127.1,311.7)))*43758.5453);
+  float fade=1.-smoothstep(.7,4.,length(fwidth(vAsphalt))*22.);
+  float asphaltTone=sin(vAsphalt.x*1.13+sin(vAsphalt.y*.7))*sin(vAsphalt.y*.58);
+  diffuseColor.rgb *= 1.0 + (grain-.5)*.14*fade + asphaltTone*.034;
+  `);
+ };
  const marking=new T.MeshBasicMaterial({color:0xcec7a4,side:T.DoubleSide});
  const buildings=new T.MeshStandardMaterial({vertexColors:true,roughness:.9});
  buildings.onBeforeCompile=shader=>{
-  shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vRidePosition;\nvarying vec3 vRideNormal;').replace('#include <begin_vertex>','#include <begin_vertex>\nvRidePosition=position; vRideNormal=normal;');
-  shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vRidePosition;\nvarying vec3 vRideNormal;').replace('#include <color_fragment>',`#include <color_fragment>
-    if(abs(vRideNormal.y)<0.25){
+  shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nattribute float facadeStyle; varying float vFacade; varying vec3 vRidePosition; varying vec3 vRideNormal;').replace('#include <begin_vertex>','#include <begin_vertex>\nvRidePosition=position; vRideNormal=normal; vFacade=facadeStyle;');
+  shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying float vFacade; varying vec3 vRidePosition; varying vec3 vRideNormal;').replace('#include <color_fragment>',`#include <color_fragment>
+    if(abs(vRideNormal.y)<0.27 && vFacade>.5){
       vec2 p=vec2(abs(vRideNormal.x)>0.63?vRidePosition.z:vRidePosition.x,vRidePosition.y);
-      vec2 bay=fract(p/vec2(3.25,3.15)); vec2 a=smoothstep(vec2(.17,.29),vec2(.24,.36),bay)*(1.0-smoothstep(vec2(.72,.77),vec2(.77,.83),bay));
-      float shade=0.59+0.16*fract(sin(dot(floor(p/vec2(3.25,3.15)),vec2(12.9898,78.233)))*43758.5453);
-      diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*shade,a.x*a.y*0.92);
+      vec2 unit=vFacade>2.5?vec2(3.35,4.):vFacade>1.5?vec2(2.15,3.3):vec2(3.0,3.2);
+      vec2 bay=fract(p/unit); vec2 aa=clamp(fwidth(p/unit),vec2(.013),vec2(.12));
+      float mid=abs(bay.x-.5);
+      float xx=1.-smoothstep(.28-aa.x,.28+aa.x,mid);
+      float top=vFacade>2.5?.74-.47*mid*mid:.79;
+      float yy=smoothstep(.25-aa.y,.25+aa.y,bay.y)*(1.-smoothstep(top-aa.y,top+aa.y,bay.y));
+      float sills=smoothstep(.83,.95,bay.y)*(1.-smoothstep(.96,1.,bay.y));
+      float windowShade=.34+.24*fract(sin(dot(floor(p/unit),vec2(12.9898,78.233)))*43758.5453);
+      vec3 windowBase=mix(diffuseColor.rgb*windowShade,vec3(.10,.19,.23),vFacade>1.5&&vFacade<2.5?.7:.32);
+      diffuseColor.rgb=mix(diffuseColor.rgb*(1.+sills*.12),windowBase,xx*yy*.88);
     }`);
  };
  const [minX,minZ,maxX,maxZ]=world.bounds, step=30;
@@ -70,11 +88,20 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   scene.add(mesh(data,mat));
  }
  landscape(world.greens,0x526b43,.001);landscape(world.water,0x376474,.028);
- const grid=new Map<string,{x:number,z:number,r:number[],m:number[],b:number[],c:number[],g?:T.Group}>();
+ type Tree=[number,number,number,number];
+ const grid=new Map<string,{x:number,z:number,r:number[],rc:number[],m:number[],b:number[],c:number[],styles:number[],trees:Tree[],g?:T.Group}>();
+ const terrainRoad=createRoadIndex(world);
+ const trunkGeometry=new T.CylinderGeometry(.09,.16,1,5);
+ const crownGeometry=new T.IcosahedronGeometry(1,1);
+ const trunkMaterial=new T.MeshStandardMaterial({color:0x67604a,roughness:1});
+ const crownMaterial=new T.MeshStandardMaterial({color:0xffffff,roughness:1});
+ const treeColors=[0x597552,0x687f4d,0x526c4d,0x7b8951,0x466957].map(c=>new T.Color(c));
+ const treeObject=new T.Object3D();
+ let heritage:T.Group|undefined;
  const size=Math.max(160,world.tileSize??200);
  function cell(x:number,z:number){
   const i=Math.floor(x/size),j=Math.floor(z/size),key=i+':'+j;
-  let c=grid.get(key);if(!c){c={x:(i+.5)*size,z:(j+.5)*size,r:[],m:[],b:[],c:[]};grid.set(key,c);}return c;
+  let c=grid.get(key);if(!c){c={x:(i+.5)*size,z:(j+.5)*size,r:[],rc:[],m:[],b:[],c:[],styles:[],trees:[]};grid.set(key,c);}return c;
  }
  function strip(dst:number[],ax:number,az:number,bx:number,bz:number,width:number,offset:number,lift:number){
   const dx=bx-ax,dz=bz-az,len=Math.hypot(dx,dz);if(len<.16)return;
@@ -82,53 +109,132 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const a=[ax+nx*(offset-width),az+nz*(offset-width)],b=[bx+nx*(offset-width),bz+nz*(offset-width)],c=[bx+nx*(offset+width),bz+nz*(offset+width)],d=[ax+nx*(offset+width),az+nz*(offset+width)];
   for(const [x,z] of [a,b,c,a,c,d])dst.push(x,heightAt(x,z)+lift,z);
  }
- for(const road of world.roads)for(let i=1;i<road.points.length;i++){
-  const a=road.points[i-1],b=road.points[i],len=Math.hypot(b[0]-a[0],b[1]-a[1]);const parts=Math.ceil(len/19);
-  const mix=(t:number):Point=>[T.MathUtils.lerp(a[0],b[0],t),T.MathUtils.lerp(a[1],b[1],t)];
-  for(let q=0;q<parts;q++){
-   const [ax,az]=mix(q/parts),[bx,bz]=mix((q+1)/parts), c=cell((ax+bx)/2,(az+bz)/2);
-   strip(c.r,ax,az,bx,bz,road.width/2,0,.048);
-   if(!road.oneway && road.width>=7 && len/parts>4){ strip(c.m,ax,az,ax+(bx-ax)*.32,az+(bz-az)*.32,.055,0,.078);}
+ const pavement=new T.Color(0x98928a);
+ const joints=new Map<number,number>();
+ for(const road of world.roads)for(const id of new Set([road.nodeIds[0],road.nodeIds.at(-1)!]))joints.set(id,(joints.get(id)??0)+1);
+ function roadColour(target:number[],color:T.Color,count:number) {for(let i=0;i<count;i++)target.push(color.r,color.g,color.b);}
+ for(const road of world.roads){
+  const color=new T.Color(roadFinish(road).color);
+  const lanes=Number.isInteger(road.lanes)?Math.min(8,road.lanes!):0;
+  const paths=road.sidewalk==='both'||road.sidewalk==='yes'?[1,-1]:road.sidewalk==='left'?[1]:road.sidewalk==='right'?[-1]:[];
+  let distance=0;
+  for(let i=1;i<road.points.length;i++){
+   const a=road.points[i-1],b=road.points[i],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
+   if(len<.16)continue;
+   const parts=Math.ceil(len/17), dx=(b[0]-a[0])/len,dz=(b[1]-a[1])/len;
+   const mix=(p:number):Point=>[a[0]+dx*p,a[1]+dz*p];
+   const gapA=(joints.get(road.nodeIds[i-1])??0)>1?Math.min(road.width,10):0;
+   const gapB=(joints.get(road.nodeIds[i])??0)>1?Math.min(road.width,10):0;
+   for(let q=0;q<parts;q++){
+    const u=q*len/parts,v=(q+1)*len/parts,[ax,az]=mix(u),[bx,bz]=mix(v), c=cell((ax+bx)/2,(az+bz)/2);
+    strip(c.r,ax,az,bx,bz,road.width/2,0,.031);roadColour(c.rc,color,6);
+    for(const side of paths){
+      const from=Math.max(u,gapA),to=Math.min(v,len-gapB);
+      if(to-from>.16){strip(c.r,...mix(from),...mix(to),.78,side*(road.width/2+.78),.065);roadColour(c.rc,pavement,6);}
+    }
+    // Indian left-hand signage convention is visual only in free ride. Add
+    // lane separators only where the source supplies lane count.
+    for(let l=1;l<lanes;l++){
+     const offset=road.width*(l/lanes-.5);
+     if(road.width/lanes<2.25)continue;
+     const k=Math.floor((distance+u)/7.1)*7.1;
+     for(let cursor=k;cursor<distance+v;cursor+=7.1){
+      const from=Math.max(cursor-distance,u,gapA),to=Math.min(cursor-distance+2.9,v,len-gapB);
+      if(to-from<.18)continue;
+      strip(c.m,...mix(from),...mix(to),.052,offset,.048);
+     }
+    }
+   }
+   distance+=len;
+  }
+  // The collision index uses rounded segment endcaps. Fill the same union at
+  // mapped vertices so visibly connected junctions don't show ground wedges.
+  const cap=road.width/2;
+  for(const [x,z] of road.points){
+   const c=cell(x,z), steps=9;
+   for(let j=0;j<steps;j++){
+    const a=j*Math.PI*2/steps,b=(j+1)*Math.PI*2/steps,p0:[number,number]=[x,z];
+    for(const [a0,b0] of [p0,[x+Math.cos(a)*cap,z+Math.sin(a)*cap],[x+Math.cos(b)*cap,z+Math.sin(b)*cap]])c.r.push(a0,heightAt(a0,b0)+.031,b0);
+   }
+   roadColour(c.rc,color,steps*3);
   }
  }
- let n=0;
  for(const b of world.buildings){
-  const rings=b.rings.filter(r=>r.length>=3).map(r=>r.length>3&&r[0][0]===r.at(-1)![0]&&r[0][1]===r.at(-1)![1]?r.slice(0,-1):r);
+  const rings=b.rings.filter(r=>r.length>=3).map(closedRing);
   if(!rings.length)continue;
   const ctr=rings[0].reduce((p,q)=>[p[0]+q[0]/rings[0].length,p[1]+q[1]/rings[0].length],[0,0]);
   const c=cell(ctr[0],ctr[1]), y=heightAt(ctr[0],ctr[1]), h=Math.max(2,Math.min(b.height,110));
-  const color=colors[n++%colors.length], outline=rings.map(r=>r.map(x=>new T.Vector2(...x))), verts=rings.flat();
-  const push=(p:Point,y0:number,shade:number)=>{c.b.push(p[0],y0,p[1]);c.c.push(color.r*shade,color.g*shade,color.b*shade);};
-  for(const ring of rings)for(let j=0;j<ring.length;j++){const a=ring[j],b=ring[(j+1)%ring.length];push(a,y-1,1);push(a,y+h,1);push(b,y-1,1);push(b,y-1,1);push(a,y+h,1);push(b,y+h,1);}
+  const floor=Math.max(y-1,y+Math.min(b.minHeight??-1,h-1));
+  const {wall,roof,style}=facade(b), outline=rings.map(r=>r.map(x=>new T.Vector2(...x))), verts=rings.flat();
+  const push=(p:Point,y0:number,color:T.Color,mode:number)=>{c.b.push(p[0],y0,p[1]);c.c.push(color.r,color.g,color.b);c.styles.push(mode);};
+  for(const ring of rings)for(let j=0;j<ring.length;j++){
+   const a=ring[j],d=ring[(j+1)%ring.length];
+   push(a,floor,wall,style);push(a,y+h,wall,style);push(d,floor,wall,style);push(d,floor,wall,style);push(a,y+h,wall,style);push(d,y+h,wall,style);
+  }
   for(const tri of T.ShapeUtils.triangulateShape(outline[0],outline.slice(1))){
-    const [a,b,c0]=tri.map(i=>verts[i]);const sign=(b[0]-a[0])*(c0[1]-a[1])-(b[1]-a[1])*(c0[0]-a[0]);for(const p of sign>0?[a,c0,b]:[a,b,c0])push(p,y+h,1.22);
+    const [a,b0,c0]=tri.map(i=>verts[i]);const sign=(b0[0]-a[0])*(c0[1]-a[1])-(b0[1]-a[1])*(c0[0]-a[0]);for(const p of sign>0?[a,c0,b0]:[a,b0,c0])push(p,y+h,roof,0);
+  }
+  if(b.id===5284317) {heritage=civicRoof((77.59070442-world.origin[1])*111195.0802*Math.cos(world.origin[0]*Math.PI/180),(world.origin[0]-12.97971161)*111195.0802,h,heightAt);scene.add(heritage);}
+ }
+ // A deterministic canopy only inside mapped green polygons, not an inventory
+ // of individual trees. Exclude mapped drivable surfaces, water and buildings.
+ const footprintGrid=new Map<string,Sector['buildings']>();
+ const keyFor=(x:number,z:number)=>Math.floor(x/45)+':'+Math.floor(z/45);
+ for(const b of world.buildings){
+  const p=b.rings[0];if(!p.length)continue;
+  const xs=p.map(v=>v[0]),zs=p.map(v=>v[1]);
+  for(let x=Math.floor(Math.min(...xs)/45);x<=Math.floor(Math.max(...xs)/45);x++)
+  for(let z=Math.floor(Math.min(...zs)/45);z<=Math.floor(Math.max(...zs)/45);z++){const k=x+':'+z, arr=footprintGrid.get(k);if(arr)arr.push(b);else footprintGrid.set(k,[b]);}
+ }
+ const waterRings=world.water.map(v=>v.rings);
+ for(const green of world.greens){
+  const outer=green.rings[0];if(!outer?.length)continue;
+  const xs=outer.map(p=>p[0]),zs=outer.map(p=>p[1]);const minX=Math.min(...xs),minZ=Math.min(...zs),maxX=Math.max(...xs),maxZ=Math.max(...zs);const rand=stable(green.id);
+  const tries=Math.min(880,Math.round((maxX-minX)*(maxZ-minZ)/270));
+  for(let i=0;i<tries;i++){
+   const p:Point=[minX+rand()*(maxX-minX),minZ+rand()*(maxZ-minZ)];
+   if(p[0]<world.bounds[0]||p[0]>world.bounds[2]||p[1]<world.bounds[1]||p[1]>world.bounds[3]||!inFootprint(p,green.rings)||terrainRoad.isDrivable(...p,-1.8))continue;
+   if((footprintGrid.get(keyFor(...p))??[]).some(b=>inFootprint(p,b.rings))||waterRings.some(r=>inFootprint(p,r)))continue;
+   const c=cell(...p);
+   if(c.trees.length<110)c.trees.push([p[0],p[1],4+rand()*6,Math.floor(rand()*treeColors.length)]);
   }
  }
  buildings.side=T.DoubleSide;
- function mesh(data:number[],mat:T.Material,col?:number[]){
-  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(data,3));if(col)geo.setAttribute('color',new T.Float32BufferAttribute(col,3));geo.computeVertexNormals();return new T.Mesh(geo,mat);
+ function mesh(data:number[],mat:T.Material,col?:number[],styles?:number[]){
+  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(data,3));if(col)geo.setAttribute('color',new T.Float32BufferAttribute(col,3));if(styles)geo.setAttribute('facadeStyle',new T.Float32BufferAttribute(styles,1));geo.computeVertexNormals();return new T.Mesh(geo,mat);
  }
  const bike=motorcycle();scene.add(bike.root);const camGoal=new T.Vector3(),look=new T.Vector3(),desired=new T.Vector3();
  let prevMode=-1, ticks=0, detail=500;const groupLimit=36;
  const toClean=new Set<T.Material>();
+ function addTrees(g:T.Group, trees:Tree[]){
+    if(!trees.length)return;
+    const trunk=new T.InstancedMesh(trunkGeometry,trunkMaterial,trees.length), crown=new T.InstancedMesh(crownGeometry,crownMaterial,trees.length);
+    trees.forEach(([x,z,h,color],i)=>{
+      const y=heightAt(x,z);
+      treeObject.position.set(x,y+h*.21,z);treeObject.scale.set(h*.26,h*.43,h*.26);treeObject.updateMatrix();trunk.setMatrixAt(i,treeObject.matrix);
+      treeObject.position.set(x,y+h*.64,z);treeObject.scale.set(h*.40,h*.41,h*.33);treeObject.rotation.y=i*1.3;treeObject.updateMatrix();crown.setMatrixAt(i,treeObject.matrix);crown.setColorAt(i,treeColors[color]);
+    });
+    g.add(trunk,crown);
+ }
+ function disposeChunk(g:T.Group){g.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();else if(o instanceof T.Mesh)o.geometry.dispose();});}
  function setQuality(preset:string){const factor=preset==='Low'?.75:preset==='High'?1.35:1;renderer.setPixelRatio(Math.min(software?(preset==='High'?.78:.58):preset==='High'?1.6:1.2,devicePixelRatio*factor));detail=software?Math.min(410,preset==='Low'?300:410):preset==='Low'?320:preset==='High'?690:500;resize();}
  function resize(){const {width,height}=canvas.getBoundingClientRect();renderer.setSize(Math.max(1,Math.floor(width)),Math.max(1,Math.floor(height)),false);camera.aspect=width/Math.max(1,height);camera.updateProjectionMatrix();}
  const obs=new ResizeObserver(resize);obs.observe(canvas);setQuality('Auto');
- function setWeather(weather:string){const night=weather==='Night',rain=weather==='Wet';const color=night?0x263d46:rain?0x8caaa7:0xb6c8b5;scene.background=new T.Color(color);fog.color.set(color);fog.density=night?.0033:rain?.0039:.0021;sun.intensity=night?.48:rain?1.25:2.8;ambient.intensity=night?1.32:rain?1.65:2.05;surfaces.color.set(rain?0x354e50:0x39433f);surfaces.roughness=rain?.39:.97;}
+ function setWeather(weather:string){const night=weather==='Night',rain=weather==='Wet';const color=night?0x263d46:rain?0x8caaa7:0xb6c8b5;scene.background=new T.Color(color);fog.color.set(color);fog.density=night?.0033:rain?.0039:.0021;sun.intensity=night?.48:rain?1.25:2.8;ambient.intensity=night?1.32:rain?1.65:2.05;surfaces.color.set(rain?0xbfcdd3:0xffffff);surfaces.roughness=rain?.39:.97;}
  setWeather('Day');
  function draw(p:BikePose,dt:number,mode:number,snap=false,braking=false){
   if(ticks++%12===0||snap){
    const sorted=[...grid.values()].map(c=>[Math.hypot(c.x-p.x,c.z-p.z),c] as const).sort((a,b)=>a[0]-b[0]);let active=0;
    for(const [dist,c] of sorted){
     const visible=dist<detail, activeNow=visible&&active++<groupLimit;
-    if(activeNow&&!c.g){c.g=new T.Group();if(c.r.length)c.g.add(mesh(c.r,surfaces));if(c.m.length)c.g.add(mesh(c.m,marking));if(c.b.length)c.g.add(mesh(c.b,buildings,c.c));scene.add(c.g);}
-    if(c.g){c.g.visible=activeNow;if(dist>detail+size*2){c.g.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose()});c.g.removeFromParent();c.g=undefined;}}
+    if(activeNow&&!c.g){c.g=new T.Group();if(c.r.length)c.g.add(mesh(c.r,surfaces,c.rc));if(c.m.length)c.g.add(mesh(c.m,marking));if(c.b.length)c.g.add(mesh(c.b,buildings,c.c,c.styles));addTrees(c.g,c.trees);scene.add(c.g);}
+    if(c.g){c.g.visible=activeNow;if(dist>detail+size*2){disposeChunk(c.g);c.g.removeFromParent();c.g=undefined;}}
    }
   }
-  const {x,y,z,heading}=p,s=Math.sin(heading),c=Math.cos(heading);bike.root.position.set(x,y,z);bike.root.rotation.order='YXZ';bike.root.rotation.set(0,-heading,-p.lean);
+  const {x,y,z,heading}=p,s=Math.sin(heading),c=Math.cos(heading);if(heritage)heritage.visible=p.x<400&&p.z<-230;bike.root.position.set(x,y,z);bike.root.rotation.order='YXZ';bike.root.rotation.set(p.pitch,-heading,-p.lean);
   bike.front.position.set(0,-.50+p.frontCompression*.35,-.70);bike.rear.position.set(0,-.50+p.rearCompression*.35,.67);bike.front.rotation.y=-p.steer;
   for(const w of bike.wheels)w.rotation.x=-p.wheelAngle;
-  bike.tail.emissiveIntensity=braking?3.5:.67;
+  bike.tail.emissiveIntensity=braking?1.25+p.brakePressure*2.4:.67;
   bike.root.visible=mode!==1;
   if(mode===0){const d=4.8+Math.min(p.speed,32)*.067;desired.set(x-s*d,y+1.95,z+c*d);look.set(x+s*4,y+.20,z-c*4);}
   if(mode===1){desired.set(x+s*.05,y+1.02,z-c*.05);look.set(x+s*26,y+.90,z-c*26);}
@@ -138,6 +244,6 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   camera.position.copy(camGoal);camera.lookAt(look);prevMode=mode;
   renderer.render(scene,camera);
  }
- function dispose(){obs.disconnect();scene.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();renderer.dispose();}
+ function dispose(){obs.disconnect();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();renderer.dispose();}
  return {draw,dispose,setQuality,setWeather,setColor:(color:string)=>bike.paint.color.set(color)};
 }
