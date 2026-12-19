@@ -68,3 +68,7 @@ This is a **dated snapshot**, not a navigable street-level replica or live traff
     python3 verify-city-signal.py --url http://localhost:8000/
     python3 verify-digital-twin.py --url http://localhost:8000/
     python3 verify-atlas-browser.py --url http://localhost:8000/?view=explore
+
+## Hosted access
+
+The Vercel deployment can be entered only through the server-side passcode page. The code itself is not stored in this repository. Production uses a salted verifier and independent cookie signing key from sensitive environment variables; missing production configuration fails closed. The Vercel Firewall rate-limits sign-in submissions. Local development using \`npm run dev\` remains open unless access is explicitly configured. Static GitHub Pages, if enabled separately, is not protected by Vercel.
