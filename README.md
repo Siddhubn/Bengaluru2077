@@ -4,6 +4,8 @@
 
 **Western ride pilot:** [Ride toward Majestic](https://bengaluru2077.vercel.app/play?world=west) or choose **Ride to Majestic** in the controls. See the [coverage, routing rules and limits](WEST-RIDE.md).
 
+**Citywide building index:** [Explore mapped buildings across Bengaluru](https://bengaluru2077.vercel.app/buildings). Bound to the mapped municipal area; this does not expand the driveable roads. See the [inventory and reproducibility notes](CITY-BUILDINGS.md).
+
 ## Motorcycle free ride: Central Bengaluru
 
 The Next.js application adds a guest motorcycle ride while preserving the original Digital Twin Explorer and nine-chapter City Signal film. The [existing GitHub Pages demo](https://siddhubn.github.io/Bengaluru2077/) still serves the atlas and film. It does not serve the Next.js rider.
