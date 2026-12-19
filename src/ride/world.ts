@@ -18,6 +18,18 @@ export type RidePlace = RideShape & {
   name: string; sourceType: 'way' | 'relation'; kind: string; x: number; z: number;
   geometryBasis: 'Mapped building footprint' | 'Mapped site perimeter';
 };
+export type RideStructure = {
+  id: number; part: number; kind: 'road'|'rail'; className: string; name?: string; nameKn?: string;
+  points: WorldPoint[]; nodeIds?: (number|null)[]; width: number; widthBasis: string;
+  level: number; levelRaw?: string; grade: 'bridge'|'flyover'|'tunnel'|'underpass'|'elevated'|'below-grade'|'building-passage';
+  height: number; tagBasis: 'bridge'|'tunnel'|'layer'; structureTag?: string; access?: string;
+  scope?: 'central'|'nearby'; source?: 'snapshot'|'atlas';
+  startPortal?: boolean; endPortal?: boolean;
+};
+export type RideSignal = {
+  id: number; x: number; z: number; kind: 'traffic_signals'; name?: string; nameKn?: string;
+  direction?: string; signalTag?: string;
+};
 export type RideLandmark = {
   id: string; name: string; nameKn: string; x: number; z: number; heading: number;
   nodeId: number; wayId: number; road: string; clearRun: number;
@@ -29,12 +41,13 @@ export type RideRoute = {
 export type RideWorld = {
   version: 1; bounds: WorldBounds; origin: [number, number]; tileSize: number;
   defaultSpawn: string; roads: RideRoad[]; buildings: RideBuilding[]; greens: RideShape[];
-  water: RideShape[]; places?: RidePlace[]; landmarks: RideLandmark[]; routes: RideRoute[];
-  source: {attribution: string; license: string; url: string; captured: string; baseSnapshot: string;
+  water: RideShape[]; places?: RidePlace[]; structures?: RideStructure[]; signals?: RideSignal[]; landmarks: RideLandmark[]; routes: RideRoute[];
+  source: {infrastructure?: {path: string; source: string; sha256: string; extractSha256: string; snapshot: string; note: string}; attribution: string; license: string; url: string; captured: string; baseSnapshot: string;
     base: string; sha256: string; supplement: string; supplementSha256: string; note: string; details?: string};
   detailCoverage?: {roadLanes: number; roadSurface: number; roadMaxSpeed: number; roadKannada: number;
     buildingKind: number; buildingLevels: number; buildingRoofShape: number; buildingKannada: number;
-    buildingHeightTagged: number; places: number};
+    buildingHeightTagged: number; places: number; signals?: number; structureParts?: number;
+    motorStructuresCentral?: number; motorStructuresNearby?: number; railStructureParts?: number};
   stats: {roadWays: number; roadCentrelinesMetres: number; projectedGameAreaKm2: number;
     buildings: number; greens: number; water: number; nodes: number};
 };

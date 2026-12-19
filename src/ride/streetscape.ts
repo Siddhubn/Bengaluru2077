@@ -46,7 +46,7 @@ export function stable(seed:number) {
 }
 const wallColors:Record<string,number>={brick:0xaa634c,stone:0xafa490,granite:0xaaa18c,concrete:0xb3b2a5,glass:0x637e89,plaster:0xd7c8a9,metal:0x939c9b,sandstone:0xb7a27d};
 const neutral=[0xcbbda4,0xc1b8a6,0x9fa4a0,0xd4c6aa,0xc5b4a7,0x8e9694,0xc0a98e];
-const identity=new Map<number,number>([[52032473,0xac4d3d],[5284317,0xc3b69e],[325781837,0xb39470]]);
+const identity=new Map<number,number>([[52032473,0xac4d3d],[5284317,0xc3b69e],[325781837,0xb39470],[1124083558,0x829194]]);
 function tagColor(value:unknown) {
  if(typeof value!=='string')return undefined;
  if(/^#[0-9a-f]{6}$/i.test(value))return new T.Color(value);
@@ -58,7 +58,7 @@ export function facade(b:RideBuilding & {wallColour?:string;wallMaterial?:string
  const material = tag in wallColors ? wallColors[tag] : undefined;
  const wall=tagColor(b.wallColour)??new T.Color(identity.get(b.id)??material??neutral[Math.floor(n()*neutral.length)]);
  const roof=tagColor(b.roofColour)?? (b.roofMaterial==='roof_tiles'?new T.Color(0xa56b52):wall.clone().multiplyScalar(0.91));
- const style=b.id===5284317||b.id===52032473||b.id===325781837?3:tag==='glass'||(b.height>25&&/commercial|office|retail/.test(kind+' '+use))?2:kind==='shed'||kind==='roof'||kind==='garage'?0:1;
+ const style=b.id===1124083558?4:b.id===5284317||b.id===52032473||b.id===325781837?3:tag==='glass'||(b.height>25&&/commercial|office|retail/.test(kind+' '+use))?2:kind==='shed'||kind==='roof'||kind==='garage'?0:1;
  return {wall,roof,style};
 }
 

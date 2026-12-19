@@ -23,6 +23,8 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 shared.uMotion.value=reduced?0:1;
 const q=new URLSearchParams(location.search);
 const layerInputs=[...document.querySelectorAll('[data-layer]')];
+const cutawayInput=$('infra-cutaway');
+if(cutawayInput)cutawayInput.checked=q.get('cutaway')==='1';
 const sharedView=readTwinView(q,layerInputs.map(input=>input.dataset.layer));
 if(sharedView.layers)layerInputs.forEach(input=>{input.checked=sharedView.layers.has(input.dataset.layer);});
 const num=(v,d,min,max)=>v!=null && v!=='' && Number.isFinite(Number(v)) ? Math.max(min,Math.min(max,Number(v))):d;
@@ -31,6 +33,8 @@ let mode=[...modes,'signal'].includes(q.get('mode'))?q.get('mode'):'neon';
 let when=num(q.get('hour'),20,0,24);
 const location0={lat:num(q.get('lat'),ORIGIN[0],12.73,13.25),lon:num(q.get('lon'),ORIGIN[1],77.36,77.89)};
 const selected={key:null,index:-1};
+const linkedFeature=/^(way|relation)\/(\d{1,13})$/.exec(q.get('feature')??'');
+let linkedFeaturePending=Boolean(linkedFeature);
 const cache=new Map(), busy=new Map(), tileErrors=new Map(), effects=new Map();
 let detailTiles=[],overviewTiles=[],labelsIndex=[],stationsIndex=[],searchIndex=[],placeIndexReady=false,fullIndex;
 let renderScale=0, surfaceWidth=0,surfaceHeight=0, lastCameraMove=-Infinity,lastLabels=-Infinity, labelsDirty=true;
@@ -255,6 +259,10 @@ async function load(tile,priority='auto'){
     if(!group.children.length)throw new Error('No usable features in tile');
     scene.add(group);tileErrors.delete(tile.id);lastMove=clock();
     cache.set(tile.id,{group,features,stations,counts,tile,blocks,usedAt:clock(),far:false});
+    if(linkedFeaturePending&&documentIsExploring()){
+      const ix=features.findIndex(f=>f.type===linkedFeature[1]&&String(f.id)===linkedFeature[2]);
+      if(ix>=0){linkedFeaturePending=false;inspectFeature(tile.id,ix);}
+    }
     document.body.dataset.lastTile=tile.id;
     document.body.dataset.tileDecodeMs=decodeMs;
     document.body.dataset.tileBuildMs=buildMs;
@@ -384,7 +392,10 @@ function selectAt(clientX,clientY){
   const hit=r.intersectObjects(meshes,false)[0];if(!hit)return;
   const id=hit.object.userData.id;
   const index=hit.object.geometry.attributes.details.getX(hit.face.a);
-  const f=cache.get(id).features[index];if(!f)return;
+  linkedFeaturePending=false;inspectFeature(id,index);
+}
+function inspectFeature(id,index){
+  const f=cache.get(id)?.features[index];if(!f)return;
   stage.place=null;selected.key=id;selected.index=index;shared.uSelected.value=index;
   lastMove=clock();
   const title=f.tags.name??(layerNames[f.layer]+' #'+f.id);
@@ -412,7 +423,7 @@ function selectAt(clientX,clientY){
 const showFallback=reason=>{
   if(!renderer){document.body.dataset.signal='explore';$('signal-open').disabled=true;}
   put('fallback-reason',reason);if($('fallback'))$('fallback').hidden=false;status(reason);document.body.dataset.fallback='true';
-  if(!renderer)document.querySelectorAll('#intro,#pulse,#measure,#measure-start,#reset,#fullscreen,#postcard,#tour,#tour-toggle,#quality,#tilt,#sun,#xray,#camera-mode,#camera-fov,#confidence,#scenario-draw,#scenario-import,[data-mode],[data-layer]').forEach(el=>{el.disabled=true;});
+  if(!renderer)document.querySelectorAll('#intro,#pulse,#measure,#measure-start,#reset,#fullscreen,#postcard,#tour,#tour-toggle,#quality,#tilt,#sun,#xray,#camera-mode,#camera-fov,#confidence,#scenario-draw,#scenario-import,#infra-cutaway,[data-mode],[data-layer]').forEach(el=>{el.disabled=true;});
 };
 function map2d(){
   const c=$('minimap');if(!c?.getContext||!atlas)return;
@@ -658,6 +669,7 @@ function updateLabels(){
 function getShare(){
   const url=new URL(location.pathname,location.origin),here=orbit?worldPoint(orbit.target.x,orbit.target.z):location0;
   url.searchParams.set('view','explore');
+  if(cutawayInput?.checked)url.searchParams.set('cutaway','1');
   url.searchParams.set('lat',here.lat.toFixed(6));url.searchParams.set('lon',here.lon.toFixed(6));
   url.searchParams.set('mode',mode);url.searchParams.set('hour',when);
   if(orbit){
@@ -948,17 +960,18 @@ async function start(){
   navigation.restore(sharedView);refreshCameraControls();
   $('camera-fov').value=sharedView.fov;$('camera-speed').value=sharedView.speed;setMode(mode);
   landmark=addVidhanaSoudha(scene);glasshouse=addGlassHouse(scene);activity=createCityActivity(scene);canopy=createParkCanopy(scene);metroSignal=createMetroSignal(scene);
+  const ground=new T.Mesh(new T.PlaneGeometry(160000,160000).rotateX(-Math.PI/2),material('ground'));
+  ground.position.y=-.5;ground.visible=!cutawayInput?.checked;scene.add(ground);setupScenario();
+  cutawayInput?.addEventListener('change',()=>{ground.visible=Boolean(signal?.active)||!cutawayInput.checked;lastMove=clock();});
   signal=createCitySignal({camera,orbit,shared,request:signalRequest,ready:id=>cache.has(id)||(!atlas.tiles.some(t=>t.id===id)&&cache.has(central.id)),
     failed:id=>tileErrors.has(id)&&!cache.has(id),retry:id=>{tileErrors.delete(id);signalRequest([id]);},
     invalidate:()=>{lastMove=clock();},guard:guardCamera,canPlay:()=>!!firstFrame,
     reset:()=>{setMode(mode);camera.position.y=Math.max(camera.position.y,65);orbit.target.y=0;},
-    overlay:(enabled,quiet)=>{positionTween=null;touring=null;selected.key=null;shared.uSelected.value=-1;
+    overlay:(enabled,quiet)=>{ground.visible=enabled||!cutawayInput?.checked;positionTween=null;touring=null;selected.key=null;shared.uSelected.value=-1;
       if(scenarioMesh)scenarioMesh.visible=!enabled&&$('scenario-visible').checked;
       if(enabled){if(scenarioActive)cancelScenario();if(scenarioMesh)scenarioMesh.visible=false;navigation.stop();if(navigation.mode!=='orbit')setCameraMode('orbit');shared.uSignal.value=1; shared.uSignalGrain.value=quiet?0:.6;scene.background.setHex(0x040405); syncLayers();}
       else setMode(mode);
     },reduced});
-  const ground=new T.Mesh(new T.PlaneGeometry(160000,160000).rotateX(-Math.PI/2),material('ground'));
-  ground.position.y=-.5;scene.add(ground);setupScenario();
   const resize=()=>{camera.aspect=Math.max(1,viewport.clientWidth)/Math.max(1,viewport.clientHeight);camera.updateProjectionMatrix();quality();lastMove=clock();};
   new ResizeObserver(resize).observe(viewport);resize();
   build=workerClient(ingestEffects);
