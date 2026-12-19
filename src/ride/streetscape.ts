@@ -58,7 +58,7 @@ export function facade(b:RideBuilding & {wallColour?:string;wallMaterial?:string
  const material = tag in wallColors ? wallColors[tag] : undefined;
  const wall=tagColor(b.wallColour)??new T.Color(identity.get(b.id)??material??neutral[Math.floor(n()*neutral.length)]);
  const roof=tagColor(b.roofColour)?? (b.roofMaterial==='roof_tiles'?new T.Color(0xa56b52):wall.clone().multiplyScalar(0.91));
- const style=b.id===1124083558?4:b.id===5284317||b.id===52032473||b.id===325781837?3:tag==='glass'||(b.height>25&&/commercial|office|retail/.test(kind+' '+use))?2:kind==='shed'||kind==='roof'||kind==='garage'?0:1;
+ const style=b.id===1124083558?4:b.id===5284317||b.id===446900||b.id===52032473||b.id===325781837?3:tag==='glass'||(b.height>25&&/commercial|office|retail/.test(kind+' '+use))?2:kind==='shed'||kind==='roof'||kind==='garage'?0:1;
  return {wall,roof,style};
 }
 

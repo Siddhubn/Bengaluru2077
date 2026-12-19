@@ -3,7 +3,8 @@ import type { BikePose } from './physics';
 import type { RideWorld, WorldPoint } from './world';
 import {createRoadIndex} from './world';
 import {civicRoof, closedRing, coversSurfaceStreet, facade, inFootprint, roadFinish, stable} from './streetscape';
-import {addStreetInfrastructure,mappedRoof} from './infrastructure';
+import {addStreetInfrastructure} from './infrastructure';
+import {buildingRoof} from './building-volumes';
 export type Point = WorldPoint;
 export type Sector = RideWorld;
 function motorcycle(){
@@ -104,6 +105,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  const treeColors=[0x597552,0x687f4d,0x526c4d,0x7b8951,0x466957].map(c=>new T.Color(c));
  const treeObject=new T.Object3D();
  let heritage:T.Group|undefined;
+ const mappedParts=world.buildingParts??[];
+ const showing=[...world.buildings,...mappedParts.filter(b=>b.parentId!==undefined||(b.minHeight??0)<1.5)];
  const size=Math.max(160,world.tileSize??200);
  function cell(x:number,z:number){
   const i=Math.floor(x/size),j=Math.floor(z/size),key=i+':'+j;
@@ -165,33 +168,34 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    roadColour(c.rc,color,steps*3);
   }
  }
- for(const b of world.buildings){
+ for(const b of showing){
   const rings=b.rings.filter(r=>r.length>=3).map(closedRing);
   if(!rings.length || (b.kind==='train_station' && coversSurfaceStreet(rings,world.roads)))continue;
   const ctr=rings[0].reduce((p,q)=>[p[0]+q[0]/rings[0].length,p[1]+q[1]/rings[0].length],[0,0]);
-  const c=cell(ctr[0],ctr[1]), y=heightAt(ctr[0],ctr[1]), h=Math.max(2,Math.min(b.height,110));
-  const floor=Math.max(y-1,y+Math.min(b.minHeight??-1,h-1));
-  const {wall,roof,style}=facade(b), outline=rings.map(r=>r.map(x=>new T.Vector2(...x))), verts=rings.flat();
-  const detailed=mappedRoof(rings,{...b,height:h});
+  const c=cell(ctr[0],ctr[1]), y=heightAt(ctr[0],ctr[1]), h=Math.max(.5,Math.min(b.height,350));
+  const floor=y+Math.max(b.part?0:-1,Math.min(b.minHeight??(b.part?0:-1),h-.12));
+  const {wall,roof,style}=facade(b), partFacade=b.part&&(b.volumeTag==='roof'||b.roofShape==='dome'||b.roofShape==='onion')?0:style, outline=rings.map(r=>r.map(x=>new T.Vector2(...x))), verts=rings.flat();
+  const detailed=buildingRoof(rings,{...b,height:h});
   const eaves=y+(detailed?.eaves??h);
   const push=(p:Point,y0:number,color:T.Color,mode:number)=>{c.b.push(p[0],y0,p[1]);c.c.push(color.r,color.g,color.b);c.styles.push(mode);};
-  for(const ring of rings)for(let j=0;j<ring.length;j++){
+  if(eaves-floor>.035)for(const ring of rings)for(let j=0;j<ring.length;j++){
    const a=ring[j],d=ring[(j+1)%ring.length];
-   push(a,floor,wall,style);push(a,eaves,wall,style);push(d,floor,wall,style);push(d,floor,wall,style);push(a,eaves,wall,style);push(d,eaves,wall,style);
+   push(a,floor,wall,partFacade);push(a,eaves,wall,partFacade);push(d,floor,wall,partFacade);push(d,floor,wall,partFacade);push(a,eaves,wall,partFacade);push(d,eaves,wall,partFacade);
   }
   if(detailed){
    for(const face of detailed.faces)for(const [a,q,z] of face)push([a,z],y+q,roof,0);
-   for(const face of detailed.gables)for(const [a,q,z] of face)push([a,z],y+q,wall,style);
+   for(const face of detailed.gables)for(const [a,q,z] of face)push([a,z],y+q,wall,partFacade);
   }else for(const tri of T.ShapeUtils.triangulateShape(outline[0],outline.slice(1))){
     const [a,b0,c0]=tri.map(i=>verts[i]);const sign=(b0[0]-a[0])*(c0[1]-a[1])-(b0[1]-a[1])*(c0[0]-a[0]);for(const p of sign>0?[a,c0,b0]:[a,b0,c0])push(p,eaves,roof,0);
   }
-  if(b.id===5284317) {heritage=civicRoof((77.59070442-world.origin[1])*111195.0802*Math.cos(world.origin[0]*Math.PI/180),(world.origin[0]-12.97971161)*111195.0802,h,heightAt);scene.add(heritage);}
+  if(b.id===5284317&&!mappedParts.some(part=>part.parentId===b.id&&['dome','onion'].includes(part.roofShape??''))) {heritage=civicRoof((77.59070442-world.origin[1])*111195.0802*Math.cos(world.origin[0]*Math.PI/180),(world.origin[0]-12.97971161)*111195.0802,h,heightAt);scene.add(heritage);}
  }
  // A deterministic canopy only inside mapped green polygons, not an inventory
  // of individual trees. Exclude mapped drivable surfaces, water and buildings.
  const footprintGrid=new Map<string,Sector['buildings']>();
  const keyFor=(x:number,z:number)=>Math.floor(x/45)+':'+Math.floor(z/45);
  for(const b of world.buildings){
+  if(b.part&&b.minHeight&&b.minHeight>2)continue;
   const p=b.rings[0];if(!p.length)continue;
   const xs=p.map(v=>v[0]),zs=p.map(v=>v[1]);
   for(let x=Math.floor(Math.min(...xs)/45);x<=Math.floor(Math.max(...xs)/45);x++)
@@ -215,6 +219,20 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(data,3));if(col)geo.setAttribute('color',new T.Float32BufferAttribute(col,3));if(styles)geo.setAttribute('facadeStyle',new T.Float32BufferAttribute(styles,1));geo.computeVertexNormals();return new T.Mesh(geo,mat);
  }
  const bike=motorcycle();scene.add(bike.root);const camGoal=new T.Vector3(),look=new T.Vector3(),desired=new T.Vector3();
+ let lookAtBuilding:{x:number;z:number;distance:number;peak:number;yaw:number}|null=null;
+ function viewBuilding(id:number|null) {
+  if(id===null){lookAtBuilding=null;return true;}
+  const shell=world.buildings.find(b=>b.id===id&&!b.part);
+  const parts=mappedParts.filter(b=>b.parentId===id);
+  const footprint=shell?[shell]:parts;if(!footprint.length)return false;
+  const points=footprint.flatMap(b=>b.rings[0]??[]);if(!points.length)return false;
+  const xs=points.map(p=>p[0]),zs=points.map(p=>p[1]);
+  const loX=Math.min(...xs),hiX=Math.max(...xs),loZ=Math.min(...zs),hiZ=Math.max(...zs);
+  const x=(loX+hiX)/2,z=(loZ+hiZ)/2,l=Math.hypot(hiX-loX,hiZ-loZ);
+  const yaw=({5284317:.88,52032473:2.23,1124083558:2.19,52058543:1.58,446900:.48,3366845:.60,372861582:1.40,373431282:1.40} as Record<number,number>)[id]??1.08;
+  const peak=Math.max(...[...footprint,...parts].map(b=>b.height));
+  lookAtBuilding={x,z,distance:Math.max(l*.83,28),peak,yaw};return true;
+ }
  let prevMode=-1, ticks=0, detail=500;const groupLimit=36;
  const toClean=new Set<T.Material>();
  function addTrees(g:T.Group, trees:Tree[]){
@@ -235,15 +253,15 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  setWeather('Day');
  function draw(p:BikePose,dt:number,mode:number,snap=false,braking=false){
   if(ticks++%12===0||snap){
-   infrastructure.updateNear(p.x,p.z,detail);
-   const sorted=[...grid.values()].map(c=>[Math.hypot(c.x-p.x,c.z-p.z),c] as const).sort((a,b)=>a[0]-b[0]);let active=0;
+   const fx=lookAtBuilding?.x??p.x,fz=lookAtBuilding?.z??p.z;infrastructure.updateNear(fx,fz,detail);
+   const sorted=[...grid.values()].map(c=>[Math.hypot(c.x-fx,c.z-fz),c] as const).sort((a,b)=>a[0]-b[0]);let active=0;
    for(const [dist,c] of sorted){
     const visible=dist<detail, activeNow=visible&&active++<groupLimit;
     if(activeNow&&!c.g){c.g=new T.Group();if(c.r.length)c.g.add(mesh(c.r,surfaces,c.rc));if(c.m.length)c.g.add(mesh(c.m,marking));if(c.b.length)c.g.add(mesh(c.b,buildings,c.c,c.styles));addTrees(c.g,c.trees);scene.add(c.g);}
     if(c.g){c.g.visible=activeNow;if(dist>detail+size*2){disposeChunk(c.g);c.g.removeFromParent();c.g=undefined;}}
    }
   }
-  const {x,y,z,heading}=p,s=Math.sin(heading),c=Math.cos(heading);if(heritage)heritage.visible=p.x<400&&p.z<-230;bike.root.position.set(x,y,z);bike.root.rotation.order='YXZ';bike.root.rotation.set(p.pitch,-heading,-p.lean);
+  const {x,y,z,heading}=p,s=Math.sin(heading),c=Math.cos(heading);if(heritage)heritage.visible=(lookAtBuilding?.x??p.x)<400&&(lookAtBuilding?.z??p.z)< -230;bike.root.position.set(x,y,z);bike.root.rotation.order='YXZ';bike.root.rotation.set(p.pitch,-heading,-p.lean);
   bike.front.position.set(0,-.50+p.frontCompression*.35,-.70);bike.rear.position.set(0,-.50+p.rearCompression*.35,.67);bike.front.rotation.y=-p.steer;
   for(const w of bike.wheels)w.rotation.x=-p.wheelAngle;
   bike.tail.emissiveIntensity=braking?1.25+p.brakePressure*2.4:.67;
@@ -251,11 +269,16 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   if(mode===0){const d=4.8+Math.min(p.speed,32)*.067;desired.set(x-s*d,y+1.95,z+c*d);look.set(x+s*4,y+.20,z-c*4);}
   if(mode===1){desired.set(x+s*.05,y+1.02,z-c*.05);look.set(x+s*26,y+.90,z-c*26);}
   if(mode===2){desired.set(x,y+58,z+30);look.set(x,y,z);}
+  if(lookAtBuilding){
+   const {x:lx,z:lz,distance,peak,yaw}=lookAtBuilding;
+   desired.set(lx+Math.sin(yaw)*distance,heightAt(lx,lz)+Math.max(6,peak*.61),lz+Math.cos(yaw)*distance);
+   look.set(lx,heightAt(lx,lz)+peak*.46,lz);
+  }
   const terrain=heightAt(desired.x,desired.z)+.65;desired.y=Math.max(desired.y,terrain);
   if(snap||prevMode!==mode)camGoal.copy(desired);else camGoal.lerp(desired,1-Math.exp(-Math.min(dt,.08)*(mode===1?16:7)));
   camera.position.copy(camGoal);camera.lookAt(look);prevMode=mode;
   renderer.render(scene,camera);
  }
  function dispose(){obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();renderer.dispose();}
- return {draw,dispose,setQuality,setWeather,setColor:(color:string)=>bike.paint.color.set(color)};
+ return {draw,dispose,setQuality,setWeather,viewBuilding,setColor:(color:string)=>bike.paint.color.set(color)};
 }
