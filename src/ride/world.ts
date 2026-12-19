@@ -13,6 +13,15 @@ export type RideBuilding = RideShape & {
   sourceType?: 'way' | 'relation'; use?: string; useAttribute?: string; levels?: number;
   minHeight?: number; minHeightBasis?: string; roofShape?: string; roofHeight?: number;
   wallMaterial?: string; wallColour?: string; roofMaterial?: string; roofColour?: string;
+  architecture?: string; roofOrientation?: string; roofDirection?: string; roofHeightRaw?: number;
+  part?: boolean; partIndex?: number; volumeTag?: string; parentId?: number; parentType?: 'way'|'relation';
+  partIds?: number[]; siteId?: number; linkBasis?: 'OSM building relation'|'Mapped footprint containment';
+  detailSource?: 'pinned-osm-outline'|'pinned-osm-matched'|'pinned-osm-part';
+};
+export type RideBuildingPartCoverage = {
+  newNamedFootprints: number; matchedBuildingDetails: number; sourcePartAreas: number;
+  partsWithoutHeight: number; duplicateParts: number; geometryRejected: number; parts: number;
+  sourceHeightParts: number; parentedParts: number; siteLinkedParts: number; baseFootprintsWithParts: number;
 };
 export type RidePlace = RideShape & {
   name: string; sourceType: 'way' | 'relation'; kind: string; x: number; z: number;
@@ -40,9 +49,9 @@ export type RideRoute = {
 };
 export type RideWorld = {
   version: 1; bounds: WorldBounds; origin: [number, number]; tileSize: number;
-  defaultSpawn: string; roads: RideRoad[]; buildings: RideBuilding[]; greens: RideShape[];
+  defaultSpawn: string; roads: RideRoad[]; buildings: RideBuilding[]; buildingParts?: RideBuilding[]; buildingPartCoverage?: RideBuildingPartCoverage; greens: RideShape[];
   water: RideShape[]; places?: RidePlace[]; structures?: RideStructure[]; signals?: RideSignal[]; landmarks: RideLandmark[]; routes: RideRoute[];
-  source: {infrastructure?: {path: string; source: string; sha256: string; extractSha256: string; snapshot: string; note: string}; attribution: string; license: string; url: string; captured: string; baseSnapshot: string;
+  source: {buildingDetail?: {path: string; source: string; sha256: string; extractSha256: string; snapshot: string; note: string}; infrastructure?: {path: string; source: string; sha256: string; extractSha256: string; snapshot: string; note: string}; attribution: string; license: string; url: string; captured: string; baseSnapshot: string;
     base: string; sha256: string; supplement: string; supplementSha256: string; note: string; details?: string};
   detailCoverage?: {roadLanes: number; roadSurface: number; roadMaxSpeed: number; roadKannada: number;
     buildingKind: number; buildingLevels: number; buildingRoofShape: number; buildingKannada: number;
