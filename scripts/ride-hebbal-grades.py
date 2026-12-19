@@ -148,4 +148,3 @@ def hebbal_profiles(cache,stats):
     return [{"x":a[0],"z":a[1],"heading":round(atan2(b[0]-a[0],a[1]-b[1]),5),
         "wayId":r[0],"nodeId":IN,"span":round(sum(length[w] for w in (693773359,693773358,377852249,379862163,380720120))),
         "level":1,"label":"Hebbal · South approach to west/east split"}]
-
