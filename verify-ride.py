@@ -20,6 +20,14 @@ with sync_playwright() as pw:
  assert page.goto(BASE+'/play').ok
  page.wait_for_selector('.speed strong',timeout=30000)
  ready_ms=round((time.perf_counter()-start)*1000)
+ page.get_by_role('button',name='Street details',exact=True).click()
+ details=page.get_by_role('region',name='Street infrastructure')
+ assert '44 mapped signal nodes' in details.inner_text()
+ assert 'Museum of Art and Photography' in details.inner_text()
+ underpass=details.get_by_role('link',name='K.R. Circle Underpass ↗',exact=True).get_attribute('href')
+ assert underpass and underpass.endswith('&cutaway=1')
+ page.screenshot(path=str(OUT/'street-details.png'))
+ details.get_by_role('button',name='Close street details',exact=True).click()
  page.get_by_label('Route',exact=True).select_option(label='MG Road')
  page.get_by_text('km mapped route',exact=False).wait_for(timeout=12000);route_text=page.locator('.route-output').inner_text();print('NAV',route_text,flush=True);assert 'km mapped route' in route_text,route_text
  page.locator('.ride-canvas').focus()
@@ -66,6 +74,17 @@ with sync_playwright() as pw:
  for p in ['explore','cinematic']:
   assert verify.goto(BASE+'/'+p).ok
   frame=verify.frame_locator('iframe');frame.locator('#viewport canvas').wait_for(timeout=30000)
+ assert verify.goto(BASE+underpass).ok
+ verify.locator('#viewport canvas').wait_for(timeout=30000)
+ cut=verify.locator('#infra-cutaway')
+ assert cut.is_checked()
+ assert verify.get_by_text('Layers & X-ray',exact=True).count()>=1
+ cut.evaluate("el=>{el.closest('details').open=true;}")
+ cut.uncheck()
+ assert not cut.is_checked()
+ cut.check()
+ assert cut.is_checked()
+ verify.screenshot(path=str(OUT/'kr-circle-cutaway.png'))
  assert verify.request.get(BASE+'/api/world').json()['externalProvider'] is False
  blocked=browser.new_page();blocked.add_init_script("const get=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){return type==='webgl2'?null:get.call(this,type,...args)}")
  blocked.goto(BASE+'/play');blocked.get_by_role('heading',name='WebGL 2 is unavailable.',exact=False).wait_for()

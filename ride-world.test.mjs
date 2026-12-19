@@ -137,3 +137,54 @@ test('Rerouting from a mapped centreline uses connected segments and matches lan
  assert.ok(grid.isDrivable(...next.points[0]));
  assert.equal(router.routeFrom(0,0,'nonexistent'),null);
 });
+
+test('Every traffic signal is the exact projection of a distinct tagged node in the pinned extract',()=>{
+ const pinned=read('./scripts/ride-infrastructure-source.json');
+ const d=JSON.parse(pinned);
+ const basis=world.source.infrastructure;
+ assert.equal(basis.sha256,JSON.parse(gunzipSync(read('./osm-way-tags.json.gz'))).sha256);
+ assert.equal(basis.extractSha256,createHash('sha256').update(pinned).digest('hex'));
+ assert.equal(basis.snapshot,'2026-12-01');
+ assert.equal(d.license,'ODbL-1.0');
+ assert.equal(world.signals.length,44);
+ assert.equal(new Set(world.signals.map(n=>n.id)).size,44);
+ assert.deepEqual(world.signals.map(n=>n.id),d.signals.map(n=>n.id));
+ for(const [i,n] of world.signals.entries()){
+  const original=d.signals[i];
+  assert.equal(original.tags.highway,'traffic_signals');
+  assert.equal(n.kind,original.tags.highway);
+  assert.deepEqual([n.x,n.z],project(original).map(v=>Math.round(v*100)/100));
+  assert.equal(n.direction,original.tags['traffic_signals:direction']??original.tags.direction);
+ }
+});
+
+test('Structure overlays preserve OSM grade and node positions without affecting the ride graph',()=>{
+ const d=JSON.parse(read('./scripts/ride-infrastructure-source.json'));
+ const originals=new Map(d.structures.map(s=>[s.id,s]));
+ const routable=new Set(world.roads.map(r=>r.id));
+ const counts={central:0,nearby:0,rail:0};
+ const [west,north,east,south]=world.bounds;
+ const inWorld=([x,z])=>x>=west&&x<=east&&z>=north&&z<=south;
+ for(const s of world.structures){
+  const o=originals.get(s.id);
+  assert.ok(o,'Each shipped feature presently has a direct pinned-snapshot source');
+  assert.equal(s.source,'snapshot');
+  assert.equal(s.className,o.tags.highway??o.tags.railway);
+  assert.equal(s.structureTag,o.tags[s.tagBasis]);
+  assert.equal(routable.has(s.id),false);
+  assert.ok(s.points.length>1 && s.width>0);
+  assert.ok(!s.startPortal&&!s.endPortal,'No unverified portals are materialized');
+  if(s.kind==='rail')++counts.rail;else ++counts[s.scope];
+  const coords=new Map(o.nodes.map((id,i)=>[id,project(o.geometry[i]).map(v=>Math.round(v*100)/100)]));
+  for(const [i,id] of s.nodeIds.entries())if(id!==null)assert.deepEqual(s.points[i],coords.get(id));
+  if(s.scope==='central') assert.ok(s.points.every(inWorld));
+  if(s.scope==='nearby') assert.ok(s.points.every(pt=>!inWorld(pt)));
+  if(s.grade==='flyover')assert.ok(o.tags.bridge&&/flyover/i.test(o.tags.name));
+  if(s.grade==='underpass')assert.ok(o.tags.tunnel&&/underpass/i.test(o.tags.name));
+  if(s.grade==='building-passage'){assert.equal(o.tags.tunnel,'building_passage');assert.equal(s.height,0);}
+ }
+ assert.deepEqual(counts,{central:10,nearby:11,rail:16});
+ assert.ok(world.structures.some(s=>s.kind==='rail'&&s.structureTag==='viaduct'&&s.height>0));
+ assert.ok(world.structures.some(s=>s.id===52032737&&s.name==='KR Circle Underpass'&&s.grade==='underpass'));
+ assert.ok(world.structures.some(s=>s.id===36852353&&s.name==='Richmond Circle Flyover'&&s.grade==='flyover'));
+});
