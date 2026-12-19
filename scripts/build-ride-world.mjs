@@ -9,6 +9,7 @@ import {createHash} from 'node:crypto';
 import {project, ORIGIN, polygonArea} from '../geo.js';
 import {corridor, dimensions} from '../geo-geometry.js';
 import {enrichWayTags} from '../osm-way-tags.js';
+import {enrichRideBuildings} from './build-ride-building-details.mjs';
 
 const read=(name)=>fs.readFileSync(new URL('../'+name,import.meta.url));
 const tile=read('tile-central.json.gz');
@@ -23,6 +24,11 @@ if(networkInput.sha256!==tagsDoc.sha256||networkInput.snapshot!==tagsDoc.snapsho
 const root=new URL('../public/ride/',import.meta.url);
 const output=process.argv[2]?new URL(process.argv[2], 'file://'+process.cwd()+'/'):new URL('world.json',root);
 const bounds=[-560,-1130,1450,535];
+const buildingSnapshot=read('scripts/ride-building-detail-source.json');
+const buildingInput=JSON.parse(buildingSnapshot);
+if(buildingInput.sha256!==tagsDoc.sha256||buildingInput.snapshot!==tagsDoc.snapshot||buildingInput.license!=='ODbL-1.0'||
+   JSON.stringify(buildingInput.origin)!==JSON.stringify(ORIGIN)||JSON.stringify(buildingInput.bounds)!==JSON.stringify(bounds))
+ throw new Error('Building details must use the pinned OSM source and ride projection');
 if(JSON.stringify(networkInput.bounds)!==JSON.stringify(bounds)||JSON.stringify(networkInput.origin)!==JSON.stringify(ORIGIN))
  throw new Error('Infrastructure extraction must use the same ride bounds and projection');
 const tileSize=240;
@@ -285,6 +291,7 @@ const routes=landmarks.flatMap(a=>landmarks.flatMap(b=>{
  return route?[{from:a.id,to:b.id,...route}]:[];
 }));
 const allRoadLength=roads.reduce((sum,r)=>sum+r.points.slice(1).reduce((s,p,i)=>s+routeDistance(p,r.points[i]),0),0);
+const {buildingParts,report:buildingPartCoverage}=enrichRideBuildings(buildings,places,buildingInput,bounds);
 const outputData={
  version:1,bounds,origin:ORIGIN,tileSize,defaultSpawn:'vidhana',
  source:{attribution,license,url:'https://www.openstreetmap.org/copyright',captured,baseSnapshot,
@@ -292,10 +299,13 @@ const outputData={
    supplement:'osm-way-tags.json.gz',supplementSha256:createHash('sha256').update(supplement).digest('hex'),
    note:'Game coverage, not an administrative boundary. Surface-only flat local datum; no live data, survey heights or real-world navigation.',
    details:'Optional road and building attributes are tagged, except estimated widths/heights and derived minimum floor height. Site perimeters are not building footprints.',
+   buildingDetail:{path:'scripts/ride-building-detail-source.json',source:buildingInput.source,sha256:buildingInput.sha256,
+      extractSha256:createHash('sha256').update(buildingSnapshot).digest('hex'),snapshot:buildingInput.snapshot,
+      note:'OSM building polygons, parts, and available height, color, material and roof attributes. Footprint links use source relation or conservative containment; rendering is architectural reconstruction, not survey or photogrammetry.'},
    infrastructure:{path:'scripts/ride-infrastructure-source.json',source:networkInput.source,sha256:networkInput.sha256,
       extractSha256:createHash('sha256').update(structureSnapshot).digest('hex'),snapshot:networkInput.snapshot,
       note:'Mapped OSM signal positions, not surveyed controller layouts or live phases. Structure heights are illustrative; infrastructure overlays are not drivable.'}},
- roads,buildings,greens,water,places,structures,signals,landmarks,routes,
+ roads,buildings,buildingParts,buildingPartCoverage,greens,water,places,structures,signals,landmarks,routes,
  detailCoverage:{roadLanes:roads.filter(v=>v.lanes).length,roadSurface:roads.filter(v=>v.surface).length,
    roadMaxSpeed:roads.filter(v=>v.maxSpeedKph).length,roadKannada:roads.filter(v=>v.nameKn).length,
    buildingKind:buildings.filter(v=>v.kind&&v.kind!=='yes').length,buildingLevels:buildings.filter(v=>v.levels).length,
@@ -308,4 +318,4 @@ const outputData={
 fs.mkdirSync(new URL('.',output),{recursive:true});
 const payload=JSON.stringify(outputData)+'\n';
 fs.writeFileSync(output,payload);
-console.log(JSON.stringify({bytes:Buffer.byteLength(payload),gzipBytes:gzipSync(payload).length,stats:outputData.stats,detailCoverage:outputData.detailCoverage,landmarks,routes:routes.filter(r=>r.from===outputData.defaultSpawn).map(({from,to,distance})=>({from,to,distance}))},null,2));
+console.log(JSON.stringify({bytes:Buffer.byteLength(payload),gzipBytes:gzipSync(payload).length,stats:outputData.stats,buildingPartCoverage,detailCoverage:outputData.detailCoverage,landmarks,routes:routes.filter(r=>r.from===outputData.defaultSpawn).map(({from,to,distance})=>({from,to,distance}))},null,2));
