@@ -19,4 +19,16 @@ The extractor requires SHA-256 `0213bda88bc54b255f9861ae9201ab83f9d1df337157897f
 
 - Surface-only driving on the existing flat datum; flyovers, tunnels and rail offsets remain illustrative scenery. This does not reproduce local gradients or handle real turn restrictions, temporary closures or live traffic.
 - New western scenery represents mapped **closed-way** footprints, not all building multipolygons. The central world retains its existing detailed building parts and landmark meshes. Tagged heights and materials are used when available; other heights and generic façades are reconstructed, not photogrammetry. See the [State Central Library exterior notes](STATE-CENTRAL-LIBRARY.md).
-- The pilot is a bounded separately loaded world. The renderer keeps nearby GPU chunks active; the pilot does **not** yet fetch arbitrary citywide tiles while riding. Expand the same source-backed graph with streamed districts, check real junctions and grade-separated connectors, and distinguish mapped, modelled and missing exterior details per district before claiming wider coverage.
+- The pilot remains a bounded world: nearby building tiles stream, but the roads still load as one graph. Expand the same source-backed graph with streamed districts, check real junctions and grade-separated connectors, and distinguish mapped, modelled and missing exterior details per district before claiming wider coverage.
+
+## Nearby exterior loading
+
+The West ride starts from [a smaller base package](public/ride/world-west-stream.json) containing the complete road graph, original civic exteriors, signals and terrain polygons. It then requests the nearest versioned building tiles as the rider moves. Up to three tiles are fetched concurrently; distant requests are cancelled, and distant meshes are disposed. Geometry is assembled across frames. The same pre-generated canopy coordinates are retained throughout the ride; they were checked against the full footprint set before packing.
+
+```sh
+# After regenerating world-west.json, pack the publication artifacts:
+node --import tsx scripts/pack-west-scenery.mjs
+node --test ride-scenery-stream.test.mjs
+```
+
+The original complete West data is still available as a [fallback](https://bengaluru2077.vercel.app/play?world=west&scenery=full). Missing or delayed building tiles do not interrupt the bike, signs, or routes. Tiles stream **exteriors**, not the road network; this changes loading behavior, not the district boundary or the fidelity of the source buildings.

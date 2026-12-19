@@ -35,6 +35,7 @@ function StreetDetails({world,close,inspect}:{world:Sector;close:()=>void;inspec
   </div>
   <p className="street-scope">{visible.filter(f=>f.kind==='rail').length} mapped metro segments · {signals.length} mapped signal nodes. Routes stay on the playable surface network.</p>
   {world.coverage&&<p className="street-scope">West expansion · {world.stats.projectedGameAreaKm2} km² map window. Surface roads only. Exteriors use OpenStreetMap outlines and estimated heights where tags are missing.</p>}
+  {world.scenery&&<p className="street-scope">Nearby buildings load as you ride. Routes stay available even if scenery is still loading.</p>}
   <h3>Inspect beyond the ride boundary</h3>
   <ul>{pinnedViews.map(s=><li key={s.osm}><a href={atlasLink(s.lat,s.lon,s.osm,s.kind.includes('underpass'))} target="_blank" rel="noreferrer">{s.name} ↗</a><a className="osm-way" href={`https://www.openstreetmap.org/way/${s.osm}`} target="_blank" rel="noreferrer" aria-label={`OpenStreetMap source for ${s.name}`}>OSM</a></li>)}</ul>
   <h3>Mapped building examples</h3>
@@ -43,7 +44,7 @@ function StreetDetails({world,close,inspect}:{world:Sector;close:()=>void;inspec
 }
 type Display={speed:number;gear:number;rpm:number;edge:boolean;road:string;roadKn:string;nearby:string; progress:number};
 const initial={speed:0,gear:1,rpm:0,edge:false,road:'Central Bengaluru',roadKn:'',nearby:'',progress:0};
-const fill=(el:HTMLCanvasElement,w:Sector,p:BikePose,path?:Point[])=>{
+const fill=(el:HTMLCanvasElement,w:Sector,p:BikePose,path?:Point[],scenery:Sector['buildings']=[])=>{
  const context=el.getContext('2d');if(!context)return;const ctx=context;
  const {width,height}=el;
  const span=260, scale=Math.min(width,height)/span;
@@ -54,7 +55,7 @@ const fill=(el:HTMLCanvasElement,w:Sector,p:BikePose,path?:Point[])=>{
  }
  ctx.lineCap='round';ctx.lineJoin='round';
  const near=([x,z]:Point)=>Math.abs(x-p.x)<182&&Math.abs(z-p.z)<182;
- for(const b of w.buildings){
+ for(const b of [...w.buildings,...scenery]){
   if(!b.rings[0]?.some(near))continue;
   ctx.fillStyle=b.heightBasis==='Sourced'?'#75847c':'#384a43';
   ctx.beginPath();for(const ring of b.rings){
@@ -89,9 +90,12 @@ export default function RideScreen(){
  useEffect(()=>{
   let stop=false,frame=0,cleanup=()=>{};const abort=new AbortController();
   const read=async()=>{
-   const westMode=new URLSearchParams(window.location.search).get('world')==='west';
+   const params=new URLSearchParams(window.location.search),westMode=params.get('world')==='west',full=params.get('scenery')==='full';
    setWest(westMode);
-   const res=await fetch(westMode?'/ride/world-west.json':'/ride/world.json',{signal:abort.signal});if(!res.ok)throw new Error('World data is unavailable.');
+   const worldPath=westMode?(full?'/ride/world-west.json':'/ride/world-west-stream.json'):'/ride/world.json';
+   let res=await fetch(worldPath,{signal:abort.signal});
+   if(!res.ok&&westMode&&!full)res=await fetch('/ride/world-west.json',{signal:abort.signal});
+   if(!res.ok)throw new Error('World data is unavailable.');
    const data:Sector=await res.json();
    if(!data.landmarks.length||!data.roads.length||!data.buildings.length)throw new Error('The riding sector is incomplete.');
    const [{createScene},{createMotorcycle},{createRoadIndex,createRideNavigator},{roadFinish}]=await Promise.all([import('../../ride/scene'),import('../../ride/physics'), import('../../ride/world'),import('../../ride/streetscape')]);
@@ -188,7 +192,7 @@ export default function RideScreen(){
       const dest=data.landmarks.find(s=>s.id===goal);
       const nearby=data.places?.map(place=>({place,d:Math.hypot(p.x-place.x,p.z-place.z)})).filter(x=>x.d<245).sort((a,b)=>a.d-b.d)[0]?.place;
       setPose({speed:Math.round(p.speed*3.6),gear:p.gear,rpm:p.rpm,edge:p.atBoundary,road:nearest?.name||'Central Bengaluru',roadKn:nearest?.nameKn??'',nearby:nearby?.name??'',progress:dest?Math.hypot(dest.x-p.x,dest.z-p.z):0});
-      if(map.current&&shown)fill(map.current,data,p,path);
+      if(map.current&&shown)fill(map.current,data,p,path,render?.sceneryForMap(p.x,p.z));
     }
     }catch{cancelAnimationFrame(frame);setReady(false);setMessage('The ride stopped unexpectedly. Reload the sector to recover.');}
    }

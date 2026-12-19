@@ -2,9 +2,11 @@ import * as T from 'three';
 import type { BikePose } from './physics';
 import type { RideWorld, WorldPoint } from './world';
 import {createRoadIndex} from './world';
-import {civicRoof, closedRing, coversSurfaceStreet, facade, inFootprint, roadFinish, stable} from './streetscape';
+import {civicRoof, closedRing, coversSurfaceStreet, facade, roadFinish} from './streetscape';
 import {addStreetInfrastructure} from './infrastructure';
 import {buildingRoof} from './building-volumes';
+import {buildRideCanopy,type RideTree} from './ride-canopy';
+import {createSceneryStream,distanceToScenery,validSceneryManifest,type SceneryTile} from './scenery-stream';
 import {buildLandmarkFacade,hasLandmarkFacade,landmarkFronts,landmarkMaterial,openAssemblyPortico} from './landmark-facades';
 import {libraryExteriorDimensions} from './library-facade';
 export type Point = WorldPoint;
@@ -96,8 +98,9 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   scene.add(mesh(data,mat));
  }
  landscape(world.greens,0x526b43,.001);landscape(world.water,0x376474,.028);
- type Tree=[number,number,number,number];
- const grid=new Map<string,{x:number,z:number,r:number[],rc:number[],m:number[],b:number[],c:number[],styles:number[],trees:Tree[],g?:T.Group}>();
+ type Tree=RideTree;
+ type ExteriorBatch={b:number[],c:number[],styles:number[]};
+ const grid=new Map<string,ExteriorBatch&{x:number,z:number,r:number[],rc:number[],m:number[],trees:Tree[],g?:T.Group}>();
  const infrastructure=addStreetInfrastructure(world,heightAt);scene.add(infrastructure.group);
  const terrainRoad=createRoadIndex(world);
  const trunkGeometry=new T.CylinderGeometry(.09,.16,1,5);
@@ -178,19 +181,19 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    roadColour(c.rc,color,steps*3);
   }
  }
- for(const b of showing){
-  if(b.parentId===5284317&&[5518183,5518184,5519270,371511883].includes(b.id))continue;
+ function addBuilding(b:Sector['buildings'][number],batch?:ExteriorBatch){
+  if(b.parentId===5284317&&[5518183,5518184,5519270,371511883].includes(b.id))return;
   const rings=b.rings.filter(r=>r.length>=3).map(closedRing);
-  if(!rings.length || (b.kind==='train_station' && coversSurfaceStreet(rings,world.roads)))continue;
+  if(!rings.length || (b.kind==='train_station' && coversSurfaceStreet(rings,world.roads)))return;
   const ctr=rings[0].reduce((p,q)=>[p[0]+q[0]/rings[0].length,p[1]+q[1]/rings[0].length],[0,0]);
   const origin=b.part&&b.parentId!==undefined?sourceAnchor.get((b.parentType??'way')+':'+b.parentId):undefined;
   const dimensions=libraryExteriorDimensions(b);
-  const c=cell(...(origin??[ctr[0],ctr[1]])), y=heightAt(ctr[0],ctr[1]), h=Math.max(.5,Math.min(dimensions.height,350));
+  const c=batch??cell(...(origin??[ctr[0],ctr[1]])), y=heightAt(ctr[0],ctr[1]), h=Math.max(.5,Math.min(dimensions.height,350));
   const floor=y+Math.max(b.part?0:-1,Math.min(dimensions.minHeight??(b.part?0:-1),h-.12));
   const {wall,roof,style}=facade(b);
   const curated=landmarkMaterial(b.id,b.parentId);
   if(curated){wall.setHex(curated.wall);roof.setHex(curated.roof);}
-  if(!b.part&&hasLandmarkFacade(b.id)){
+  if(!batch&&!b.part&&hasLandmarkFacade(b.id)){
    const detailMesh=buildLandmarkFacade(b.id,rings[0],ctr[0],y,ctr[1],h);
    elevationDetails.push(detailMesh);scene.add(detailMesh);
    if(b.id===5284317&&mappedParts.some(p=>p.id===5519270))rings[0]=openAssemblyPortico(rings[0]);
@@ -209,37 +212,45 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   }else for(const tri of T.ShapeUtils.triangulateShape(outline[0],outline.slice(1))){
     const [a,b0,c0]=tri.map(i=>verts[i]);const sign=(b0[0]-a[0])*(c0[1]-a[1])-(b0[1]-a[1])*(c0[0]-a[0]);for(const p of sign>0?[a,c0,b0]:[a,b0,c0])push(p,eaves,roof,0);
   }
-  if(b.id===5284317&&!b.part){
+  if(!batch&&b.id===5284317&&!b.part){
    const x=(77.59070442-world.origin[1])*111195.0802*Math.cos(world.origin[0]*Math.PI/180),z=(world.origin[0]-12.97971161)*111195.0802;
    if(!mappedParts.some(part=>part.parentId===b.id&&['dome','onion'].includes(part.roofShape??''))) {
     heritage=civicRoof(x,z,h,heightAt);scene.add(heritage);
    }
   }
  }
- // A deterministic canopy only inside mapped green polygons, not an inventory
- // of individual trees. Exclude mapped drivable surfaces, water and buildings.
- const footprintGrid=new Map<string,Sector['buildings']>();
- const keyFor=(x:number,z:number)=>Math.floor(x/45)+':'+Math.floor(z/45);
- for(const b of world.buildings){
-  if(b.part&&b.minHeight&&b.minHeight>2)continue;
-  const p=b.rings[0];if(!p.length)continue;
-  const xs=p.map(v=>v[0]),zs=p.map(v=>v[1]);
-  for(let x=Math.floor(Math.min(...xs)/45);x<=Math.floor(Math.max(...xs)/45);x++)
-  for(let z=Math.floor(Math.min(...zs)/45);z<=Math.floor(Math.max(...zs)/45);z++){const k=x+':'+z, arr=footprintGrid.get(k);if(arr)arr.push(b);else footprintGrid.set(k,[b]);}
+ for(const b of showing)addBuilding(b);
+ const streamed=new Map<string,{tile:SceneryTile;data:Sector['buildings'];i:number;batch:ExteriorBatch;m?:T.Mesh}>();
+ const manifest=validSceneryManifest(world.scenery)?world.scenery:undefined;
+ let count=-1;
+ const stream=manifest?createSceneryStream(manifest,{
+  ready:(tile,data)=>streamed.set(tile.id,{tile,data,i:0,batch:{b:[],c:[],styles:[]}}),
+  remove:id=>{
+   const v=streamed.get(id);
+   if(v?.m){v.m.geometry.dispose();v.m.removeFromParent();}
+   streamed.delete(id);
+  },
+ }):undefined;
+ function sceneryForMap(x:number,z:number){
+  if(!stream)return [];
+  return [...streamed.values()].filter(v=>v.m&&distanceToScenery(x,z,v.tile.bounds)<230).flatMap(v=>v.data);
  }
- const waterRings=world.water.map(v=>v.rings);
- for(const green of world.greens){
-  const outer=green.rings[0];if(!outer?.length)continue;
-  const xs=outer.map(p=>p[0]),zs=outer.map(p=>p[1]);const minX=Math.min(...xs),minZ=Math.min(...zs),maxX=Math.max(...xs),maxZ=Math.max(...zs);const rand=stable(green.id);
-  const tries=Math.min(880,Math.round((maxX-minX)*(maxZ-minZ)/270));
-  for(let i=0;i<tries;i++){
-   const p:Point=[minX+rand()*(maxX-minX),minZ+rand()*(maxZ-minZ)];
-   if(p[0]<world.bounds[0]||p[0]>world.bounds[2]||p[1]<world.bounds[1]||p[1]>world.bounds[3]||!inFootprint(p,green.rings)||terrainRoad.isDrivable(...p,-1.8))continue;
-   if((footprintGrid.get(keyFor(...p))??[]).some(b=>inFootprint(p,b.rings))||waterRings.some(r=>inFootprint(p,r)))continue;
-   const c=cell(...p);
-   if(c.trees.length<110)c.trees.push([p[0],p[1],4+rand()*6,Math.floor(rand()*treeColors.length)]);
+ function buildNearbyTiles(x:number,z:number,range:number){
+  if(!stream)return;
+  const budget=performance.now()+2.8;
+  let touched=0,current=0;
+  for(const [d,v] of [...streamed.values()].map(v=>[distanceToScenery(x,z,v.tile.bounds),v] as const).sort((a,b)=>a[0]-b[0])){
+   if(v.m){v.m.visible=d<=range;if(v.m.visible)current++;continue;}
+   if(d>range+135||touched>=48||performance.now()>budget)continue;
+   for(;v.i<v.data.length&&touched<48&&performance.now()<budget;v.i++,touched++)addBuilding(v.data[v.i],v.batch);
+   if(v.i===v.data.length){
+    v.m=mesh(v.batch.b,buildings,v.batch.c,v.batch.styles);v.batch={b:[],c:[],styles:[]};
+    v.m.visible=d<=range;if(v.m.visible)current++;scene.add(v.m);
+   }
   }
+  if(current!==count){count=current;canvas.dataset.sceneryTiles=String(count);}
  }
+ for(const tree of (manifest?.canopy??buildRideCanopy(world,terrainRoad)))cell(tree[0],tree[1]).trees.push(tree);
  buildings.side=T.DoubleSide;
  function mesh(data:number[],mat:T.Material,col?:number[],styles?:number[]){
   const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(data,3));if(col)geo.setAttribute('color',new T.Float32BufferAttribute(col,3));if(styles)geo.setAttribute('facadeStyle',new T.Float32BufferAttribute(styles,1));geo.computeVertexNormals();return new T.Mesh(geo,mat);
@@ -287,6 +298,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  function draw(p:BikePose,dt:number,mode:number,snap=false,braking=false){
   if(ticks++%12===0||snap){
    const fx=lookAtBuilding?.x??p.x,fz=lookAtBuilding?.z??p.z;infrastructure.updateNear(fx,fz,detail);for(const landmark of elevationDetails)landmark.visible=Math.hypot(landmark.position.x-fx,landmark.position.z-fz)<Math.min(detail,360);
+   stream?.update(fx,fz,detail+200);
    const sorted=[...grid.values()].map(c=>[Math.hypot(c.x-fx,c.z-fz),c] as const).sort((a,b)=>a[0]-b[0]);let active=0;
    for(const [dist,c] of sorted){
     const visible=dist<detail, activeNow=visible&&active++<groupLimit;
@@ -294,6 +306,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
     if(c.g){c.g.visible=activeNow;if(dist>detail+size*2){disposeChunk(c.g);c.g.removeFromParent();c.g=undefined;}}
    }
   }
+  buildNearbyTiles(lookAtBuilding?.x??p.x,lookAtBuilding?.z??p.z,detail);
   const {x,y,z,heading}=p,s=Math.sin(heading),c=Math.cos(heading);if(heritage)heritage.visible=(lookAtBuilding?.x??p.x)<400&&(lookAtBuilding?.z??p.z)< -230;bike.root.position.set(x,y,z);bike.root.rotation.order='YXZ';bike.root.rotation.set(p.pitch,-heading,-p.lean);
   bike.front.position.set(0,-.50+p.frontCompression*.35,-.70);bike.rear.position.set(0,-.50+p.rearCompression*.35,.67);bike.front.rotation.y=-p.steer;
   for(const w of bike.wheels)w.rotation.x=-p.wheelAngle;
@@ -315,6 +328,6 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   camera.position.copy(camGoal);camera.lookAt(look);prevMode=mode;
   renderer.render(scene,camera);
  }
- function dispose(){obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();renderer.dispose();}
- return {draw,dispose,setQuality,setWeather,viewBuilding,setColor:(color:string)=>bike.paint.color.set(color)};
+ function dispose(){stream?.dispose();delete canvas.dataset.sceneryTiles;obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();renderer.dispose();}
+ return {draw,dispose,setQuality,setWeather,viewBuilding,sceneryForMap,setColor:(color:string)=>bike.paint.color.set(color)};
 }
