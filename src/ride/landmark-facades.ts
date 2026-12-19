@@ -8,8 +8,8 @@ export const landmarkFronts = {
 type LandmarkId=keyof typeof landmarkFronts;
 export function hasLandmarkFacade(id:number):id is LandmarkId {return id in landmarkFronts;}
 
-const stone={wall:0xb9a688,trim:0xcbb89a,edge:0x98856f,shadow:0x423c32,glass:0x54554c,metal:0xaa8241};
-const court={wall:0xa63f28,trim:0xddbfa4,edge:0x883222,shadow:0x392820,glass:0x473d33,metal:0xb18b61};
+const stone={wall:0xc0af96,trim:0xd8c4a8,edge:0xa79680,shadow:0x524a3b,metal:0xaa8241};
+const court={wall:0xa63f28,trim:0xddbfa4,edge:0x883222,shadow:0x392820,metal:0xb18b61};
 const vOrigin:WorldPoint=[-422,-902];
 
 // Replace the closed OSM portico representation on the *rendered* shell only.
@@ -110,6 +110,13 @@ export function buildLandmarkFacade(id:LandmarkId,ring:WorldPoint[],x:number,y:n
     opening(px,base,pz,w,isCourt?(j===0?7.3:7.45):(j===3?4.6:3.8),isCourt||j>0);
    }
    if(isCourt)box(.40,height-.9,.56,px-len/(count*2)+.33,height*.5,pz,palette.wall);
+   else if(k%2===1){
+    const pier=px-len/(count*2);
+    for(let j=1;j<4;j++){
+     box(.64,5.28,.58,pier,levels[j]+1.32,face(pier)+.26,palette.wall);
+     box(.96,.26,.77,pier,levels[j]+3.98,face(pier)+.29,palette.trim);
+    }
+   }
   }
  }
  if(isCourt){
@@ -143,6 +150,23 @@ export function buildLandmarkFacade(id:LandmarkId,ring:WorldPoint[],x:number,y:n
   // The mapped entry slot is offset west of the footprint center.
   const px=c*(vOrigin[0]-x)-s*(vOrigin[1]-z)-4;
   const dz=s*(vOrigin[0]-x)+c*(vOrigin[1]-z);
+  // The octagonal corner pavilions carry a different façade rhythm
+  // from the long office wings. Place the facing panel on the mapped
+  // short front segment, rather than mirroring guessed coordinates.
+  for(let i=0;i<points.length;i++){
+   const a=points[i],b=points[(i+1)%points.length],u=(a[0]+b[0])/2,v=(a[1]+b[1])/2;
+   const span=Math.abs(a[0]-b[0]);
+   if(Math.abs(u-px)<76||v<dz+46||span<4||span>7.5||Math.abs(a[1]-b[1])>.5)continue;
+   for(const [base,w,h] of [[4.3,2.06,3.24],[10.2,2.12,3.76],[16.3,2.23,3.92],[22.2,2.27,4.48]])opening(u,base,v+.18,w,h,true);
+   for(const y0 of [1.35,8.15,14.12,20.15,26.9,29.26,32.45]){
+    box(span+.24,.38,.78,u,y0,v+.16);
+    box(span,.16,.92,u,y0+.35,v+.16,palette.edge);
+   }
+   for(const offset of [-1.76,1.76]){
+    box(.57,15.8,.64,u+offset,18.5,v+.10,palette.wall);
+    box(.81,.31,.77,u+offset,26.55,v+.16);
+   }
+  }
   const rise=.139,n=45,front=81.6;
   for(let i=0;i<n;i++){
    const a=front-i*.36;
