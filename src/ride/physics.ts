@@ -26,6 +26,7 @@ export type BikeOptions = {
   movementContactAt?:(x:number,z:number,referenceY?:number)=>BikeMovementContact;
   obstacles?: BikeObstacle[];
   preset?: BikePreset;
+  crashes?: boolean;
 };
 
 const presets = {
@@ -128,14 +129,25 @@ export async function createMotorcycle(options: BikeOptions) {
     if (newSpawn && [newSpawn.x, newSpawn.z, newSpawn.heading].every(Number.isFinite) && allowed(newSpawn.x, newSpawn.z)) {
       spawn = { ...newSpawn };
     }
-    body.setTranslation({ x: spawn.x, y: height(spawn.x, spawn.z) + RIDE_HEIGHT, z: spawn.z }, true);
+    return settle(spawn);
+  }
+
+  function recoverHere():BikePose {
+    if(disposed)return next;
+    const p=body.translation();
+    return settle({x:p.x,z:p.z,heading},p.y-RIDE_HEIGHT);
+  }
+
+  function settle(at:BikeSpawn,referenceY?:number):BikePose {
+    const floor=height(at.x,at.z,referenceY);
+    body.setTranslation({x:at.x,y:floor+RIDE_HEIGHT,z:at.z},true);
     body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-    heading = wrap(spawn.heading);
+    heading = wrap(at.heading);
     lean = steer = wheelAngle = frontCompression = rearCompression = throttle = pending = 0;
-    rpm = 1150; gear = 1; grounded = true; atBoundary = backing = false; brakeReverseHold=0; blockedBy=null; blockHold=0; crashed=false; impactSpeed=0; rideSurface='road';
+    rpm = 1150; gear = 1; grounded = true; atBoundary = backing = false; brakeReverseHold=0; blockedBy=null; blockHold=0; crashed=false; impactSpeed=0; rideSurface=contactAt(at.x,at.z,referenceY??floor).surface?.kind??'road';
     pitch = Math.atan2(
-      height(spawn.x + Math.sin(heading) * HALF_WHEELBASE, spawn.z - Math.cos(heading) * HALF_WHEELBASE) -
-      height(spawn.x - Math.sin(heading) * HALF_WHEELBASE, spawn.z + Math.cos(heading) * HALF_WHEELBASE), WHEELBASE);
+      height(at.x + Math.sin(heading) * HALF_WHEELBASE, at.z - Math.cos(heading) * HALF_WHEELBASE,referenceY) -
+      height(at.x - Math.sin(heading) * HALF_WHEELBASE, at.z + Math.cos(heading) * HALF_WHEELBASE,referenceY), WHEELBASE);
     frontLoad = 0.49; brakePressure = 0; tireSlip = 0; gripSteps = 0;
     frontRoadGrip = 1; rearRoadGrip = 1;
     return prev = next = sample();
@@ -271,7 +283,7 @@ export async function createMotorcycle(options: BikeOptions) {
       ? clamp((attempt.surface.curbHeight??(attempt.surface.kind==='divider'?.16:.11))-(rideSurface==='road'?0:contactAt(priorPosition.x,priorPosition.z,referenceY).surface?.curbHeight??0),0,.3):0;
     const strike=attempt&&options.movementContactAt&&(solidBarrier(attemptedBlock)||curb>=.045)
       ? normalSpeed(px,pz,referenceY,priorVelocity.x-(attempt.obstacleVelocity?.[0]??0),priorVelocity.z-(attempt.obstacleVelocity?.[1]??0),attempt,!attemptedBlock):0;
-    if(strike>=(attemptedBlock?SOLID_STRIKE_SPEED:Math.max(5.15,9.15-14*curb))){
+    if(options.crashes!==false&&strike>=(attemptedBlock?SOLID_STRIKE_SPEED:Math.max(5.15,9.15-14*curb))){
       crashed=true;impactSpeed=strike;blockedBy=attemptedBlock;blockHold=.65;
       throttle=0;rpm=0;backing=false;brakeReverseHold=0;lean=(Math.sign(lateral||steer)||1)*1.18;pitch=-.15;brakePressure=1;
       body.setLinvel({x:0,y:0,z:0},true);
@@ -338,7 +350,7 @@ export async function createMotorcycle(options: BikeOptions) {
   }
 
   return {
-    update, recover, clearBrakeReverseHold:()=>{brakeReverseHold=0;},
+    update, recover, recoverHere, clearBrakeReverseHold:()=>{brakeReverseHold=0;},
     getState: () => next,
     setPreset: (name: BikePreset) => { if (Object.prototype.hasOwnProperty.call(presets, name)) preset = name; },
     setSurfaceGrip: (coefficient: number) => { if (Number.isFinite(coefficient)) surfaceGrip = clamp(coefficient, 0.35, 1); },

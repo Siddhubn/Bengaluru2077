@@ -290,3 +290,31 @@ test('traffic crash uses relative approach speed, not road speed alone',async()=
   });
  }
 });
+
+test('no-crash mode prevents wipeouts at a curb or solid obstacle',async()=>{
+ await verifying({crashes:false,movementContactAt:(_x,z)=>z<-50?{blockedBy:'divider',normal:[0,1]}:
+   {blockedBy:null,surface:z<-16?{kind:'divider',curbHeight:.20,normal:[0,1]}:{kind:'road'}},
+   heightAt:(_x,z)=>z<-16?.20:0},bike=>{
+  const p=run(bike,11,accelerate);
+  assert.equal(p.crashed,false);
+  assert.ok(p.z< -35,'direct impact does not leave the rider stuck or in a crash state');
+  assert.ok(p.z> -50,'solid obstacles still stop the bike');
+ });
+});
+
+test('recovery keeps world position, heading and lower/upper deck reference',async()=>{
+ for(const direction of [-1,1]){
+  await verifying({
+    heightAt:(_x,z,referenceY)=>referenceY===undefined&&z<-2?0:direction*Math.min(4,Math.max(0,-z/6)),
+    movementContactAt:()=>({blockedBy:null,surface:{kind:'road'}}),
+  },bike=>{
+   run(bike,4,accelerate);
+   const before=bike.getState(),after=bike.recoverHere();
+   assert.ok(before.z< -9);
+   assert.equal(after.x,before.x);assert.equal(after.z,before.z);
+   assert.ok(Math.abs(after.heading-before.heading)<1e-8);assert.equal(after.speed,0);
+   assert.ok(Math.abs(after.y-before.y)<.43,'selected surface level survived recovery');
+   assert.equal(bike.recover().z,0,'selecting a start can still reset to the saved spawn');
+  });
+ }
+});

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {OPEN_GROUND_Y} from './open-terrain';
 import {getBengaluruClock,getRideLighting} from './bengaluru-clock';
+import type {LiveWeather} from './live-weather';
 import {coveredUnderpass} from './grade-contact';
 import type { BikePose } from './physics';
 import type { RideWorld, WorldPoint } from './world';
@@ -593,12 +594,44 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  function resize(){const {width,height}=canvas.getBoundingClientRect();renderer.setSize(Math.max(1,Math.floor(width)),Math.max(1,Math.floor(height)),false);camera.aspect=width/Math.max(1,height);camera.updateProjectionMatrix();}
  const obs=new ResizeObserver(resize);obs.observe(canvas);setQuality('Auto');
  let weather='Live',lighting=getRideLighting('Live'),sky=new T.Color(), clockUpdated=0, tunnelMix=0;
+ let liveWeather:LiveWeather|undefined, cloudDensity=0, rainClock=0, rainStrength=0;
+ const drops=software?74:170,rainGeo=new T.BufferGeometry(),rainVertices=new Float32Array(drops*6);
+ const rainAttr=new T.BufferAttribute(rainVertices,3).setUsage(T.DynamicDrawUsage);
+ rainGeo.setAttribute('position',rainAttr);
+ const rainMaterial=new T.LineBasicMaterial({color:0xb8d5e2,opacity:.32,transparent:true,depthWrite:false});
+ const rainLines=new T.LineSegments(rainGeo,rainMaterial);scene.add(rainLines);
+ rainLines.visible=false;rainLines.frustumCulled=false;
+ const jitter=(i:number)=>{const s=Math.sin(i*91.417)*32768;return s-Math.floor(s);};
+ function drawRain(x:number,y:number,z:number,dt:number,covered:boolean){
+  rainLines.visible=!covered&&rainStrength>.06;
+  if(!rainLines.visible)return;
+  rainClock+=dt;
+  const wind=weather==='Live'?(liveWeather?.windKph??0):12, drift=Math.min(1.4,wind/21);
+  const bearing=(weather==='Live'?(liveWeather?.windDirectionDeg??270):270)*Math.PI/180;
+  const driftX=-Math.sin(bearing)*drift*.45,driftZ=Math.cos(bearing)*drift*.45;
+  const count=Math.min(drops,Math.round(drops*(.27+.73*rainStrength)));
+  rainGeo.setDrawRange(0,count*2);
+  for(let i=0;i<count;i++){
+   const j=i*6,fx=x+(jitter(i*7+11)-.5)*32, fz=z+(jitter(i*7+13)-.5)*32;
+   const h=y+10-((rainClock*13+jitter(i*7+17)*14)%14),len=.45+.45*rainStrength;
+   rainVertices[j]=fx;rainVertices[j+1]=h;rainVertices[j+2]=fz;
+   rainVertices[j+3]=fx-driftX;rainVertices[j+4]=h+len;rainVertices[j+5]=fz-driftZ;
+  }
+  rainAttr.needsUpdate=true;
+ }
  function refreshSky(){
   const clock=getBengaluruClock();lighting=getRideLighting(weather,clock);
+  const conditions=weather==='Live'?liveWeather:undefined;
+  cloudDensity=T.MathUtils.clamp((conditions?.cloudCoverPct??0)/100,0,1);
+  lighting={...lighting,wet:lighting.wet||!!conditions?.isWet};
+  const rainy=conditions&&['drizzle','rain','thunderstorm'].includes(conditions.condition);
+  rainStrength=weather==='Wet'?.64:rainy?T.MathUtils.clamp(.22+(conditions?.precipitationMm??0)*.32,.18,1):0;
   const night=new T.Color(0x101e35),day=new T.Color(lighting.wet?0x8caaa7:0xb6c8b5);
+  day.lerp(new T.Color(0x9ca6ac),cloudDensity*.62);
   sky=night.lerp(day,lighting.daylight).lerp(new T.Color(0xd19a78),.36*lighting.warmGlow);
   scene.background=sky;fog.color.copy(sky);
-  fog.density=lighting.wet?.0039:.00305-.00095*lighting.daylight;
+  fog.density=conditions?.isFoggy?T.MathUtils.clamp(2.1/Math.max(75,conditions.visibilityM??520),.00235,.021):lighting.wet?.0036+rainStrength*.0014:.00305-.00095*lighting.daylight+cloudDensity*.00045;
+  canvas.dataset.weatherCondition=conditions?.condition??(weather==='Wet'?'rain':'unavailable');
   sun.position.set(...lighting.direction).multiplyScalar(225);
   sun.color.set(0xffefcd).lerp(new T.Color(0xffad77),lighting.warmGlow*.7);
   surfaces.color.set(lighting.wet?0xbfcdd3:0xffffff);surfaces.roughness=lighting.wet?.39:.97;
@@ -608,6 +641,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   canvas.dataset.bengaluruTime=clock.timeLabel;
  }
  function setWeather(value:string){weather=value;refreshSky();}
+ function setLiveWeather(value?:LiveWeather){liveWeather=value;if(weather==='Live')refreshSky();}
  setWeather('Live');
  function draw(p:BikePose,dt:number,mode:number,snap=false,braking=false,playing=true,streetActivity=true){
   if(ticks++%12===0||snap){
@@ -654,7 +688,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const covered=under&&!!deck&&deck.height<-3.85&&coveredUnderpass(deck.road.sourceTag);
   if(Date.now()-clockUpdated>15000)refreshSky();
   tunnelMix+=((covered?1:under?.24:0)-tunnelMix)*(snap?1:1-Math.exp(-Math.min(.1,dt)*3.4));
-  sun.intensity=(.025+(lighting.wet?1.2:2.8)*lighting.directSun)*(1-.91*tunnelMix);
+  sun.intensity=(.025+(lighting.wet?1.2:2.8)*lighting.directSun)*(1-.91*tunnelMix)*(1-cloudDensity*.79);
   ambient.intensity=(.74+(lighting.wet?.91:1.31)*lighting.daylight)*(1-.58*tunnelMix);
   headlight.intensity=(1-lighting.daylight*.96)*12+15*tunnelMix;
   headlight.position.set(x+s*.74,y+.24,z-c*.74);
@@ -670,8 +704,9 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   if(city){canvas.dataset.riderHeading=p.heading.toFixed(4);canvas.dataset.riderHeight=p.y.toFixed(3);canvas.dataset.riderX=p.x.toFixed(2);canvas.dataset.riderZ=p.z.toFixed(2);}
   if(snap||prevMode!==mode)camGoal.copy(desired);else camGoal.lerp(desired,1-Math.exp(-Math.min(dt,.08)*(mode===1?16:7)));
   camera.position.copy(camGoal);camera.lookAt(look);prevMode=mode;
+  drawRain(x,y,z,dt,covered);
   renderer.render(scene,camera);
  }
- function dispose(){life?.dispose();city?.dispose();for(const t of district.values())cleanStreet(t.group);district.clear();for(const d of detailedTiles.values())cleanStreet(d.group);detailedTiles.clear();cutTiles.clear();for(const g of waterChunks.values())cleanStreet(g);waterChunks.clear();stream?.dispose();delete canvas.dataset.sceneryTiles;obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();renderer.dispose();}
- return {draw,dispose,setQuality,setWeather,viewBuilding,sceneryForMap,cityMap,trafficContact:(x:number,z:number,y=0)=>life?.contact(x,z,y)??null,setColor:(color:string)=>bike.paint.color.set(color)};
+ function dispose(){life?.dispose();city?.dispose();for(const t of district.values())cleanStreet(t.group);district.clear();for(const d of detailedTiles.values())cleanStreet(d.group);detailedTiles.clear();cutTiles.clear();for(const g of waterChunks.values())cleanStreet(g);waterChunks.clear();stream?.dispose();delete canvas.dataset.sceneryTiles;obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();rainGeo.dispose();rainMaterial.dispose();renderer.dispose();}
+ return {draw,dispose,setQuality,setWeather,setLiveWeather,viewBuilding,sceneryForMap,cityMap,trafficContact:(x:number,z:number,y=0)=>life?.contact(x,z,y)??null,setColor:(color:string)=>bike.paint.color.set(color)};
 }

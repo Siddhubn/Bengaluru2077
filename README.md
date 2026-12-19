@@ -19,7 +19,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:3000/play?world=central`. Use **W** to accelerate and **S** to brake (hold after stopping to reverse), **A / D** to steer, **C** to change camera, **R** to recover, **M** to toggle the map and **Esc** to pause. Touch controls appear on smaller screens. You can choose among five central locations and highlight a route to another location. Setup offers four handling presets, three rendering scales, simulated day/wet/night and optional engine sound.
+Open `http://localhost:3000/play?world=central`. Use **W** to accelerate and **S** to brake (hold after stopping to reverse), **A / D** to steer, **C** to change camera, **R** to recover in place, **M** to toggle the map and **Esc** to pause. Touch controls appear on smaller screens. You can choose among five central locations and highlight a route to another location. Setup offers four handling presets, three rendering scales, Live Bengaluru time and weather, manual lighting or wet presets, and optional engine sound.
 
 The first district uses real OpenStreetMap surface roads and footprints, with game-estimated dimensions where needed. It is not citywide. The ride uses a flat datum and does not simulate live vehicles, real road friction, flyovers or tunnels. No map-provider keys or guest account are required. See [data and coverage](DATA_SOURCES.md), [physics](PHYSICS.md), [architecture](ARCHITECTURE.md), [testing and performance](PERFORMANCE.md), and [remaining work](STATUS.md).
 
