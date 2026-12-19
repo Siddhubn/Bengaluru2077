@@ -3,7 +3,7 @@ import type {RoadDetail} from './road-detail';
 import {distanceToEdge,featureWidth,nonSurface} from './road-detail';
 import {inFootprint} from './streetscape';
 
-export type GroundRideSurface={kind:'road'|'footpath'|'divider';height:number;curbHeight:number;grip:number;normal?:P;approach?:boolean;edgeDistance?:number};
+export type GroundRideSurface={kind:'road'|'footpath'|'divider'|'ground';height:number;curbHeight:number;grip:number;normal?:P;approach?:boolean;edgeDistance?:number};
 type Strip={a:P;b:P;w:number;n:P;height:number;grip:number};
 export const MAX_ROADSIDE_GAP=4.6;
 const BIN=22;

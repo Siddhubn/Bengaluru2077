@@ -1,20 +1,24 @@
 import {createRoadIndex,type RideWorld,type RideRoad,type RideShape,type RideLandmark,type RoadMatch,type WorldPoint,type WorldBounds,insideRideBounds} from './world';
 import type {Feature} from '../app/buildings/city-scene';
+import {OPEN_GROUND_Y,obstacleIndex} from './open-terrain';
 import {insideCityLimit} from './city-limit';
 import mappedPiers from './metro-piers.json';
 import {metroFootprint,planMetroSupports,type PierRecord} from './metro-supports';
 import {streetForm} from './street-form';
 import {inFootprint} from './streetscape';
 import hebbalLand from './hebbal-landmarks.json';
-import {chooseDriveSurface,gradeHits} from './grade-contact';
+import {chooseDriveSurface,coveredUnderpass,gradeHits} from './grade-contact';
 import {islandSurface,walkingSurfaceIndex,roadsideApproach,MAX_ROADSIDE_GAP,type GroundRideSurface} from './ride-surfaces';
 import {detailObstacle,nonSurface,type DetailTile,type RoadDetail} from './road-detail';
 
 export type StreetRecord=[number,string,number,-1|0|1,number,string,number,string,string,string,number,number,number,WorldPoint[],number[],{tag:string;motor:boolean}?,number[]?];
 export type StreetTile={id:string;version:string;roads:StreetRecord[];walk:StreetRecord[];signals:[number,number,number][];structures:StreetRecord[];land:['water'|'green',WorldPoint[]][]};
 export type ContextTile={id:string;bounds:WorldBounds;roads:RideRoad[];walk:RideRoad[];signals:NonNullable<RideWorld['signals']>;structures:NonNullable<RideWorld['structures']>;greens:RideShape[];water:RideShape[];index:ReturnType<typeof createRoadIndex>;form:ReturnType<typeof streetForm>;metro:ReturnType<typeof planMetroSupports>;walkSurface:ReturnType<typeof walkingSurfaceIndex>};
-export type BuildingTile={id:string;bounds:WorldBounds;features:Feature[]};
+export type BuildingTile={id:string;bounds:WorldBounds;features:Feature[];collision:ReturnType<typeof obstacleIndex>};
 type GradeStart={x:number;z:number;heading:number;wayId:number;nodeId:number;span:number;level:number;label:string};
+type WaterGroup={bounds:WorldBounds;shapes:RideShape[]};
+type WaterRow={id:string;bbox:WorldBounds;rings:WorldPoint[][]};
+type WaterMask={version:number;origin:WorldPoint;source:{sha256:string;boundaryRelation:number;license:string};polygons:WaterRow[]};
 type Index={gradeStarts?:GradeStart[];version:string;tileSize:number;origin:WorldPoint;bounds:WorldBounds;tiles:string[]};
 const SHAPE=/^-?\d{1,3}_-?\d{1,3}$/;
 export const tileKey=(x:number,z:number,size:number)=>Math.floor(x/size)+'_'+Math.floor(z/size);
@@ -58,14 +62,33 @@ export function decodeStreetTile(raw:StreetTile,id:string,index:Pick<Index,'vers
    structures,index:roadIndex,form,metro};
 }
 export async function createCityStream(parent:AbortSignal){
- const index=await getJson<Index>('/api/ride-city?rev=hebbal-ramp',parent);
+ const index=await getJson<Index>('/api/ride-city?rev=city-underpasses',parent);
  if(index.version!=='20261201-v2'||index.tileSize!==600||!Array.isArray(index.tiles)||index.tiles.length>6000||
     !index.tiles.every(t=>typeof t==='string'&&SHAPE.test(t))||index.origin[0]!==12.9716||index.origin[1]!==77.5946)throw Error('Bengaluru road index is unavailable.');
  const roads=new Map<string,ContextTile>(),buildings=new Map<string,BuildingTile>(), roadIds=new Set(index.tiles);
  const loads=new Map<string,AbortController>(),cooldown=new Map<string,number>();let buildingIds=new Set<string>(),detailIds=new Set<string>(),serial=0,closed=false,nextManifest=0,nextDetail=0,tick=0;
  const details=new Map<string,DetailTile>(),detailBlocks=new Map<string,RoadDetail[]>(),detailWalk=new Map<string,ReturnType<typeof walkingSurfaceIndex>>();
  const shared=new AbortController();
- const dispose=()=>{closed=true;shared.abort();for(const c of loads.values())c.abort();loads.clear();roads.clear();buildings.clear();details.clear();detailBlocks.clear();detailWalk.clear();cooldown.clear();parent.removeEventListener('abort',dispose);};
+ const waterGroups=new Map<string,WaterGroup>();let waterIndex:ReturnType<typeof obstacleIndex>|undefined,nextWater=0,waterFailed=false;
+ function refreshWater(){
+  if(closed||waterIndex||performance.now()<nextWater)return;
+  nextWater=performance.now()+7500;
+  void getJson<WaterMask>('/ride/open-water.json',shared.signal).then(m=>{
+   if(m.version!==1||m.source.boundaryRelation!==7902476||m.source.license!=='ODbL-1.0'||m.source.sha256!=='0213bda88bc54b255f9861ae9201ab83f9d1df337157897fe2c2507f03ca3544'||
+      m.origin[0]!==index.origin[0]||m.origin[1]!==index.origin[1]||!Array.isArray(m.polygons)||m.polygons.length>4000)throw Error('Water mask provenance mismatch');
+   if(closed)return;
+   const shapes=m.polygons.map((r,i)=>{
+    const shape:RideShape={id:i,kind:'water',rings:r.rings};
+    const [x,z,u,v]=r.bbox,key=tileKey((x+u)/2,(z+v)/2,600),g=waterGroups.get(key);
+    if(g){g.shapes.push(shape);g.bounds=[Math.min(g.bounds[0],x),Math.min(g.bounds[1],z),Math.max(g.bounds[2],u),Math.max(g.bounds[3],v)];}
+    else waterGroups.set(key,{bounds:r.bbox.slice() as WorldBounds,shapes:[shape]});
+    return shape;
+   });
+   waterIndex=obstacleIndex(shapes);waterFailed=false;
+  }).catch(()=>{waterFailed=true;});
+ }
+ refreshWater();
+ const dispose=()=>{closed=true;shared.abort();for(const c of loads.values())c.abort();loads.clear();roads.clear();buildings.clear();details.clear();detailBlocks.clear();detailWalk.clear();waterGroups.clear();waterIndex=undefined;cooldown.clear();parent.removeEventListener('abort',dispose);};
  if(parent.aborted)dispose();else parent.addEventListener('abort',dispose,{once:true});
  function refreshBuildingIndex(){
   if(closed||buildingIds.size||performance.now()<nextManifest)return;
@@ -86,7 +109,7 @@ export async function createCityStream(parent:AbortSignal){
  }
  refreshDetailIndex();
  async function getRoad(id:string,signal:AbortSignal){
-  const raw=await getJson<StreetTile>('/api/ride-city?rev=hebbal-ramp&tile='+id,signal);
+  const raw=await getJson<StreetTile>('/api/ride-city?rev=city-underpasses&tile='+id,signal);
   const decoded=decodeStreetTile(raw,id,index);
   if(!signal.aborted&&!closed){roads.set(id,decoded);serial++;}
  }
@@ -95,7 +118,7 @@ export async function createCityStream(parent:AbortSignal){
  }
  function update(x:number,z:number,heading:number,speed:number,force=false){
   if(closed)return;
-  refreshBuildingIndex();refreshDetailIndex();
+  refreshBuildingIndex();refreshDetailIndex();refreshWater();
   const now=performance.now();if(!force&&now-tick<160)return;tick=now;
   const anticipation=Math.min(230,Math.max(50,speed*6)),ax=x+Math.sin(heading)*anticipation,az=z-Math.cos(heading)*anticipation;
   const wantRoad=nearby(roadIds,600,x,z,630).map(p=>({...p,distance:Math.min(p.distance,boxDistance(ax,az,tileBox(p.id,600))+50)})).sort((a,b)=>a.distance-b.distance);
@@ -115,7 +138,7 @@ export async function createCityStream(parent:AbortSignal){
     if(!own.signal.aborted&&!closed){details.set(id,r);detailBlocks.set(id,r.features.filter(f=>['median','guard_rail','jersey_barrier','bollard'].includes(f.kind)));detailWalk.set(id,walkingSurfaceIndex([],[],r.features));}
    }):getJson<{id:string;buildings:Feature[]}>('/api/buildings?tile='+id,own.signal).then(r=>{
     if(r.id!==id||!Array.isArray(r.buildings)||r.buildings.length>25000)throw Error('Invalid building tile');
-    if(!own.signal.aborted&&!closed)buildings.set(id,{id,bounds:tileBox(id,1200),features:r.buildings});
+    if(!own.signal.aborted&&!closed)buildings.set(id,{id,bounds:tileBox(id,1200),features:r.buildings,collision:obstacleIndex(r.buildings)});
    });
    void p.catch(()=>{if(!closed&&(!own.signal.aborted||own.signal.reason==='timeout'))cooldown.set(key,performance.now()+3800);}).finally(()=>{clearTimeout(timer);loads.delete(key);});
   };
@@ -203,6 +226,38 @@ export async function createCityStream(parent:AbortSignal){
   if(Math.hypot(hebbalLand.lake.x-x,hebbalLand.lake.z-z)<900&&inFootprint([x,z],hebbalLand.lake.rings as WorldPoint[][]))return;
   return access;
  }
+ function buildingCoverage(x:number,z:number){
+  if(!buildingIds.size)return 'loading';
+  const check=nearby(buildingIds,1200,x,z,48);
+  return check.some(({id})=>!buildings.has(id))?(check.some(({id})=>cooldown.has('b'+id))?'retry':'loading'):'loaded';
+ }
+ function buildingAt(x:number,z:number,y:number){
+  for(const tile of buildings.values()){
+   // The footprint index itself is spatially bounded. OSM buildings can
+   // straddle tiles because each has a single representative-point owner.
+   const hit=tile.collision(x,z,y);
+   if(hit)return hit;
+  }
+  return undefined;
+ }
+ function waterAt(x:number,z:number){
+  if(waterIndex)return !!waterIndex(x,z);
+  if(Math.hypot(hebbalLand.lake.x-x,hebbalLand.lake.z-z)<900&&inFootprint([x,z],hebbalLand.lake.rings as WorldPoint[][]))return true;
+  for(const tile of roads.values())if(tile.water.some(w=>inFootprint([x,z],w.rings)))return true;
+  return false;
+ }
+ function waterCoverage(){return waterIndex?'loaded':waterFailed?'retry':'loading';}
+ function openTrenchAt(x:number,z:number){
+  for(const tile of roads.values())if(boxDistance(x,z,tile.bounds)<36&&gradeHits(tile.structures,x,z,.15).some(
+   h=>h.height<-.48&&!(h.height< -3.85&&coveredUnderpass(h.road.sourceTag))))return true;
+  return false;
+ }
+ function citySurfaceAt(x:number,z:number,y?:number,pad=0):ReturnType<typeof rideSurfaceAt>{
+  const mapped=rideSurfaceAt(x,z,y,pad);
+  if(mapped)return mapped;
+  if(Math.abs(y??0)>1.02||!insideCityLimit(x,z)||buildingCoverage(x,z)!=='loaded'||waterCoverage()!=='loaded'||groundStatus(x,z)!=='loaded'||waterAt(x,z)||openTrenchAt(x,z))return;
+  return {kind:'ground',height:OPEN_GROUND_Y,curbHeight:0,grip:.63};
+ }
  function contactMetro(x:number,z:number){
   for(const tile of roads.values())if(boxDistance(x,z,tile.bounds)<38&&tile.metro.some(p=>metroFootprint(p,x,z)))return true;
   return false;
@@ -214,7 +269,7 @@ export async function createCityStream(parent:AbortSignal){
   const ids=nearby(roadIds,600,x,z,65);
   return ids.some(({id})=>!roads.has(id))?(ids.some(({id})=>cooldown.has('r'+id))?'retry':'loading'):'loaded';
  }
- return {bounds:index.bounds,roads,buildings,details,prime,update,dispose,nearestRoad,isDrivable,sampleSurface,rideSurfaceAt,nearbyDetails,contactDetail,contactMetro,groundStatus,boundaryStatus,insideCity:insideCityLimit,gradeStarts:index.gradeStarts??[],get serial(){return serial;},get buildingsReady(){return buildingIds.size>0;}};
+ return {bounds:index.bounds,roads,buildings,details,prime,update,dispose,nearestRoad,isDrivable,sampleSurface,rideSurfaceAt,citySurfaceAt,buildingAt,buildingCoverage,waterAt,waterGroups,waterCoverage,openTrenchAt,nearbyDetails,contactDetail,contactMetro,groundStatus,boundaryStatus,insideCity:insideCityLimit,gradeStarts:index.gradeStarts??[],get serial(){return serial;},get buildingsReady(){return buildingIds.size>0;}};
 }
 export type CityStream=Awaited<ReturnType<typeof createCityStream>>;
 const SEEDS:[string,string,string,number,number][]=[
