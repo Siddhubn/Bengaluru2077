@@ -74,4 +74,3 @@ if __name__=='__main__':
     a=argparse.ArgumentParser(description=__doc__)
     a.add_argument('old',type=Path);a.add_argument('new',type=Path)
     x=a.parse_args();check(x.old,x.new)
-

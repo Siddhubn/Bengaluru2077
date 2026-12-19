@@ -1,5 +1,5 @@
 # State Central Library exterior
-[Inspect the Library in the ride](https://bengaluru2077.vercel.app/play?building=52032473)
+[Inspect the Library in the ride](https://namooru-rcb.vercel.app/play?building=52032473)
 
 - The footprint (OpenStreetMap way 52032473), terrain reference, tagged height and ten mapped roof/structural footprints are unchanged. Three unusually tall front roof-part tags are retained in the source data but rendered with the shallower gables and small finial visible in the photographs (rendering estimates only). The game layers authored procedural masonry, the raised entrance and steps, paired columns, a central pediment, matching window divisions, and rounded rear-wall detail onto that footprint.
 - The new exterior uses one batched mesh and no photo textures, map requests, new libraries, or building interiors. Dimensions for the stairs, trim, openings and columns are reference-informed approximations, not survey measurements. The inspection camera faces the front from the library grounds; a one-way street passes to the west, but the original directed route graph does not reach that exact near-wall viewpoint from the default starts.

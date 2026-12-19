@@ -277,4 +277,3 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('old',type=Path);p.add_argument('new',type=Path);p.add_argument('pbf',type=Path)
     a=p.parse_args();pack(a.old,a.new,a.pbf)
-

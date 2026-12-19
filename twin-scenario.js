@@ -16,7 +16,7 @@ export function validateSketch(kind,points){
   return points.length>=2&&measurePath(points).totalM>=1;
 }
 export function encodeScenario(sketches){
-  return {type:'FeatureCollection',name:'Bengaluru 2077 hypothetical concepts',features:sketches.map(({kind,points})=>{
+  return {type:'FeatureCollection',name:'namooru-RCB hypothetical concepts',features:sketches.map(({kind,points})=>{
     const coords=points.map(({lat,lon})=>[lon,lat]);
     return {type:'Feature',properties:{kind,name:names[kind],classification:'Hypothetical'},
       geometry:{type:kinds[kind],coordinates:kind==='park'?[[...coords,coords[0]]]:kind==='station'?coords[0]:coords}};
