@@ -31,10 +31,18 @@ const sections={
  * colliders, or geography requests. Relative grade is visualization only. */
 export function addStreetInfrastructure(world:RideWorld, heightAt:(x:number,z:number)=>number){
  const group=new T.Group();group.name='Mapped road structures and traffic signals';
- const verts:number[]=[],colors:number[]=[];
+ const chunkSize=210;
+ const chunks=new Map<string,{x:number,z:number,verts:number[],colors:number[],mesh?:T.Mesh}>();
+ const chunk=(x:number,z:number)=>{
+   const a=Math.floor(x/chunkSize),b=Math.floor(z/chunkSize),key=a+':'+b;
+   let data=chunks.get(key);
+   if(!data){data={x:(a+.5)*chunkSize,z:(b+.5)*chunkSize,verts:[],colors:[]};chunks.set(key,data);}
+   return data;
+ };
  const tri=(a:Point3,b:Point3,c:Point3,t:T.Color)=>{
-  verts.push(...a,...b,...c);
-  for(let i=0;i<3;i++)colors.push(t.r,t.g,t.b);
+  const out=chunk((a[0]+b[0]+c[0])/3,(a[2]+b[2]+c[2])/3);
+  out.verts.push(...a,...b,...c);
+  for(let i=0;i<3;i++)out.colors.push(t.r,t.g,t.b);
  };
  const quad=(a:Point3,b:Point3,c:Point3,d:Point3,t:T.Color)=>{
   tri(a,b,c,t);tri(a,c,d,t);
@@ -123,11 +131,17 @@ export function addStreetInfrastructure(world:RideWorld, heightAt:(x:number,z:nu
  // Data remains visible on the minimap even when a pole cannot be placed
  // safely beside a matched surface centreline.
  for(const s of world.signals??[])signal(s);
- const g=new T.BufferGeometry();
- g.setAttribute('position',new T.Float32BufferAttribute(verts,3));
- g.setAttribute('color',new T.Float32BufferAttribute(colors,3));
- g.computeVertexNormals();
  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.84,side:T.DoubleSide});
- group.add(new T.Mesh(g,mat));
- return {group,underground,dispose(){g.dispose();mat.dispose();}};
+ for(const c of chunks.values()){
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(c.verts,3));
+  g.setAttribute('color',new T.Float32BufferAttribute(c.colors,3));
+  g.computeVertexNormals();
+  c.mesh=new T.Mesh(g,mat);group.add(c.mesh);
+ }
+ return {group,underground,updateNear(x:number,z:number,dist:number){
+  for(const c of chunks.values())if(c.mesh)c.mesh.visible=Math.hypot(c.x-x,c.z-z)<dist+2*chunkSize;
+ },dispose(){
+  for(const c of chunks.values())c.mesh?.geometry.dispose();mat.dispose();
+ }};
 }

@@ -235,6 +235,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  setWeather('Day');
  function draw(p:BikePose,dt:number,mode:number,snap=false,braking=false){
   if(ticks++%12===0||snap){
+   infrastructure.updateNear(p.x,p.z,detail);
    const sorted=[...grid.values()].map(c=>[Math.hypot(c.x-p.x,c.z-p.z),c] as const).sort((a,b)=>a[0]-b[0]);let active=0;
    for(const [dist,c] of sorted){
     const visible=dist<detail, activeNow=visible&&active++<groupLimit;
