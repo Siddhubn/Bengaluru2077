@@ -48,6 +48,7 @@ export type RideRoute = {
   nodeIds: number[]; wayIds: number[];
 };
 export type RideWorld = {
+  coverage?: {region: string; build:string; buildingsWithHeight:number; surfaceOnly:boolean; topology:string; limits:string};
   version: 1; bounds: WorldBounds; origin: [number, number]; tileSize: number;
   defaultSpawn: string; roads: RideRoad[]; buildings: RideBuilding[]; buildingParts?: RideBuilding[]; buildingPartCoverage?: RideBuildingPartCoverage; greens: RideShape[];
   water: RideShape[]; places?: RidePlace[]; structures?: RideStructure[]; signals?: RideSignal[]; landmarks: RideLandmark[]; routes: RideRoute[];

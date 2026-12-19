@@ -34,6 +34,7 @@ function StreetDetails({world,close,inspect}:{world:Sector;close:()=>void;inspec
    <span><i className="signal-dot"/>Mapped signals</span>
   </div>
   <p className="street-scope">{visible.filter(f=>f.kind==='rail').length} mapped metro segments · {signals.length} mapped signal nodes. Routes stay on the playable surface network.</p>
+  {world.coverage&&<p className="street-scope">West expansion · {world.stats.projectedGameAreaKm2} km² map window. Surface roads only. Exteriors use OpenStreetMap outlines and estimated heights where tags are missing.</p>}
   <h3>Inspect beyond the ride boundary</h3>
   <ul>{pinnedViews.map(s=><li key={s.osm}><a href={atlasLink(s.lat,s.lon,s.osm,s.kind.includes('underpass'))} target="_blank" rel="noreferrer">{s.name} ↗</a><a className="osm-way" href={`https://www.openstreetmap.org/way/${s.osm}`} target="_blank" rel="noreferrer" aria-label={`OpenStreetMap source for ${s.name}`}>OSM</a></li>)}</ul>
   <h3>Mapped building examples</h3>
@@ -83,11 +84,14 @@ export default function RideScreen(){
  const canvas=useRef<HTMLCanvasElement>(null),map=useRef<HTMLCanvasElement>(null),cmd=useRef<Command>(()=>{}), settings=useRef(defaults),buttons=useRef(new Set<string>());
  const [attempt,retry]=useState(0),[world,setWorld]=useState<Sector|null>(null),[message,setMessage]=useState('Loading world and physics…'),[ready,setReady]=useState(false);
  const [pose,setPose]=useState<Display>(initial),[camera,setCamera]=useState(0),[paused,setPaused]=useState(false),[mapShown,showMap]=useState(true);
+ const [west,setWest]=useState(false);
  const [garage,showGarage]=useState(false),[mapDetails,showDetails]=useState(false),[landmarkView,setLandmarkView]=useState(''),[places,setPlaces]=useState<string>(''),[destination,setDestination]=useState(''),[route,setRoute]=useState<string>(''),[prefs,setPrefs]=useState(defaults),[audio,setAudio]=useState(false);
  useEffect(()=>{
   let stop=false,frame=0,cleanup=()=>{};const abort=new AbortController();
   const read=async()=>{
-   const res=await fetch('/ride/world.json',{signal:abort.signal});if(!res.ok)throw new Error('World data is unavailable.');
+   const westMode=new URLSearchParams(window.location.search).get('world')==='west';
+   setWest(westMode);
+   const res=await fetch(westMode?'/ride/world-west.json':'/ride/world.json',{signal:abort.signal});if(!res.ok)throw new Error('World data is unavailable.');
    const data:Sector=await res.json();
    if(!data.landmarks.length||!data.roads.length||!data.buildings.length)throw new Error('The riding sector is incomplete.');
    const [{createScene},{createMotorcycle},{createRoadIndex,createRideNavigator},{roadFinish}]=await Promise.all([import('../../ride/scene'),import('../../ride/physics'), import('../../ride/world'),import('../../ride/streetscape')]);
@@ -200,8 +204,8 @@ export default function RideScreen(){
  const touch=(action:string,label:string,symbol:string)=><button type="button" aria-label={label} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);buttons.current.add(action);}} onPointerUp={()=>buttons.current.delete(action)} onPointerCancel={()=>buttons.current.delete(action)} onLostPointerCapture={()=>buttons.current.delete(action)}>{symbol}</button>;
  return <div className="ride" onPointerDown={e=>{if(e.target===canvas.current)canvas.current?.focus();}}>
   <canvas ref={canvas} className="ride-canvas" aria-label="Interactive three-dimensional motorcycle view" tabIndex={0}/>
-  <section className="sector-tag"><p className="hud-label"><span className="dot"/> FREE RIDE · CENTRAL SECTOR</p><h1>{pose.road}</h1>{pose.roadKn&&<p className="road-kannada" lang="kn">{pose.roadKn}</p>}{pose.nearby&&<p className="road-nearby">Near {pose.nearby}</p>}<small>{prefs.weather==='Wet'?'Simulated wet road':prefs.weather==='Night'?'Simulated night':'OSM roads · interpreted scenery'}</small></section>
-  <div className="ride-actions"><button onClick={()=>cmd.current('camera')} disabled={!ready}>Camera: {cameraLabels[camera]}</button><button onClick={()=>cmd.current('map')} disabled={!ready} aria-pressed={mapShown}>Map</button><button onClick={()=>{showGarage(false);showDetails(!mapDetails);}} aria-expanded={mapDetails} disabled={!ready}>Street details</button><button onClick={()=>{showDetails(false);showGarage(!garage);}} aria-expanded={garage} disabled={!ready}>Setup</button><button onClick={()=>cmd.current('pause')} disabled={!ready}>{paused?'Resume':'Pause'}</button></div>
+  <section className="sector-tag"><p className="hud-label"><span className="dot"/> FREE RIDE · {west?'MAJESTIC EXPANSION':'CENTRAL SECTOR'}</p><h1>{pose.road}</h1>{pose.roadKn&&<p className="road-kannada" lang="kn">{pose.roadKn}</p>}{pose.nearby&&<p className="road-nearby">Near {pose.nearby}</p>}<small>{prefs.weather==='Wet'?'Simulated wet road':prefs.weather==='Night'?'Simulated night':'OSM roads · interpreted scenery'}</small></section>
+  <div className="ride-actions"><a className="sector-link" href={west?'/play':'/play?world=west'}>{west?'Central only':'Ride to Majestic'}</a><button onClick={()=>cmd.current('camera')} disabled={!ready}>Camera: {cameraLabels[camera]}</button><button onClick={()=>cmd.current('map')} disabled={!ready} aria-pressed={mapShown}>Map</button><button onClick={()=>{showGarage(false);showDetails(!mapDetails);}} aria-expanded={mapDetails} disabled={!ready}>Street details</button><button onClick={()=>{showDetails(false);showGarage(!garage);}} aria-expanded={garage} disabled={!ready}>Setup</button><button onClick={()=>cmd.current('pause')} disabled={!ready}>{paused?'Resume':'Pause'}</button></div>
   {mapDetails&&world&&ready&&<StreetDetails world={world} close={()=>showDetails(false)} inspect={id=>{showDetails(false);cmd.current('building',String(id));}}/>}
   {garage&&ready&&<section className="ride-setup" aria-label="Ride setup">
    <label>Handling<select aria-label="Handling" value={prefs.handling} onChange={e=>cmd.current('handling',e.target.value)}><option value="balanced">Balanced</option><option value="arcade">Arcade</option><option value="simulation">Simulation-inspired</option><option value="assisted">Assisted</option></select></label>
