@@ -1,5 +1,21 @@
 **[Watch City Signal live](https://siddhubn.github.io/Bengaluru2077/)** · **[Open the interactive atlas](https://siddhubn.github.io/Bengaluru2077/?view=explore)**
 
+## Motorcycle free ride: Central Bengaluru
+
+The Next.js application adds a guest motorcycle ride while preserving the original Digital Twin Explorer and nine-chapter City Signal film. The [existing GitHub Pages demo](https://siddhubn.github.io/Bengaluru2077/) still serves the atlas and film. It does not serve the Next.js rider.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open `http://localhost:3000/play`. Use **W / S** to accelerate and brake, **A / D** to steer, **C** to change camera, **R** to recover, **M** to toggle the map and **Esc** to pause. Touch controls appear on smaller screens. You can choose among five central locations and highlight a route to another location. Setup offers four handling presets, three rendering scales, simulated day/wet/night and optional engine sound.
+
+The first district uses real OpenStreetMap surface roads and footprints, with game-estimated dimensions where needed. It is not citywide. The ride uses a flat datum and does not simulate live vehicles, real road friction, flyovers or tunnels. No map-provider keys or guest account are required. See [data and coverage](DATA_SOURCES.md), [physics](PHYSICS.md), [architecture](ARCHITECTURE.md), [testing and performance](PERFORMANCE.md), and [remaining work](STATUS.md).
+
+Run `npm test`, `npm run typecheck` and `npm run build` before deployment. Node.js 24 was used for verification. For the production app use a Next.js-compatible host; keep the static demo on GitHub Pages.
+
+
 # Bengaluru 2077
 
 Watch Bengaluru assemble layer by layer in a nine-chapter, 125-second film rendered in your browser. Follow the streets of Whitefield and MG Road, look across the metro network and Ulsoor Lake, then approach a detailed exterior of Vidhana Soudha. Pause, scrub, or leave the film and explore the same map.

@@ -1,0 +1,8 @@
+# First-sector browser checks
+`npm test` passed 44 test cases, including four OSM surface/road-graph tests, six fixed-step physics tests, and existing atlas/film regression tests. `npm run build` passed in Node.js 24.24.0.
+ 
+Single recorded local run: headless Chromium 140.0.7339.0, Linux x86-64 cloud VM, software WebGL (ANGLE/SwiftShader), 1,280 × 800 viewport, 0.58 software rendering scale, Auto quality. First visible speed HUD after navigation: 2.94 s. Throttle reached 24 km/h; braking stopped at 0. During the sampled five-second interval, median requestAnimationFrame interval was 200 ms and p95 was 367 ms (24 samples). The recorder was on. This is a low throughput software stress case, not a GPU forecast or any 60 FPS claim. No hardware mobile or sustained-session benchmark has been run.
+ 
+The map JSON is 451,230 bytes (about 117 KB gzip); the ride first fetches the whole compact disk sector. Rendering creates and retains bounded local mesh groups. Rapier compatibility embeds WASM in a lazily loaded JS chunk (~4.2 MiB raw), not in the home shell. There is no external map call. The larger legacy city files load separately only when the relevant screens are used.
+ 
+Evidence from the actual browser: [chase](ride-evidence/central-chase.jpg), [rider](ride-evidence/central-rider.jpg), [touch layout](ride-evidence/central-mobile.jpg), [recorded ride](ride-evidence/central-ride.mp4). The original atlas baseline retained its existing static entry point and was also captured before migration testing. To reproduce, serve the production build and run `python verify-ride.py` with Playwright installed; use `RIDE_RECORD=1` when its FFmpeg package is installed.
