@@ -17,8 +17,9 @@ const pinnedViews=[
  {name:'Millers Road Underpass',lat:12.99456,lon:77.59594,osm:143364234,kind:'Road underpass'},
 ] as const;
 function atlasLink(lat:number,lon:number,way:number,underground=false){return `/atlas/index.html?view=explore&lat=${lat}&lon=${lon}&distance=430&polar=0.93&feature=way%2F${way}${underground?'&cutaway=1':''}`;}
-const buildingNames:Record<number,string>={372861582:'UB Tower complex',373431282:'Concorde, UB City'};
+const buildingNames:Record<number,string>={52058543:'Bengaluru General Post Office',372861582:'UB Tower complex',373431282:'Concorde, UB City'};
 const buildingName=(b:{id:number;name?:string})=>buildingNames[b.id]??b.name??'Mapped building';
+const referenceExteriors=new Set([5284317,446900,52032473,52058543]);
 const buildingShowcase=[5284317,446900,3366845,52032473,52058543,372861582,373431282,1124083558];
 function StreetDetails({world,close,inspect}:{world:Sector;close:()=>void;inspect:(id:number)=>void}){
  const structures=world.structures??[], signals=world.signals??[];
@@ -39,7 +40,8 @@ function StreetDetails({world,close,inspect}:{world:Sector;close:()=>void;inspec
   <h3>Inspect beyond the ride boundary</h3>
   <ul>{pinnedViews.map(s=><li key={s.osm}><a href={atlasLink(s.lat,s.lon,s.osm,s.kind.includes('underpass'))} target="_blank" rel="noreferrer">{s.name} ↗</a><a className="osm-way" href={`https://www.openstreetmap.org/way/${s.osm}`} target="_blank" rel="noreferrer" aria-label={`OpenStreetMap source for ${s.name}`}>OSM</a></li>)}</ul>
   <h3>Mapped building examples</h3>
-  <ul className="building-views">{buildingShowcase.flatMap(id=>world.buildings.filter(b=>b.id===id&&!b.part)).map(b=><li key={b.id}><div><a href={`https://www.openstreetmap.org/${b.sourceType??'way'}/${b.id}`} target="_blank" rel="noreferrer">{buildingName(b)} ↗</a><small>{world.buildingParts?.some(p=>p.parentId===b.id)?'Mapped building parts':b.heightBasis==='Sourced'?'Tagged height':'Estimated height'}</small></div><button aria-label={`View ${buildingName(b)} in the ride`} onClick={()=>inspect(b.id)}>View</button></li>)}</ul>
+  <p>Photo-referenced exteriors are hand-modeled. Other buildings use mapped outlines and available height and roof tags, with estimated details where needed.</p>
+  <ul className="building-views">{buildingShowcase.flatMap(id=>world.buildings.filter(b=>b.id===id&&!b.part)).map(b=><li key={b.id}><div><a href={`https://www.openstreetmap.org/${b.sourceType??'way'}/${b.id}`} target="_blank" rel="noreferrer">{buildingName(b)} ↗</a><small>{referenceExteriors.has(b.id)?'Photo-referenced exterior':world.buildingParts?.some(p=>p.parentId===b.id)?'Mapped building parts':b.heightBasis==='Sourced'?'Tagged height':'Estimated height'}</small></div><button aria-label={`View ${buildingName(b)} in the ride`} onClick={()=>inspect(b.id)}>View</button></li>)}</ul>
  </section>;
 }
 type Display={speed:number;gear:number;rpm:number;edge:boolean;road:string;roadKn:string;nearby:string; progress:number};
