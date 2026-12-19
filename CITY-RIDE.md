@@ -34,3 +34,9 @@ The [OSM sidewalk](https://wiki.openstreetmap.org/wiki/Key:sidewalk), [crossing]
 python scripts/pack-city-street-detail.py /path/to/pinned-karnataka.pbf data/ride-street-detail
 python scripts/pack-ride-city.py /path/to/pinned-karnataka.pbf data/ride-city
 ```
+
+## Metro supports, median planting and road contact
+
+- The ride now reserves the city-limit warning for the pinned mapped municipal polygon. A divider, Metro pier, ordinary paved edge, traffic or a pending/unavailable tile has its own message. The message follows the attempted wheel movement and clears once the bike backs away.
+- The [Indiranagar Metro start](https://bengaluru2077.vercel.app/play?start=indiranagar-metro) has 34 source-tagged pier locations across both adjacent tiles. The [Metro support inventory](METRO-PIERS.md) explains which positions came from OpenStreetMap, what was modeled from typical elevated construction, and which construction assets were excluded. Plinths, pier caps and bearings show the deck-to-ground connection; no hidden foundation dimensions are represented as surveyed.
+- Wider, clearly separated median beds get low shrubs and occasional flowers. Narrow separators stay paved; break points are still open wherever the mapped streets connect. This is representative landscaping, not a survey of individual plants. BBMP's [city-road guidance](https://data-opencity.sgp1.cdn.digitaloceanspaces.com/Documents/Recent/Bengaluru-BBMP-Guidelines-for-construction-and-maintenance-of-city-roads-2009.pdf#page=27) informs the low-planting approach.

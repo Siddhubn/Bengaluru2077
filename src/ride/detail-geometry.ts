@@ -1,6 +1,7 @@
 import * as T from 'three';
 import type {WorldPoint} from './world';
 import {featureWidth,nonSurface,type RoadDetail} from './road-detail';
+import {medianFurniture} from './street-furniture';
 export type DetailBatch={surface:number[];colors:number[];paint:number[];counts:Record<string,number>};
 type RoadMatch={x:number;z:number;distance:number;a:WorldPoint;b:WorldPoint;road:{id:number;width:number}};
 type Match=(x:number,z:number,r:number)=>RoadMatch|null;
@@ -30,6 +31,9 @@ export function streetDetailGeometry(features:RoadDetail[],nearest:Match,onPavem
   if(f.kind==='median'&&f.rings&&f.rings[0]?.length>=3){
    const rings=f.rings,verts=rings.flat(),vectors=rings.map(r=>r.map(p=>new T.Vector2(...p)));
    for(const indices of T.ShapeUtils.triangulateShape(vectors[0],vectors.slice(1)))for(const i of indices)point(verts[i],.20,out.surface,tone.island);
+   if(!/asphalt|concrete|paving/.test(f.tags.surface??'')&&!f.tags.kerb?.includes('lowered')&&rings.length===1){
+    medianFurniture({positions:out.surface,colors:out.colors},rings[0],'mapped');
+   }
    for(const ring of rings)for(let i=0;i<ring.length;i++)shape(ring[i],ring[(i+1)%ring.length],.17,.22,tone.kerb,.02);
   }else if(f.kind==='zebra'){
    if(f.type==='node'&&f.pairedWay)continue;
