@@ -43,6 +43,11 @@ test('the server gate covers Ride, legacy atlas, public files and APIs',()=>{
    assert.equal(proxy(new NextRequest(base+p)).status,401,p);
   }
   assert.equal(proxy(new NextRequest(base+'/access')).headers.get('x-middleware-next'),'1');
+  for(const p of ['/manifest.webmanifest','/pwa/icon-192.png','/pwa-sw.js']){
+   assert.equal(proxy(new NextRequest(base+p)).headers.get('x-middleware-next'),'1',p);
+   assert.notEqual(proxy(new NextRequest(base+p,{method:'POST'})).headers.get('x-middleware-next'),'1',p);
+  }
+  assert.equal(proxy(new NextRequest(base+'/pwa/not-public',{headers:{'sec-fetch-mode':'same-origin',accept:'image/png'}})).status,401);
   const cookie='__Host-namooru_access='+mintAccessSession(keys);
   assert.equal(proxy(new NextRequest(base+'/play',{headers:{cookie}})).headers.get('x-middleware-next'),'1');
   assert.notEqual(proxy(new NextRequest(base+'/play',{headers:{cookie:cookie+'x'}})).headers.get('x-middleware-next'),'1');

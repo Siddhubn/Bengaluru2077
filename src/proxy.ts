@@ -1,9 +1,11 @@
 import {NextResponse,type NextRequest} from 'next/server';
+import {isPublicInstallFile} from './pwa/public-files';
 import {accessCookie,accessEnabled,getAccessKeys,privateHeaders,safeAccessNext,verifyAccessSession} from './auth/site-access';
 
 export function proxy(request:NextRequest){
  const path=request.nextUrl.pathname;
  if(path==='/access'||path==='/access/')return NextResponse.next();
+ if(isPublicInstallFile(path,request.method))return NextResponse.next();
  if(!accessEnabled())return NextResponse.next();
  const keys=getAccessKeys();
  const secure=request.nextUrl.protocol==='https:'||process.env.VERCEL==='1';
