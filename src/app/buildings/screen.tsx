@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useRef,useState,type PointerEvent,type KeyboardEvent,type FormEvent} from 'react';
+import {flatScene} from './flat-scene';
 import {cityScene,validManifest,type Manifest,type View,type Status,type Feature,type Point} from './city-scene';
 
 const start:View={x:0,z:0,span:2650,flat:false};
@@ -21,8 +22,9 @@ function inside(ring:Point[],x:number,z:number){
  return hit;
 }
 export default function BuildingsScreen(){
- const canvas=useRef<HTMLCanvasElement>(null),engine=useRef<ReturnType<typeof cityScene>|null>(null);
+ const canvas=useRef<HTMLCanvasElement>(null),flatCanvas=useRef<HTMLCanvasElement>(null),engine=useRef<ReturnType<typeof cityScene>|null>(null);
  const [meta,setMeta]=useState<Manifest|null>(null),[error,setError]=useState(''),[attempt,retry]=useState(0);
+ const [fallback,setFallback]=useState(false);
  const [view,setView]=useState<View>(start),[status,setStatus]=useState<Status>({shown:0,loading:0,failed:0,overview:false});
  const [chosen,choose]=useState<Feature|null>(null),[message,setMessage]=useState(''),[location,setLocation]=useState('');
  const vref=useRef(view),pointers=useRef(new Map<number,{x:number;y:number}>()),drag=useRef(0);
@@ -42,23 +44,32 @@ export default function BuildingsScreen(){
  useEffect(()=>{
   const ac=new AbortController();setError('');let app:ReturnType<typeof cityScene>|undefined;
   fetch('/api/buildings',{signal:ac.signal}).then(async r=>{if(!r.ok)throw Error('The building index did not load.');const m=await r.json();if(!validManifest(m))throw Error('The building index format is invalid.');if(ac.signal.aborted)return;setMeta(m);
-   if(!canvas.current)return;
-   try{app=cityScene(canvas.current,m,setStatus,choose);}catch{throw Error('WebGL is unavailable. Enable hardware acceleration and try again.');}
+   if(!canvas.current||!flatCanvas.current)return;
+   let flat=false;
+   try{
+    if(!canvas.current.getContext('webgl2'))throw Error('WebGL is unavailable');
+    app=cityScene(canvas.current,m,setStatus,choose);
+   }catch{
+    app=flatScene(flatCanvas.current,m,setStatus,choose);
+    flat=true;
+   }
+   setFallback(flat);
+   if(flat){vref.current={...vref.current,flat:true};setView(vref.current);}
    const p=new URLSearchParams(window.location.search),lat=p.get('lat'),lon=p.get('lon');
    if(lat&&lon){
     const c=toWorld(m.origin,Number(lat),Number(lon));
-    if(permitted(m,c.x,c.z)){vref.current={...start,...c};setView(vref.current);}
+    if(permitted(m,c.x,c.z)){vref.current={...start,...c,flat};setView(vref.current);}
    }
    engine.current=app;app.viewTo(vref.current);
   }).catch(e=>{if(!ac.signal.aborted)setError(e instanceof Error?e.message:'The building index did not load.');});
   return()=>{ac.abort();app?.destroy();engine.current=null;};
  },[attempt]);
  useEffect(()=>{
-  const c=canvas.current;if(!c)return;
+  const c=fallback?flatCanvas.current:canvas.current;if(!c)return;
   const wheel=(e:WheelEvent)=>{e.preventDefault();const delta=e.deltaMode===1?e.deltaY*16:e.deltaY;const q=vref.current;change({...q,span:q.span*Math.exp(Math.max(-280,Math.min(280,delta))*.0017)});};
   c.addEventListener('wheel',wheel,{passive:false});return()=>c.removeEventListener('wheel',wheel);
  // eslint-disable-next-line react-hooks/exhaustive-deps
- },[meta]);
+ },[meta,fallback]);
  function jump(lat:number,lon:number){
   if(!meta||!Number.isFinite(lat)||!Number.isFinite(lon)){setMessage('Enter a latitude and longitude, for example 12.9716, 77.5946.');return;}
   const c=toWorld(meta.origin,lat,lon);
@@ -66,7 +77,7 @@ export default function BuildingsScreen(){
   setMessage(''); change({...vref.current,...c,span:2450});
  }
  function submit(e:FormEvent){e.preventDefault();const match=/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(location);jump(match?Number(match[1]):NaN,match?Number(match[2]):NaN);}
- function overview(){if(meta){const [w,n,e,s]=meta.bounds,a=(canvas.current?.clientWidth??700)/Math.max(1,canvas.current?.clientHeight??430);change({...vref.current,x:(w+e)/2,z:(n+s)/2,span:1.08*Math.max(s-n,(e-w)/Math.max(.4,a)),flat:true});}}
+ function overview(){if(meta){const [w,n,e,s]=meta.bounds,c=fallback?flatCanvas.current:canvas.current,a=(c?.clientWidth??700)/Math.max(1,c?.clientHeight??430);change({...vref.current,x:(w+e)/2,z:(n+s)/2,span:1.08*Math.max(s-n,(e-w)/Math.max(.4,a)),flat:true});}}
  const zoom=(ratio:number)=>change({...vref.current,span:vref.current.span*ratio});
  function onKey(e:KeyboardEvent<HTMLCanvasElement>){
   const q=vref.current,d=q.span*.12;
@@ -95,12 +106,13 @@ export default function BuildingsScreen(){
    <div className="cb-tools">
     <label htmlFor="cb-jump">Jump to an area</label><select id="cb-jump" disabled={!meta} value="" onChange={e=>{const p=areas.find(([name])=>name===e.target.value);if(p)jump(p[1],p[2]);}}><option value="" disabled>Choose an area</option>{areas.map(([name])=><option key={name}>{name}</option>)}</select>
     <form onSubmit={submit}><label htmlFor="cb-geo">Coordinates</label><input id="cb-geo" placeholder="12.9716, 77.5946" value={location} onChange={e=>setLocation(e.target.value)} disabled={!meta}/><button disabled={!meta}>Go</button></form>
-    <div className="cb-switch"><button onClick={overview} disabled={!meta}>City overview</button><button type="button" onClick={()=>change({...vref.current,flat:!vref.current.flat})} aria-pressed={view.flat} disabled={!meta}>{view.flat?'Switch to 3D':'Top-down view'}</button></div>
+    <div className="cb-switch"><button onClick={overview} disabled={!meta}>City overview</button>{!fallback&&<button type="button" onClick={()=>change({...vref.current,flat:!vref.current.flat})} aria-pressed={view.flat} disabled={!meta}>{view.flat?'Switch to 3D':'Top-down view'}</button>}</div>
    </div>
    {message&&<p className="cb-message" role="status">{message}</p>}
    <div className="cb-stage">
-    <canvas ref={canvas} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onKeyDown={onKey} tabIndex={0} aria-label="Interactive city building map" aria-describedby="cb-map-help"/>
-    <div className="cb-hud" aria-hidden="true"><span><b>↑</b> NORTH</span><span>{latlon?`${latlon[0].toFixed(4)}, ${latlon[1].toFixed(4)}`:'—'}</span></div>
+    <canvas hidden={fallback} ref={canvas} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onKeyDown={onKey} tabIndex={0} aria-label="Interactive city building map" aria-describedby="cb-map-help"/>
+    <canvas hidden={!fallback} ref={flatCanvas} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onKeyDown={onKey} tabIndex={0} aria-label="Interactive 2D city building map" aria-describedby="cb-map-help"/>
+    <div className="cb-hud" aria-hidden="true"><span><b>↑</b> NORTH{fallback?' · 2D MAP':''}</span><span>{latlon?`${latlon[0].toFixed(4)}, ${latlon[1].toFixed(4)}`:'—'}</span></div>
     <div className="cb-zoom"><button type="button" aria-label="Zoom in" disabled={!meta} onClick={()=>zoom(.75)}>+</button><button type="button" aria-label="Zoom out" disabled={!meta} onClick={()=>zoom(1.33)}>−</button></div>
     <div className="cb-current" role="status">{error?'Map unavailable':!meta?'Loading Bengaluru…':status.overview?'City overview · zoom in for buildings':status.loading?`Loading nearby buildings… · ${fmt(status.shown)} drawn`:`${fmt(status.shown)} building outlines and parts drawn nearby`}</div>
     {(error||status.failed>0)&&<div className="cb-retry"><p>{error||'Some nearby tiles did not load.'}</p><button onClick={()=>error?retry(n=>n+1):engine.current?.retry()}>Try again</button></div>}
