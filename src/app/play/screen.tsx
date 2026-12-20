@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
+import {cityRideContact} from '../../ride/city-ride-contact';
 import Link from 'next/link';
 import {createRideSound} from '../../ride/sound';
 import {detectRideDevice,touchDriveInputs,usesTouchControls,type DriveAction,type RideControlMode} from '../../ride/input-device';
@@ -185,24 +186,9 @@ export default function RideScreen(){
    cleanup=()=>render?.dispose();
    const sim=await createMotorcycle({spawn,crashes:false,roadster:true,
     heightAt:(x,z,y)=>city?city.citySurfaceAt(x,z,y,.75)?.height??y??0:heightAt(x,z),
-    movementContactAt:(x,z,y)=>{
-     if(!city)return {blockedBy:geo.isDrivable(x,z)?null:'road-edge'};
-     if(!city.insideCity(x,z))return {blockedBy:'city-limit'};
-     const surface=city.citySurfaceAt(x,z,y);
-     const ground=!surface?.grade&&Math.abs(surface?.height??y??0)<=.48;
-     if(ground&&city.contactDetail(x,z,0,true))return {blockedBy:'divider'};
-     if(ground&&city.contactMetro(x,z))return {blockedBy:'metro-support'};
-     if((surface?.height??y??0)>-.85&&city.buildingAt(x,z,surface?.height??y??0))return {blockedBy:'building'};
-     if(!surface){
-      if(!ground&&city.sampleSurface(x,z,y,.9)?.grade)return {blockedBy:'rail-guard'};
-      if(ground&&city.waterAt(x,z))return {blockedBy:'water'};
-      if(ground&&city.openTrenchAt(x,z))return {blockedBy:'rail-guard'};
-      const coverage=city.groundStatus(x,z), buildings=city.buildingCoverage(x,z), water=city.waterCoverage();
-      return {blockedBy:coverage==='retry'||buildings==='retry'||water==='retry'?'unavailable':coverage==='loading'||buildings==='loading'||water==='loading'?'loading':'road-edge'};
-     }
-     const vehicle=settings.current.street==='On'?render?.trafficContact(x,z,surface.height):null;
-     return vehicle?{surface,blockedBy:'traffic',obstacleVelocity:vehicle}:{surface,blockedBy:null};
-    },
+    movementContactAt:(x,z,y)=>city
+     ?cityRideContact(city,x,z,y,(tx,tz,ty)=>settings.current.street==='On'?render?.trafficContact(tx,tz,ty):null)
+     :{blockedBy:geo.isDrivable(x,z)?null:'road-edge'},
     surfaceGripAt:(x,z,y)=>{
      const g=city?.sampleSurface(x,z,y,.3)?.grade;if(g)return roadFinish({kind:g.road.className}).grip;
      if(city&&!city.isDrivable(x,z,-.04)&&city.rideSurfaceAt(x,z,y)?.approach)return .72;

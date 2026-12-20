@@ -121,7 +121,13 @@ def extract(pbf):
             except ValueError:
                 continue
             entrance_seen.add(i)
-            entrances.append(dict(id=i,at=pos,ref=(t.get('ref') or t.get('loc_ref') or '')[:5],elevator=t.get('highway')=='elevator'))
+            ref=t.get('ref') or t.get('loc_ref') or ''
+            # A few interchange nodes use the corridor name for ref; sign the
+            # mapped physical gate letter, not a potentially unopen line.
+            if not re.fullmatch(r'[A-Z][0-9]?',ref):
+                match=re.match(r'^([A-Z][0-9]?)\s*:', t.get('name',''))
+                ref=match[1] if match else ''
+            entrances.append(dict(id=i,at=pos,ref=ref,elevator=t.get('highway')=='elevator'))
         stations.append(dict(id=rid,name=label,kn=kn,reference=REFERENCES.get(rid),bodies=list(points_by_level.values()),entrances=entrances))
     # Assign a shared interchange polygon to its closest track.
     footprints=defaultdict(list)

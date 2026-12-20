@@ -13,6 +13,7 @@ import {chooseDriveSurface,coveredUnderpass,gradeHits} from './grade-contact';
 import {islandSurface,walkingSurfaceIndex,roadsideApproach,MAX_ROADSIDE_GAP,type GroundRideSurface} from './ride-surfaces';
 import {detailObstacle,nonSurface,type DetailTile,type RoadDetail} from './road-detail';
 import {speedHumpHeight} from './speed-humps';
+import {rideMetroBuildingCollider} from './metro-station-clearance';
 
 export type StreetRecord=[number,string,number,-1|0|1,number,string,number,string,string,string,number,number,number,WorldPoint[],number[],{tag:string;motor:boolean}?,number[]?];
 export type StreetTile={id:string;version:string;roads:StreetRecord[];walk:StreetRecord[];signals:[number,number,number][];structures:StreetRecord[];land:['water'|'green',WorldPoint[]][]};
@@ -181,7 +182,7 @@ export async function createCityStream(parent:AbortSignal){
     if(r.id!==id||!Array.isArray(r.buildings)||r.buildings.length>25000)throw Error('Invalid building tile');
     if(!own.signal.aborted&&!closed){
      const features=r.buildings.filter(isAboveGroundBuilding);
-     buildings.set(id,{id,bounds:tileBox(id,1200),features,collision:obstacleIndex(features)});
+     buildings.set(id,{id,bounds:tileBox(id,1200),features,collision:obstacleIndex(features.map(rideMetroBuildingCollider))});
     }
    });
    void p.catch(()=>{if(!closed&&(!own.signal.aborted||own.signal.reason==='timeout'))cooldown.set(key,performance.now()+3800);}).finally(()=>{clearTimeout(timer);loads.delete(key);});
@@ -342,6 +343,9 @@ export const cityLandmarks:RideLandmark[]=SEEDS.map(([id,name,nameKn,lat,lon])=>
  const scale=Math.PI*6371008.8/180;
  return {id,name,nameKn,x:(lon-77.5946)*scale*Math.cos(12.9716*Math.PI/180),z:(12.9716-lat)*scale,heading:0,nodeId:0,wayId:0,road:name,clearRun:0};
 });
+// Fourth Cross Road approaches the mapped station from its street-facing side.
+cityLandmarks.push({id:'indiranagar-station-front',name:'Indiranagar · Metro station approach',nameKn:'ಇಂದಿರಾನಗರ ಮೆಟ್ರೋ',
+ x:4796.70,z:-716,heading:-.04,nodeId:0,wayId:59358759,road:'4th Cross Road',clearRun:25});
 // 15 metres upstream of the first mapped hump on southbound Convent Road.
 cityLandmarks.push({id:'convent-humps',name:'Convent Road · mapped speed humps',nameKn:'ಕಾನ್ವೆಂಟ್ ರಸ್ತೆ',
  x:866.735,z:281.93,heading:2.7616,nodeId:0,wayId:23029281,road:'Convent Road',clearRun:90});
