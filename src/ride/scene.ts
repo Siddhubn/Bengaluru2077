@@ -1,3 +1,4 @@
+import {bridgeSection,roadBridge,safeRoadPier,sameLevelSeam} from './road-viaduct';
 import * as T from 'three';
 import {OPEN_GROUND_Y} from './open-terrain';
 import {getBengaluruClock,getRideLighting} from './bengaluru-clock';
@@ -319,7 +320,11 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
     quad([a[0],y0,a[1]],[b[0],y0,b[1]],[b[0],end,b[1]],[a[0],end,a[1]],pillarTone);
    }
   };
+  const bridges=t.structures.filter(roadBridge);
+  const capStone=new T.Color(0xb1a897),fascia=new T.Color(0x96958a),footingShade=new T.Color(0x696862),jointShade=new T.Color(0x535653);
+  const clearBase=(x:number,z:number,pad:number)=>!!city&&!city.isDrivable(x,z,-pad)&&!t.water.some(w=>inFootprint([x,z],w.rings))&&!inFootprint([x,z],hebbalLand.lake.rings as Point[][]);
   for(const f of t.structures){
+   const br=roadBridge(f);
    const positive=f.height>0,grade=f.profile;
    // Keep mapped motor underpasses visible even when source portals do
    // not provide a safe ride profile. The lane remains non-drivable.
@@ -340,7 +345,11 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
      if(candidate<distance){
       const u=(candidate-start)/n,cx=a[0]+dx*u,cz=a[1]+dz*u, cy=ny+(nz-ny)*u;
       if(city&&section)for(const b of planHebbalBent(cx,cz,cy,dx,dz,f.width,(x,z,r)=>!city.isDrivable(x,z,-r)&&!t.water.some(w=>inFootprint([x,z],w.rings))&&!inFootprint([x,z],hebbalLand.lake.rings as Point[][])))cast(b);
-      else if(city&&!city.isDrivable(cx,cz,-1.1))support(cx,cz,cy,dx/n,dz/n);
+      else if(br&&safeRoadPier(clearBase,cx,cz,dx,dz,width)&&(cy>=6.3||clearBase(cx,cz,Math.min(2,width)))){
+       // Restrained concrete head beam under the tapered road girder.
+       support(cx,cz,cy-.62,dx/n,dz/n);
+       cast({type:'cap',center:[cx,cy-1.09,cz],dimensions:[Math.min(3.3,width*.8),.46,1.18],yaw:Math.atan2(dx,dz)});
+      }else if(!br&&city&&!city.isDrivable(cx,cz,-1.1))support(cx,cz,cy,dx/n,dz/n);
      }
     }
     const at=(end:boolean,k:number,lift=0):P3=>{const c=end?b:a;return [c[0]+dz*k/n,(end?nz:ny)+lift,c[1]-dx*k/n];};
@@ -362,14 +371,27 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
       }
      }
      if(grade&&Math.min(ny,nz)<-.09&&!roof)openings.push({a,b,w:width+.08});
-    }else if(section){
+    }else if(br){
+     const from=bridgeSection(width,ny,!!section),to=bridgeSection(width,nz,!!section);
      for(const side of [-1,1]){
-      const s=side*width, w=side*section.web;
-      quad(at(false,s,.005),at(true,s,.005),at(true,w,section.underside),at(false,w,section.underside),tone);
-      quad(at(false,s,.04),at(true,s,.04),at(true,s,section.railTop),at(false,s,section.railTop),tone);
-      quad(at(false,s-.12,section.railTop),at(true,s-.12,section.railTop),at(true,s+.12,section.railTop),at(false,s+.12,section.railTop),rails);
+      const k=side*width, aEdge=at(false,k), bEdge=at(true,k);
+      quad(aEdge,bEdge,at(true,side*to.web,to.bottom),at(false,side*from.web,from.bottom),fascia);
+      if((from.parapet>.04||to.parapet>.04)&&
+        !sameLevelSeam(f,bridges,(aEdge[0]+bEdge[0])*.5,(aEdge[2]+bEdge[2])*.5,(ny+nz)*.5)){
+       const ja=Math.max(0,from.parapet-.095),jb=Math.max(0,to.parapet-.095);
+       const ka=k+side*.15,kb=k+side*.15;
+       quad(at(false,k,.034),at(true,k,.034),at(true,k,jb+.034),at(false,k,ja+.034),tone);
+       quad(at(false,ka,-.035),at(true,kb,-.035),at(true,kb,to.parapet+.034),at(false,ka,from.parapet+.034),fascia);
+       quad(at(false,k,ja+.034),at(true,k,jb+.034),at(true,k+side*to.cap,to.parapet+.034),at(false,k+side*from.cap,from.parapet+.034),capStone);
+      }
      }
-     quad(at(false,-section.web,section.underside),at(true,-section.web,section.underside),at(true,section.web,section.underside),at(false,section.web,section.underside),pillarTone);
+     quad(at(false,-from.web,from.bottom),at(true,-to.web,to.bottom),at(true,to.web,to.bottom),at(false,from.web,from.bottom),footingShade);
+     const seam=f.startPortal&&i===1?0:f.endPortal&&i===f.points.length-1?1:undefined;
+     if(seam!==undefined&&n>.25){
+      const delta=Math.min(.07/n,.24),u=seam?1-delta:0,v=seam?1:delta;
+      const jb=(q:number,k:number):P3=>[a[0]+dx*q+dz*k/n,ny+(nz-ny)*q+.045,a[1]+dz*q-dx*k/n];
+      quad(jb(u,-width),jb(v,-width),jb(v,width),jb(u,width),jointShade);
+     }
     }else if(metro){
      // Precast segmental box silhouette: deck flange over tapered web,
      // underslung soffit, continuous service walk and guard at track level.
