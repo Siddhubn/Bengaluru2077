@@ -1,4 +1,13 @@
+import {bridgeSection,roadBridge,sameLevelSeam} from './road-viaduct';
+import {planRoadBents,flyoverStyle,flyoverFinish,flyoverDetailStations,type RoadSolid} from './road-bents';
+import {createInfrastructureMaterial} from './infrastructure-material';
+import {addUnderpassVisuals,type UnderpassVisualRun} from './underpass-visuals';
+import {underpassHasRoof,underpassRuns} from './underpass-runs';
 import * as T from 'three';
+import {OPEN_GROUND_Y} from './open-terrain';
+import {getBengaluruClock,getRideLighting} from './bengaluru-clock';
+import type {LiveWeather} from './live-weather';
+import {coveredUnderpass,gradeHits} from './grade-contact';
 import type { BikePose } from './physics';
 import type { RideWorld, WorldPoint } from './world';
 import {createRoadIndex} from './world';
@@ -10,45 +19,35 @@ import {buildRideCanopy,type RideTree} from './ride-canopy';
 import {createSceneryStream,distanceToScenery,validSceneryManifest,type SceneryTile} from './scenery-stream';
 import {buildLandmarkFacade,hasLandmarkFacade,landmarkFronts,landmarkMaterial,openAssemblyPortico} from './landmark-facades';
 import {libraryExteriorDimensions} from './library-facade';
+import {boxDistance,tileBox,tileKey,type CityStream,type BuildingTile,type ContextTile} from './city-stream';
+import {streetDetailGeometry} from './detail-geometry';
+import {isHebbalMotorDeck} from './hebbal-geometry';
+import hebbalLand from './hebbal-landmarks.json';
+import {drawMetroViaduct,metroDeckNeighbors,metroTrack} from './metro-viaduct';
+import {metroDeckHeight} from './metro-deck-profile';
+import {createMetroTrainModel} from './metro-train-model';
+import {createMetroTraffic,type MetroTrainPose} from './metro-traffic';
+import {medianFurniture,metroFurniture,type StreetFurniture} from './street-furniture';
+import {streetLife} from './street-life';
+import {createPlayerMotorcycle} from './vehicle-models';
+import type {TrafficQuality} from './vehicle-lod';
+import type {Feature} from '../app/buildings/city-scene';
 export type Point = WorldPoint;
 export type Sector = RideWorld;
-function motorcycle(){
- const root=new T.Group(), front=new T.Group(), rear=new T.Group();
- const paint=new T.MeshStandardMaterial({color:'#e8a34d',roughness:.37,metalness:.39});
- const dark=new T.MeshStandardMaterial({color:0x161a18,roughness:.78});
- const alloy=new T.MeshStandardMaterial({color:0x768785,metalness:.72,roughness:.37});
- const lamp=new T.MeshStandardMaterial({color:0xffedc2,emissive:0xffd58a,emissiveIntensity:1.3});
- const tail=new T.MeshStandardMaterial({color:0xe64828,emissive:0xf32716,emissiveIntensity:.7});
- function box(parent:T.Group,m:T.Material,w:number,h:number,d:number,x:number,y:number,z:number,rot=0){
-  const o=new T.Mesh(new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.rotation.x=rot;parent.add(o);return o;
- }
- const tank=new T.Mesh(new T.SphereGeometry(1,18,11),paint);tank.scale.set(.26,.23,.42);tank.position.set(0,.25,-.17);root.add(tank);
- box(root,paint,.30,.15,.53,0,.13,.60,-.12);box(root,dark,.24,.09,.52,0,.22,.44);box(root,alloy,.32,.37,.36,0,-.17,.04);
- box(root,dark,.31,.11,.54,0,-.31,.35);box(root,alloy,.09,.09,.88,.20,-.27,.33);box(root,tail,.22,.073,.059,0,.18,.88);
- box(front,lamp,.24,.13,.10,0,.27,-.22);box(front,dark,.77,.042,.044,0,.45,.03);
- for (const x of [-.15,.15]) box(front,alloy,.044,.62,.044,x,-.12,.03,-.15);
- const wheels:[T.Group,T.Group]=[new T.Group(),new T.Group()];
- for(const [i,holder] of [front,rear].entries()){
-   const spin=wheels[i];const tyre=new T.Mesh(new T.TorusGeometry(.282,.052,9,28),dark);tyre.rotation.y=Math.PI/2;spin.add(tyre);
-   const rim=new T.Mesh(new T.TorusGeometry(.226,.019,6,24),alloy);rim.rotation.y=Math.PI/2;spin.add(rim);
-   for(let j=0;j<5;j++) {const spoke=box(spin,alloy,.020,.45,.024,0,0,0);spoke.rotation.x=Math.PI*j/5;}
-   holder.add(spin);root.add(holder);
- }
- const riderBody=new T.Mesh(new T.SphereGeometry(.33,12,8),new T.MeshStandardMaterial({color:0x212b28,roughness:.87}));
- riderBody.scale.set(.76,1.16,.63);riderBody.position.set(0,.59,.21);riderBody.rotation.x=.30;root.add(riderBody);
- const helmet=new T.Mesh(new T.SphereGeometry(.165,14,10),dark);helmet.position.set(0,.98,.04);root.add(helmet);
- box(root,alloy,.235,.081,.10,0,.99,-.08,.15);for(const x of [-.22,.22]){box(root,dark,.14,.47,.17,x,.04,.24,-.58);box(root,dark,.12,.31,.12,x*.88,.55,-.06,.74);}
- return {root,front,rear,wheels,paint,tail};
-}
-export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:number,z:number)=>number){
+export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:number,z:number)=>number,city?:CityStream){
  const renderer=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
  const scene=new T.Scene();renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;
  const gl=renderer.getContext(), debug=gl.getExtension('WEBGL_debug_renderer_info');
  const software=!!debug&&/swiftshader|llvmpipe|software/i.test(String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)));
  const camera=new T.PerspectiveCamera(61,1,.06,1050);const fog=new T.FogExp2(0x99aba0,.0021);scene.fog=fog;
  const sun=new T.DirectionalLight(0xffe9b2,3.0);sun.position.set(-190,150,-110);scene.add(sun);
+ const headlight=new T.SpotLight(0xffe5b2,0,44,Math.PI*.17,.64,1.65);scene.add(headlight,headlight.target);
+ const tunnelFill=new T.PointLight(0xe6b971,0,20,1.45);scene.add(tunnelFill);
+
  const ambient=new T.HemisphereLight(0xc9e3d4,0x726657,2.15);scene.add(ambient);
- const surfaces=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.97,side:T.DoubleSide});
+ const structureFinish=createInfrastructureMaterial();
+ const concreteMaterial=structureFinish.material;
+ const surfaces=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.97,side:T.DoubleSide,polygonOffset:!!city,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
  surfaces.onBeforeCompile=shader=>{
   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vAsphalt;').replace('#include <begin_vertex>','#include <begin_vertex>\nvAsphalt=position.xz;');
   shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vAsphalt;').replace('#include <color_fragment>',`#include <color_fragment>
@@ -59,7 +58,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   diffuseColor.rgb *= 1.0 + (grain-.5)*.14*fade + asphaltTone*.034;
   `);
  };
- const marking=new T.MeshBasicMaterial({color:0xcec7a4,side:T.DoubleSide});
+ const marking=new T.MeshBasicMaterial({color:0xcec7a4,side:T.DoubleSide,polygonOffset:!!city,polygonOffsetFactor:-2,polygonOffsetUnits:-4});
  const buildings=new T.MeshStandardMaterial({vertexColors:true,roughness:.9});
  buildings.onBeforeCompile=shader=>{
   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nattribute float facadeStyle; varying float vFacade; varying vec3 vRidePosition; varying vec3 vRideNormal;').replace('#include <begin_vertex>','#include <begin_vertex>\nvRidePosition=position; vRideNormal=normal; vFacade=facadeStyle;');
@@ -82,12 +81,40 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
       diffuseColor.rgb=mix(diffuseColor.rgb*(1.+sills*.12),windowBase,xx*yy*.88);
     }`);
  };
- const [minX,minZ,maxX,maxZ]=world.bounds, step=30;
+ const [minX,minZ,maxX,maxZ]=world.bounds, step=city?10000:30;
  const plane=new T.PlaneGeometry(maxX-minX+360,maxZ-minZ+360,Math.ceil((maxX-minX+360)/step),Math.ceil((maxZ-minZ+360)/step));
  plane.rotateX(-Math.PI/2);plane.translate((minX+maxX)/2,0,(minZ+maxZ)/2);
- const points=plane.getAttribute('position');for(let i=0;i<points.count;i++)points.setY(i,heightAt(points.getX(i),points.getZ(i))-.055);
- plane.computeVertexNormals();scene.add(new T.Mesh(plane,new T.MeshStandardMaterial({color:0x65745a,roughness:1})));
- function landscape(shapes:Sector['greens'],color:number,lift:number){
+ const points=plane.getAttribute('position');for(let i=0;i<points.count;i++)points.setY(i,heightAt(points.getX(i),points.getZ(i))+(city?OPEN_GROUND_Y:-.055));
+ plane.computeVertexNormals();
+ const groundMaterial=new T.MeshStandardMaterial({color:0x65745a,roughness:1});
+ // Terrain openings are local to mapped receivable underpass decks. Other
+ // road meshes are undisturbed, including surface roads crossing over them.
+ const MAX_CUTS=36,cuts=Array.from({length:MAX_CUTS},()=>new T.Vector4()),cutWidths=new Float32Array(MAX_CUTS);
+ const cutCount={value:0};
+ if(city)groundMaterial.onBeforeCompile=shader=>{
+  shader.uniforms.cutCount=cutCount;shader.uniforms.cuts={value:cuts};shader.uniforms.cutWidths={value:cutWidths};
+  shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 roadGround;').replace('#include <begin_vertex>','#include <begin_vertex>\nroadGround=position.xz;');
+  shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
+    varying vec2 roadGround;
+    uniform int cutCount;
+    uniform vec4 cuts[${MAX_CUTS}];
+    uniform float cutWidths[${MAX_CUTS}];
+   `).replace('#include <color_fragment>',`#include <color_fragment>
+    for(int i=0;i<${MAX_CUTS};i++){
+     if(i>=cutCount) break;
+     vec2 a=cuts[i].xy,b=cuts[i].zw,v=b-a;
+     float u=clamp(dot(roadGround-a,v)/max(.01,dot(v,v)),0.,1.);
+     if(distance(roadGround,a+u*v)<cutWidths[i]) discard;
+    }
+    float dirt=sin(roadGround.x*.027 + sin(roadGround.y*.018))*sin(roadGround.y*.028);
+    float speck=fract(sin(dot(floor(roadGround*8.),vec2(71.13,93.97)))*43758.5453)-.5;
+    float grainFade=1.-smoothstep(.12,.55,length(fwidth(roadGround)));
+    diffuseColor.rgb *= 1.+dirt*.09+speck*grainFade*.13;
+   `);
+ };
+ scene.add(new T.Mesh(plane,groundMaterial));
+ function landscape(shapes:Sector['greens'],color:number,lift:number, group:T.Group|T.Scene=scene){
+  if(!shapes.length)return;
   const data:number[]=[];
   for(const shape of shapes){
    const r=shape.rings.map(r0=>r0.length>3&&r0[0][0]===r0.at(-1)![0]&&r0[0][1]===r0.at(-1)![1]?r0.slice(0,-1):r0).filter(r0=>r0.length>2);
@@ -96,13 +123,19 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    for(const tri of T.ShapeUtils.triangulateShape(asVector[0],asVector.slice(1)))for(const k of tri){const [x,z]=v[k];data.push(x,heightAt(x,z)+lift,z);}
   }
   const mat=new T.MeshStandardMaterial({color,side:T.DoubleSide,roughness:lift>.02?.34:.95});
-  scene.add(mesh(data,mat));
+  group.add(mesh(data,mat));
  }
- landscape(world.greens,0x526b43,.001);landscape(world.water,0x376474,.028);
+ if(!city){landscape(world.greens,0x526b43,.001);landscape(world.water,0x376474,.028);}
+
+
  type Tree=RideTree;
  type ExteriorBatch={b:number[],c:number[],styles:number[]};
  const grid=new Map<string,ExteriorBatch&{x:number,z:number,r:number[],rc:number[],m:number[],trees:Tree[],g?:T.Group}>();
- const infrastructure=addStreetInfrastructure(world,heightAt);scene.add(infrastructure.group);
+ const infrastructure=addStreetInfrastructure(city?{...world,structures:[],signals:[]}:world,heightAt);scene.add(infrastructure.group);
+ const life=city?streetLife(city,heightAt):undefined;if(life)scene.add(life.group);
+ const metroTraffic=city?createMetroTraffic():undefined,metroArt=city?createMetroTrainModel(scene,{maxTrains:5}):undefined;
+ const metroPoses:MetroTrainPose[]=[];
+ let metroTime=24; // Start the repeatable simulation with a train approaching Indiranagar.
  const terrainRoad=createRoadIndex(world);
  const trunkGeometry=new T.CylinderGeometry(.09,.16,1,5);
  const crownGeometry=new T.IcosahedronGeometry(1,1);
@@ -133,10 +166,12 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   for(const [x,z] of [a,b,c,a,c,d])dst.push(x,heightAt(x,z)+lift,z);
  }
  const pavement=new T.Color(0x98928a);
- const joints=new Map<number,number>();
- for(const road of world.roads)for(const id of new Set([road.nodeIds[0],road.nodeIds.at(-1)!]))joints.set(id,(joints.get(id)??0)+1);
+
  function roadColour(target:number[],color:T.Color,count:number) {for(let i=0;i<count;i++)target.push(color.r,color.g,color.b);}
- for(const road of world.roads){
+ function addRoads(roads:Sector['roads'],target:(x:number,z:number)=>Pick<ReturnType<typeof cell>,'r'|'rc'|'m'>,quick=false){
+ const joints=new Map<number,number>();
+ for(const road of roads)for(const id of new Set([road.nodeIds[0],road.nodeIds.at(-1)!]))if(id)joints.set(id,(joints.get(id)??0)+1);
+ for(const road of roads){
   const color=new T.Color(roadFinish(road).color);
   const lanes=Number.isInteger(road.lanes)?Math.min(8,road.lanes!):0;
   const paths=road.sidewalk==='both'||road.sidewalk==='yes'?[1,-1]:road.sidewalk==='left'?[1]:road.sidewalk==='right'?[-1]:[];
@@ -144,12 +179,12 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   for(let i=1;i<road.points.length;i++){
    const a=road.points[i-1],b=road.points[i],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
    if(len<.16)continue;
-   const parts=Math.ceil(len/17), dx=(b[0]-a[0])/len,dz=(b[1]-a[1])/len;
+   const parts=quick?1:Math.ceil(len/17), dx=(b[0]-a[0])/len,dz=(b[1]-a[1])/len;
    const mix=(p:number):Point=>[a[0]+dx*p,a[1]+dz*p];
    const gapA=(joints.get(road.nodeIds[i-1])??0)>1?Math.min(road.width,10):0;
    const gapB=(joints.get(road.nodeIds[i])??0)>1?Math.min(road.width,10):0;
    for(let q=0;q<parts;q++){
-    const u=q*len/parts,v=(q+1)*len/parts,[ax,az]=mix(u),[bx,bz]=mix(v), c=cell((ax+bx)/2,(az+bz)/2);
+    const u=q*len/parts,v=(q+1)*len/parts,[ax,az]=mix(u),[bx,bz]=mix(v), c=target((ax+bx)/2,(az+bz)/2);
     strip(c.r,ax,az,bx,bz,road.width/2,0,.031);roadColour(c.rc,color,6);
     for(const side of paths){
       const from=Math.max(u,gapA),to=Math.min(v,len-gapB);
@@ -174,7 +209,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   // mapped vertices so visibly connected junctions don't show ground wedges.
   const cap=road.width/2;
   for(const [x,z] of road.points){
-   const c=cell(x,z), steps=9;
+   const c=target(x,z), steps=quick?7:9;
    for(let j=0;j<steps;j++){
     const a=j*Math.PI*2/steps,b=(j+1)*Math.PI*2/steps,p0:[number,number]=[x,z];
     for(const [a0,b0] of [p0,[x+Math.cos(a)*cap,z+Math.sin(a)*cap],[x+Math.cos(b)*cap,z+Math.sin(b)*cap]])c.r.push(a0,heightAt(a0,b0)+.031,b0);
@@ -182,6 +217,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    roadColour(c.rc,color,steps*3);
   }
  }
+ }
+ if(!city)addRoads(world.roads,cell);
  function addBuilding(b:Sector['buildings'][number],batch?:ExteriorBatch){
   if(b.parentId===5284317&&[5518183,5518184,5519270,371511883].includes(b.id))return;
   const rings=b.rings.filter(r=>r.length>=3).map(closedRing);
@@ -252,12 +289,352 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   }
   if(current!==count){count=current;canvas.dataset.sceneryTiles=String(count);}
  }
- for(const tree of (manifest?.canopy??buildRideCanopy(world,terrainRoad)))cell(tree[0],tree[1]).trees.push(tree);
+ for(const tree of (city?[]:manifest?.canopy??buildRideCanopy(world,terrainRoad)))cell(tree[0],tree[1]).trees.push(tree);
  buildings.side=T.DoubleSide;
  function mesh(data:number[],mat:T.Material,col?:number[],styles?:number[]){
   const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(data,3));if(col)geo.setAttribute('color',new T.Float32BufferAttribute(col,3));if(styles)geo.setAttribute('facadeStyle',new T.Float32BufferAttribute(styles,1));geo.computeVertexNormals();return new T.Mesh(geo,mat);
  }
- const bike=motorcycle();scene.add(bike.root);const camGoal=new T.Vector3(),look=new T.Vector3(),desired=new T.Vector3();
+ const known=new Set(showing.map(b=>(b.sourceType??'way')+':'+b.id));
+ type ShellChunk={tile:BuildingTile;bounds:ReturnType<typeof tileBox>;features:Feature[];batch:ExteriorBatch;at:number;m?:T.Mesh};
+ const shellChunks=new Map<string,ShellChunk[]>(), district=new Map<string,{tile:ContextTile;group:T.Group}>();
+ const shellSize=180;
+ const metroTiles=new Map<string,Set<number>>(),metroSpans=new Map<string,number>();
+ const roadBentTiles=new Map<string,{bents:number;portals:number;trenchRuns:number}>();
+ const detailedTiles=new Map<string,{group:T.Group;counts:Record<string,number>}>();
+ type DeckCut={a:Point;b:Point;w:number};
+ const cutTiles=new Map<string,DeckCut[]>();
+ function detailMeshes(id:string){
+  const tile=city?.details.get(id);if(!city||!tile)return;
+  const b=streetDetailGeometry(tile.features,city.nearestRoad,(x,z)=>city.isDrivable(x,z)&&!city.contactDetail(x,z)),group=new T.Group();
+  if(b.surface.length)group.add(mesh(b.surface,surfaces,b.colors));
+  if(b.paint.length)group.add(mesh(b.paint,marking));
+  scene.add(group);detailedTiles.set(id,{group,counts:b.counts});
+ }
+ function drawDecks(t:ContextTile,group:T.Group,line:{r:number[];rc:number[];m:number[];s:number[];sc:number[]}){
+  const openings:DeckCut[]=[];cutTiles.set(t.id,openings);
+  const metroWays=new Set<number>();let spanCount=0;
+  const tone=new T.Color(0x8a8980),wall=new T.Color(0x858780),rails=new T.Color(0xb0a99c),asphalt=new T.Color(0x424a4a),railbed=new T.Color(0x777c76);
+  type P3=[number,number,number];
+  const quad=(a:P3,b:P3,c:P3,d:P3,col:T.Color,roadSkin=false)=>{
+   (roadSkin?line.r:line.s).push(...a,...b,...c,...a,...c,...d);roadColour(roadSkin?line.rc:line.sc,col,6);
+  };
+  const pillarTone=new T.Color(0x777774);
+  const cast=(o:RoadSolid)=>{
+   const [w,h,d]=o.dimensions, [cx,cy,cz]=o.center,se=Math.sin(o.yaw),co=Math.cos(o.yaw);
+   const p=(x:number,y:number,z:number):P3=>[cx+x*co+z*se,cy+y,cz-x*se+z*co];
+   const edge=Math.max(.006,Math.min(o.chamfer??.014,w*.24,d*.24));
+   const pts=[[-w*.5+edge,-d*.5],[w*.5-edge,-d*.5],[w*.5,-d*.5+edge],[w*.5,d*.5-edge],[w*.5-edge,d*.5],[-w*.5+edge,d*.5],[-w*.5,d*.5-edge],[-w*.5,-d*.5+edge]];
+   const col=new T.Color(o.color), shade=col.clone().multiplyScalar(.76),edgeCol=col.clone().multiplyScalar(1.045);
+   const taper=o.type==='portal-cap'?.965:o.type==='cap'?.92:1;
+   const A=pts.map(([x,z])=>p(x*taper,-h*.5,z*taper)),B=pts.map(([x,z])=>p(x,h*.5,z));
+   for(let i=0;i<A.length;i++){
+    const j=(i+1)%A.length;
+    quad(A[i],A[j],B[j],B[i],i%2?edgeCol:col);
+    // Closed soffit/top. These caps have structural shadow without a black void.
+    quad(p(0,-h*.5,0),A[j],A[i],A[i],shade);
+    quad(p(0,h*.5,0),B[i],B[j],B[j],col);
+   }
+  };
+  const support=(x:number,z:number,y:number,dx:number,dz:number)=>{
+   const y0=-.24, end=y-.39;
+   const corners=[[-.62,-.52],[.62,-.52],[.62,.52],[-.62,.52]].map(([u,v])=>[x+u*dx+v*dz,z+u*dz-v*dx] as Point);
+   for(let j=0;j<4;j++){
+    const a=corners[j],b=corners[(j+1)%4];
+    quad([a[0],y0,a[1]],[b[0],y0,b[1]],[b[0],end,b[1]],[a[0],end,a[1]],pillarTone);
+   }
+  };
+  const bridges=t.structures.filter(roadBridge);
+  const nearby=city?[...city.roads.values()].filter(q=>boxDistance((t.bounds[0]+t.bounds[2])/2,(t.bounds[1]+t.bounds[3])/2,q.bounds)<920):[t];
+  const tracks=nearby.flatMap(q=>q.structures.filter(metroTrack));
+  const trenchNeighbors=nearby.flatMap(q=>q.structures.filter(f=>f.height<0&&f.profile));
+  const detailRuns:UnderpassVisualRun[]=[];
+  const groundNodes=new Set(nearby.flatMap(q=>q.roads.flatMap(r=>r.nodeIds.filter(Boolean))));
+  const portal=(f:ContextTile['structures'][number],edge:0|-1)=>{
+   const node=f.nodeIds?.at(edge), a=f.profile?.at(edge);
+   return a!==undefined&&Math.abs(a)<.025&&!!node&&groundNodes.has(node);
+  };
+  const concreteColors=new Map<number,T.Color>();
+  const viaductFace=(a:P3,b:P3,c:P3,d:P3,value:number)=>{
+   let color=concreteColors.get(value);if(!color){color=new T.Color(value);concreteColors.set(value,color);}
+   quad(a,b,c,d,color);
+  };
+  const capStone=new T.Color(0xb9b2a7),jointShade=new T.Color(0x535653),scupper=new T.Color(0x55564e),reflector=new T.Color(0xd7b15b);
+  const localGrades=nearby.flatMap(q=>q.structures.filter(roadBridge));
+  const railwayConflict=(x:number,z:number,pad:number,lo:number,hi:number)=>{
+   if(hi<2.1)return false;
+   for(const t of tracks)for(let i=1;i<t.points.length;i++){
+    const a=t.points[i-1],b=t.points[i],r=pad+2.1;
+    if(x<Math.min(a[0],b[0])-r||x>Math.max(a[0],b[0])+r||z<Math.min(a[1],b[1])-r||z>Math.max(a[1],b[1])+r)continue;
+    const dx=b[0]-a[0],dz=b[1]-a[1],n=dx*dx+dz*dz;if(n<.01)continue;
+    const u=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/n)),X=a[0]+u*dx,Z=a[1]+u*dz;
+    if(Math.hypot(x-X,z-Z)>r)continue;
+    const y=metroDeckHeight(t.id,X,Z,t.height);
+    if(y>1.2&&lo<y+.30&&hi>y-.91)return true;
+   }
+   return false;
+  };
+  const clearVolume=(x:number,z:number,r:number,bottom:number,top:number,id:number)=>{
+   if(!city||!city.insideCity(x,z)||(bottom<4.1&&city.isDrivable(x,z,-r)))return false;
+   if(bottom<.20){
+    for(const [ox,oz] of [[0,0],[r,0],[-r,0],[0,r],[0,-r]]){
+     if(city.waterAt(x+ox,z+oz)||city.contactMetro(x+ox,z+oz)||city.buildingAt(x+ox,z+oz,.2))return false;
+    }
+   }
+   return !gradeHits(localGrades,x,z,r).some(h=>h.road.id!==id&&h.height>.14&&bottom<h.height+4&&top>h.height-.38)&&
+    !railwayConflict(x,z,r,bottom,top);
+  };
+  let bentsDrawn=0,portalsDrawn=0;
+  for(const f of t.structures){
+   if(metroTrack(f)){
+    const n=drawMetroViaduct(f,metroDeckHeight,viaductFace,metroDeckNeighbors(f,tracks));
+    if(n){metroWays.add(f.id);spanCount+=n;}
+    continue;
+   }
+   const br=roadBridge(f);
+   const positive=f.height>0,grade=f.profile;
+   // Keep mapped motor underpasses visible even when source portals do
+   // not provide a safe ride profile. The lane remains non-drivable.
+   const sceneryUnderpass=!positive&&!grade&&f.motor&&!!f.name&&!!f.sourceTag&&!['layer','culvert','building_passage'].includes(f.sourceTag);
+   if(!grade&&!positive&&!sceneryUnderpass)continue;
+   const patterned=underpassRuns(f,trenchNeighbors);detailRuns.push(...patterned);
+   const section=isHebbalMotorDeck(f), style=flyoverStyle(f,section),finish=flyoverFinish(style);
+   const fascia=new T.Color(finish.edge),footingShade=new T.Color(finish.soffit);
+   const brSection=(height:number)=>{
+    const base=bridgeSection(f.width*.5,height,section);
+    return {...base,web:f.width*.5*finish.web,bottom:-Math.min(finish.depth,Math.max(0,height)*.90)};
+   };
+   const width=f.width/2, beginning=br&&portal(f,0), ending=br&&portal(f,-1);
+   if(br){
+    const solids=planRoadBents({...f,startPortal:beginning,endPortal:ending},style,
+     (x,z,r,lo,hi)=>clearVolume(x,z,r,lo,hi,f.id));
+    for(const s of solids){
+     cast(s);
+     if(s.type==='cap'||s.type==='portal-cap')bentsDrawn++;
+     if(s.type==='portal-cap')portalsDrawn++;
+    }
+   }
+   let distance=0;
+   for(let i=1;i<f.points.length;i++){
+    const a=f.points[i-1],b=f.points[i],dx=b[0]-a[0],dz=b[1]-a[1],n=Math.hypot(dx,dz);if(n<.05)continue;
+    const fallback=sceneryUnderpass?Math.max(-4.2,f.height):f.height;
+    const ny=grade?.[i-1]??fallback,nz=grade?.[i]??fallback;
+    const start=distance;distance+=n;
+    // Never place a support pillar in a mapped live lane. Steel/concrete
+    // dimensions and spacing are visual approximations, not surveyed piers.
+    if(positive&&f.kind==='rail'&&width>=2.4&&Math.min(ny,nz)>2.5){
+     const candidate=Math.ceil((start+.001)/28)*28;
+     if(candidate<distance){
+      const u=(candidate-start)/n,cx=a[0]+dx*u,cz=a[1]+dz*u,cy=ny+(nz-ny)*u;
+      if(clearVolume(cx,cz,1.0,0,cy-.35,f.id))support(cx,cz,cy,dx/n,dz/n);
+     }
+    }
+    const at=(end:boolean,k:number,lift=0):P3=>{const c=end?b:a;return [c[0]+dz*k/n,(end?nz:ny)+lift,c[1]-dx*k/n];};
+    const deck=f.kind==='rail'?railbed:asphalt;
+    quad(at(false,-width,.033),at(true,-width,.033),at(true,width,.033),at(false,width,.033),deck,f.kind==='road');
+    if(!positive&&(grade||sceneryUnderpass)){
+     const roof=underpassHasRoof(f,i);
+     if(!patterned.length)for(const side of [-width,width]){
+      quad(at(false,side),at(true,side),at(true,side,Math.max(.22,-nz+.22)),at(false,side,Math.max(.22,-ny+.22)),wall);
+      quad(at(false,side-.12,Math.max(.22,-ny+.22)),at(true,side-.12,Math.max(.22,-nz+.22)),at(true,side+.12,Math.max(.22,-nz+.22)),at(false,side+.12,Math.max(.22,-ny+.22)),rails);
+     }
+     if(grade&&Math.min(ny,nz)<-.09&&!roof)openings.push({a,b,w:width+(patterned.length?.24:.08)});
+    }else if(br){
+     const from=brSection(ny),to=brSection(nz);
+     for(const side of [-1,1]){
+      const k=side*width, aEdge=at(false,k), bEdge=at(true,k);
+      quad(aEdge,bEdge,at(true,side*to.web,to.bottom),at(false,side*from.web,from.bottom),fascia);
+      if((from.parapet>.04||to.parapet>.04)&&
+        !sameLevelSeam(f,bridges,(aEdge[0]+bEdge[0])*.5,(aEdge[2]+bEdge[2])*.5,(ny+nz)*.5)){
+       const ja=Math.max(0,from.parapet-.095),jb=Math.max(0,to.parapet-.095);
+       const ka=k+side*.15,kb=k+side*.15;
+       quad(at(false,k,.034),at(true,k,.034),at(true,k,jb+.034),at(false,k,ja+.034),tone);
+       quad(at(false,ka,-.035),at(true,kb,-.035),at(true,kb,to.parapet+.034),at(false,ka,from.parapet+.034),fascia);
+       quad(at(false,k,ja+.034),at(true,k,jb+.034),at(true,k+side*to.cap,to.parapet+.034),at(false,k+side*from.cap,from.parapet+.034),capStone);
+       // Reflective inserts and drain mouths are flush with the inside
+       // parapet. Real road widths and collision are unchanged.
+       const sample=(u:number,o:number,h:number):P3=>[a[0]+dx*u+dz*o/n,ny+(nz-ny)*u+h,a[1]+dz*u-dx*o/n];
+       if(Math.min(ja,jb)>.46)for(const u of flyoverDetailStations(a,b,7.4)){
+        const l=Math.max(0,u-.116/n),r=Math.min(1,u+.116/n),inner=k-side*.008;
+        if(r-l<.014)continue;
+        quad(sample(l,inner,.43),sample(r,inner,.43),sample(r,inner,.49),sample(l,inner,.49),reflector);
+        quad(sample(l,inner,.047),sample(r,inner,.047),sample(r,inner,.118),sample(l,inner,.118),scupper);
+       }
+      }
+     }
+     quad(at(false,-from.web,from.bottom),at(true,-to.web,to.bottom),at(true,to.web,to.bottom),at(false,from.web,from.bottom),footingShade);
+     // Hairline transverse joints on the deck surface, independent of the
+     // modeled stationary bearings. Never add physical bumps or gaps.
+     if(Math.min(ny,nz)>1.1)for(const u of flyoverDetailStations(a,b,finish.span)){
+      const l=Math.max(0,u-.045/n),r=Math.min(1,u+.045/n);
+      const pt=(v:number,k:number):P3=>[a[0]+dx*v+dz*k/n,ny+(nz-ny)*v+.043,a[1]+dz*v-dx*k/n];
+      quad(pt(l,-width+.14),pt(r,-width+.14),pt(r,width-.14),pt(l,width-.14),jointShade);
+     }
+     const seam=beginning&&i===1?0:ending&&i===f.points.length-1?1:undefined;
+     if(seam!==undefined&&n>.25){
+      const delta=Math.min(.07/n,.24),u=seam?1-delta:0,v=seam?1:delta;
+      const jb=(q:number,k:number):P3=>[a[0]+dx*q+dz*k/n,ny+(nz-ny)*q+.045,a[1]+dz*q-dx*k/n];
+      quad(jb(u,-width),jb(v,-width),jb(v,width),jb(u,width),jointShade);
+     }
+    }else{
+     const parapet=f.kind==='rail'?.55:grade?.72:.38;
+     for(const side of [-width,width]){
+      quad(at(false,side,-.38),at(true,side,-.38),at(true,side,parapet),at(false,side,parapet),tone);
+      quad(at(false,side-.14,parapet),at(true,side-.14,parapet),at(true,side+.14,parapet),at(false,side+.14,parapet),rails);
+     }
+     quad(at(false,width,-.38),at(true,width,-.38),at(true,-width,-.38),at(false,-width,-.38),tone);
+    }
+    if(f.kind==='rail')for(const side of [-.69,.69]){
+     quad(at(false,side-.05,.08),at(true,side-.05,.08),at(true,side+.05,.08),at(false,side+.05,.08),rails);
+    }
+    if(grade&&f.width>=4.7){
+     const mark=(offset:number,from:number,to:number)=>{
+      const p=(u:number,o:number):P3=>[a[0]+dx*u+dz*o/n,ny+(nz-ny)*u+.055,a[1]+dz*u-dx*o/n];
+      const A=p(from,offset-.052),B=p(to,offset-.052),C=p(to,offset+.052),D=p(from,offset+.052);
+      line.m.push(...A,...B,...C,...A,...C,...D);
+     };
+     for(const edge of [-width+.22,width-.22])mark(edge,0,1);
+     const lanes=f.lanes&&f.width/f.lanes>=2.3?Math.min(6,f.lanes):!section&&f.width>=5.6?2:1;
+     for(let l=1;l<lanes;l++)for(let p=Math.floor(start/8)*8;p<distance;p+=8){
+      const m=Math.max(p,start),z=Math.min(p+3,distance);if(z-m>.14)mark(f.width*(l/lanes-.5),(m-start)/n,(z-start)/n);
+     }
+    }
+   }
+   if(section&&grade)for(const [i,p] of f.points.entries()){
+    const y=grade[i]+.034;
+    for(let k=0;k<10;k++){
+     const a=k*Math.PI/5,b=(k+1)*Math.PI/5;
+     line.r.push(p[0],y,p[1],p[0]+width*Math.cos(a),y,p[1]+width*Math.sin(a),p[0]+width*Math.cos(b),y,p[1]+width*Math.sin(b));
+     roadColour(line.rc,asphalt,3);
+    }
+   }
+  }
+  metroTiles.set(t.id,metroWays);metroSpans.set(t.id,spanCount);
+  roadBentTiles.set(t.id,{bents:bentsDrawn,portals:portalsDrawn,trenchRuns:detailRuns.length});
+  if(detailRuns.length)addUnderpassVisuals(group,detailRuns);
+ }
+ function applyTerrainCuts(x:number,z:number){
+  const near=[...cutTiles.values()].flat().map(c=>({c,d:Math.min(Math.hypot(c.a[0]-x,c.a[1]-z),Math.hypot(c.b[0]-x,c.b[1]-z))})).filter(c=>c.d<130).sort((a,b)=>a.d-b.d).slice(0,MAX_CUTS);
+  cutCount.value=near.length;
+  near.forEach(({c},i)=>{cuts[i].set(...c.a,...c.b);cutWidths[i]=c.w;});
+ }
+ const cleanStreet=(g:T.Group)=>{g.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])if(m!==surfaces&&m!==marking&&m!==concreteMaterial)m.dispose();}});g.removeFromParent();};
+
+ function addDistrict(t:ContextTile){
+  const group=new T.Group(),line={r:[] as number[],rc:[] as number[],m:[] as number[],s:[] as number[],sc:[] as number[]};
+  const furniture:StreetFurniture={positions:[],colors:[]};
+  addRoads(t.roads,()=>line,true);
+  const flatQuad=(r:Point[],lift:number,color:T.Color)=>{
+   for(const i of [0,1,2,0,2,3])line.r.push(r[i][0],lift,r[i][1]);
+   roadColour(line.rc,color,6);
+  };
+  const joint=new T.Color(0x625f59),kerbLight=new T.Color(0xc6c5ba),kerbDark=new T.Color(0x343b3c),
+    medianPaving=new T.Color(0x938c81),medianVerge=new T.Color(0x637049);
+  const surfaceById=new Map(t.roads.map(r=>[r.id,r]));
+  for(const {ring,roads} of t.form.junctions){
+   const legs=roads.flatMap(id=>surfaceById.get(id)??[]);
+   const color=legs.length?legs.reduce((p,r)=>p.add(new T.Color(roadFinish(r).color)),new T.Color(0,0,0)).multiplyScalar(.98/legs.length):joint;
+   flatQuad(ring,.033,color);
+  }
+  for(const {ring} of t.form.medians){
+   const width=Math.hypot(ring[3][0]-ring[0][0],ring[3][1]-ring[0][1]);
+   flatQuad(ring,.237,width>1.42?medianVerge:medianPaving);
+   medianFurniture(furniture,ring,'inferred');
+   for(const [a,b] of [[ring[0],ring[1]],[ring[2],ring[3]]]){
+    const dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);if(length<.06)continue;
+    // Anchor alternating faces to world distance, not to source segmentation.
+    const axis=Math.abs(dx)>Math.abs(dz)?0:1, dir=b[axis]>a[axis]?1:-1;
+    const steps=Math.max(1,Math.ceil(length/.9));
+    for(let k=0;k<steps;k++){
+     const u=k/steps,v=(k+1)/steps,x=a[0]+dx*u,z=a[1]+dz*u,X=a[0]+dx*v,Z=a[1]+dz*v;
+     const color=Math.floor((Math.min(a[axis],b[axis])+length*(dir>0?u:1-v))/.85)%2===0?kerbLight:kerbDark;
+     line.r.push(x,.033,z,X,.033,Z,X,.248,Z,x,.033,z,X,.248,Z,x,.248,z);roadColour(line.rc,color,6);
+     strip(line.r,x,z,X,Z,Math.min(.095,width/6),0,.25);roadColour(line.rc,color,6);
+    }
+   }
+  }
+  for(const road of t.walk.filter(r=>!['footway','steps','pedestrian'].includes(r.kind)))for(let i=1;i<road.points.length;i++){
+   const [a,z]=road.points[i-1],[b,w]=road.points[i];if(Math.hypot(b-a,w-z)<.16)continue;
+   strip(line.r,a,z,b,w,.72,0,.018);roadColour(line.rc,pavement,6);
+  }
+  landscape(t.greens,0x526b43,.002,group);
+  drawDecks(t,group,line);
+  for(const s of t.metro)metroFurniture({positions:line.s,colors:line.sc},s);
+  if(line.s.length)group.add(mesh(line.s,concreteMaterial,line.sc));
+  if(furniture.positions.length)group.add(mesh(furniture.positions,surfaces,furniture.colors));
+  if(line.m.length)group.add(mesh(line.m,marking));
+  if(line.r.length){const asphalt=mesh(line.r,surfaces,line.rc);asphalt.frustumCulled=false;group.add(asphalt);}
+  scene.add(group);district.set(t.id,{tile:t,group});
+ }
+ function prepareShells(t:BuildingTile){
+  const groups=new Map<string,ShellChunk>();
+  for(const b of t.features){
+   if(known.has(b.type+':'+b.id)||!b.rings[0]?.length)continue;
+   const [x,z]=b.rings[0][0];const id=tileKey(x,z,shellSize);let c=groups.get(id);
+   if(!c){c={tile:t,bounds:tileBox(id,shellSize),features:[],batch:{b:[],c:[],styles:[]},at:0};groups.set(id,c);}
+   c.features.push(b);
+  }
+  shellChunks.set(t.id,[...groups.values()]);
+ }
+ const waterChunks=new Map<string,T.Group>();
+ function buildWater(x:number,z:number,range:number){
+  if(!city)return;
+  for(const [id,group] of waterChunks){
+   const b=city.waterGroups.get(id)?.bounds;
+   if(!b||boxDistance(x,z,b)>range+230){cleanStreet(group);waterChunks.delete(id);}
+  }
+  for(const [id,t] of city.waterGroups)if(!waterChunks.has(id)&&boxDistance(x,z,t.bounds)<range+190){
+   const group=new T.Group();landscape(t.shapes,0x376b74,.027,group);scene.add(group);waterChunks.set(id,group);
+  }
+ }
+ function buildCity(x:number,z:number,range:number){
+  if(!city)return;
+  for(const [id,sector] of district)if(!city.roads.has(id)){cleanStreet(sector.group);district.delete(id);cutTiles.delete(id);metroTiles.delete(id);metroSpans.delete(id);roadBentTiles.delete(id);}
+  const candidates=[...city.roads.values()].filter(t=>!district.has(t.id)&&boxDistance(x,z,t.bounds)<=range+100).sort((a,b)=>boxDistance(x,z,a.bounds)-boxDistance(x,z,b.bounds));
+  if(candidates[0])addDistrict(candidates[0]);
+  for(const g of district.values())g.group.visible=boxDistance(x,z,g.tile.bounds)<=range+150;
+  for(const [id,d] of detailedTiles)if(!city.details.has(id)){cleanStreet(d.group);detailedTiles.delete(id);}
+  const pendingDetails=[...city.details.keys()].filter(id=>!detailedTiles.has(id)&&boxDistance(x,z,tileBox(id,600))<range+60&&[...district.values()].some(d=>boxDistance(x,z,d.tile.bounds)<range)).sort((a,b)=>boxDistance(x,z,tileBox(a,600))-boxDistance(x,z,tileBox(b,600)));
+  if(pendingDetails[0])detailMeshes(pendingDetails[0]);
+  let crossings=0,footpaths=0,barriers=0;
+  for(const [id,d] of detailedTiles){
+   d.group.visible=boxDistance(x,z,tileBox(id,600))<=range+48;
+   if(d.group.visible){crossings+=d.counts.zebra??0;footpaths+=d.counts.footpath??0;for(const key of ['kerb','jersey_barrier','guard_rail','bollard','median'])barriers+=d.counts[key]??0;}
+  }
+  canvas.dataset.cityCrossings=String(crossings);canvas.dataset.cityFootpaths=String(footpaths);canvas.dataset.cityDividers=String(barriers+[...district.values()].reduce((n,d)=>n+d.tile.form.medians.length,0));
+  canvas.dataset.cityJunctions=String([...district.values()].reduce((n,d)=>n+d.tile.form.junctions.length,0));
+  canvas.dataset.metroPiers=String([...district.values()].reduce((n,d)=>n+d.tile.metro.reduce((a,p)=>a+p.columns.length,0),0));
+  const supportCounts=[...roadBentTiles].filter(([id])=>district.get(id)?.group.visible).map(([,k])=>k);
+  canvas.dataset.flyoverBents=String(supportCounts.reduce((n,x)=>n+x.bents,0));
+  canvas.dataset.flyoverPortalBents=String(supportCounts.reduce((n,x)=>n+x.portals,0));
+  canvas.dataset.underpassDetailRuns=String(supportCounts.reduce((n,x)=>n+x.trenchRuns,0));
+  canvas.dataset.metroDeckSpans=String([...metroSpans].reduce((n,[id,m])=>n+(district.get(id)?.group.visible?m:0),0));
+  canvas.dataset.mappedMetroPiers=String([...district.values()].reduce((n,d)=>n+d.tile.metro.filter(p=>p.source==='mapped-pier').length,0));
+  applyTerrainCuts(x,z);
+  for(const [id,chunks] of shellChunks)if(!city.buildings.has(id)){for(const c of chunks){c.m?.geometry.dispose();c.m?.removeFromParent();}shellChunks.delete(id);}
+  for(const t of city.buildings.values())if(!shellChunks.has(t.id)){prepareShells(t);break;}
+  const chunks=[...shellChunks.values()].flat().map(c=>({c,d:boxDistance(x,z,c.bounds)})).sort((a,b)=>a.d-b.d);
+  const deadline=performance.now()+3.2;let work=0,rendered=0;
+  for(const {c,d} of chunks){
+   if(c.m){if(d>range+315){c.m.removeFromParent();c.m.geometry.dispose();c.m=undefined;c.at=0;}else{c.m.visible=d<=range;if(c.m.visible)rendered+=c.features.length;}continue;}
+   if(d>range+30||work>=100||performance.now()>deadline)continue;
+   while(c.at<c.features.length&&work<100&&performance.now()<deadline){
+    const b=c.features[c.at++];work++;
+    addBuilding({id:b.id,sourceType:b.type,height:b.h,minHeight:b.base,
+     heightBasis:b.basis==='tag'?'Sourced':b.basis==='levels'?'Derived':'Estimated',part:b.part,
+     roofShape:b.roof,roofHeight:b.roofHeight,wallMaterial:b.material,wallColour:b.colour,rings:b.rings},c.batch);
+   }
+   if(c.at===c.features.length){c.m=mesh(c.batch.b,buildings,c.batch.c,c.batch.styles);c.batch={b:[],c:[],styles:[]};scene.add(c.m);c.m.visible=d<=range;if(c.m.visible)rendered+=c.features.length;}
+  }
+  if(canvas.dataset.cityBuildings!==String(rendered))canvas.dataset.cityBuildings=String(rendered);
+  if(canvas.dataset.cityRoadTiles!==String(district.size))canvas.dataset.cityRoadTiles=String(district.size);
+ }
+ function cityMap(x:number,z:number){
+  if(!city)return undefined;
+  const r=180,local=[...city.roads.values()].filter(t=>boxDistance(x,z,t.bounds)<r+65);
+  const outlines=[...shellChunks.values()].flatMap(cs=>cs.filter(c=>c.m&&boxDistance(x,z,c.bounds)<r).flatMap(c=>c.features.map(b=>({id:b.id,rings:b.rings,height:b.h,heightBasis:(b.basis==='tag'?'Sourced':'Estimated') as 'Sourced'|'Estimated'}))));
+  return {roads:local.flatMap(t=>t.roads),signals:local.flatMap(t=>t.signals),structures:local.flatMap(t=>t.structures),outlines};
+ }
+ const bike=createPlayerMotorcycle();scene.add(bike.root);const camGoal=new T.Vector3(),look=new T.Vector3(),desired=new T.Vector3();
  let lookAtBuilding:{x:number;z:number;distance:number;peak:number;yaw:number;street:boolean}|null=null;
  function viewBuilding(id:number|null) {
   if(id===null){lookAtBuilding=null;return true;}
@@ -279,7 +656,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   }else lookAtBuilding={x,z,distance:Math.max(l*.83,28),peak,yaw,street:false};
   return true;
  }
- let prevMode=-1, ticks=0, detail=500;const groupLimit=36;
+ let prevMode=-1, ticks=0, detail=500, density=software?11:20;const groupLimit=36;
  const toClean=new Set<T.Material>();
  function addTrees(g:T.Group, trees:Tree[]){
     if(!trees.length)return;
@@ -292,12 +669,62 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
     g.add(trunk,crown);
  }
  function disposeChunk(g:T.Group){g.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();else if(o instanceof T.Mesh)o.geometry.dispose();});}
- function setQuality(preset:string){const factor=preset==='Low'?.75:preset==='High'?1.35:1;renderer.setPixelRatio(Math.min(software?(preset==='High'?.78:.58):preset==='High'?1.6:1.2,devicePixelRatio*factor));detail=software?Math.min(410,preset==='Low'?300:410):preset==='Low'?320:preset==='High'?690:500;resize();}
+ let trafficQuality:TrafficQuality='Auto';
+ function setQuality(preset:string,constrained=false){if(constrained&&preset==='Auto')preset='Low';trafficQuality=preset==='High'?'High':preset==='Low'?'Low':'Auto';density=software?(preset==='Low'?7:11):preset==='Low'?9:preset==='High'?24:18;const factor=preset==='Low'?.75:preset==='High'?1.35:1;renderer.setPixelRatio(Math.min(software?(preset==='High'?.78:.58):preset==='High'?1.6:1.2,devicePixelRatio*factor));detail=software?Math.min(410,preset==='Low'?300:410):preset==='Low'?320:preset==='High'?690:500;resize();}
  function resize(){const {width,height}=canvas.getBoundingClientRect();renderer.setSize(Math.max(1,Math.floor(width)),Math.max(1,Math.floor(height)),false);camera.aspect=width/Math.max(1,height);camera.updateProjectionMatrix();}
  const obs=new ResizeObserver(resize);obs.observe(canvas);setQuality('Auto');
- function setWeather(weather:string){const night=weather==='Night',rain=weather==='Wet';const color=night?0x263d46:rain?0x8caaa7:0xb6c8b5;scene.background=new T.Color(color);fog.color.set(color);fog.density=night?.0033:rain?.0039:.0021;sun.intensity=night?.48:rain?1.25:2.8;ambient.intensity=night?1.32:rain?1.65:2.05;surfaces.color.set(rain?0xbfcdd3:0xffffff);surfaces.roughness=rain?.39:.97;}
- setWeather('Day');
- function draw(p:BikePose,dt:number,mode:number,snap=false,braking=false){
+ let weather='Live',lighting=getRideLighting('Live'),sky=new T.Color(), clockUpdated=0, tunnelMix=0;
+ let liveWeather:LiveWeather|undefined, cloudDensity=0, rainClock=0, rainStrength=0;
+ const drops=software?74:170,rainGeo=new T.BufferGeometry(),rainVertices=new Float32Array(drops*6);
+ const rainAttr=new T.BufferAttribute(rainVertices,3).setUsage(T.DynamicDrawUsage);
+ rainGeo.setAttribute('position',rainAttr);
+ const rainMaterial=new T.LineBasicMaterial({color:0xb8d5e2,opacity:.32,transparent:true,depthWrite:false});
+ const rainLines=new T.LineSegments(rainGeo,rainMaterial);scene.add(rainLines);
+ rainLines.visible=false;rainLines.frustumCulled=false;
+ const jitter=(i:number)=>{const s=Math.sin(i*91.417)*32768;return s-Math.floor(s);};
+ function drawRain(x:number,y:number,z:number,dt:number,covered:boolean){
+  rainLines.visible=!covered&&rainStrength>.06;
+  if(!rainLines.visible)return;
+  rainClock+=dt;
+  const wind=weather==='Live'?(liveWeather?.windKph??0):12, drift=Math.min(1.4,wind/21);
+  const bearing=(weather==='Live'?(liveWeather?.windDirectionDeg??270):270)*Math.PI/180;
+  const driftX=-Math.sin(bearing)*drift*.45,driftZ=Math.cos(bearing)*drift*.45;
+  const count=Math.min(drops,Math.round(drops*(.27+.73*rainStrength)));
+  rainGeo.setDrawRange(0,count*2);
+  for(let i=0;i<count;i++){
+   const j=i*6,fx=x+(jitter(i*7+11)-.5)*32, fz=z+(jitter(i*7+13)-.5)*32;
+   const h=y+10-((rainClock*13+jitter(i*7+17)*14)%14),len=.45+.45*rainStrength;
+   rainVertices[j]=fx;rainVertices[j+1]=h;rainVertices[j+2]=fz;
+   rainVertices[j+3]=fx-driftX;rainVertices[j+4]=h+len;rainVertices[j+5]=fz-driftZ;
+  }
+  rainAttr.needsUpdate=true;
+ }
+ function refreshSky(){
+  const clock=getBengaluruClock();lighting=getRideLighting(weather,clock);
+  const conditions=weather==='Live'?liveWeather:undefined;
+  cloudDensity=T.MathUtils.clamp((conditions?.cloudCoverPct??0)/100,0,1);
+  lighting={...lighting,wet:lighting.wet||!!conditions?.isWet};
+  const rainy=conditions&&['drizzle','rain','thunderstorm'].includes(conditions.condition);
+  rainStrength=weather==='Wet'?.64:rainy?T.MathUtils.clamp(.22+(conditions?.precipitationMm??0)*.32,.18,1):0;
+  const night=new T.Color(0x101e35),day=new T.Color(lighting.wet?0x8caaa7:0xb6c8b5);
+  day.lerp(new T.Color(0x9ca6ac),cloudDensity*.62);
+  sky=night.lerp(day,lighting.daylight).lerp(new T.Color(0xd19a78),.36*lighting.warmGlow);
+  scene.background=sky;fog.color.copy(sky);
+  fog.density=conditions?.isFoggy?T.MathUtils.clamp(2.1/Math.max(75,conditions.visibilityM??520),.00235,.021):lighting.wet?.0036+rainStrength*.0014:.00305-.00095*lighting.daylight+cloudDensity*.00045;
+  canvas.dataset.weatherCondition=conditions?.condition??(weather==='Wet'?'rain':'unavailable');
+  sun.position.set(...lighting.direction).multiplyScalar(225);
+  sun.color.set(0xffefcd).lerp(new T.Color(0xffad77),lighting.warmGlow*.7);
+  structureFinish.setWet(lighting.wet?Math.max(.55,rainStrength):0);
+  surfaces.color.set(lighting.wet?0xbfcdd3:0xffffff);surfaces.roughness=lighting.wet?.39:.97;
+  clockUpdated=Date.now();
+  canvas.dataset.environment=weather;
+  canvas.dataset.solarPhase=lighting.phase;
+  canvas.dataset.bengaluruTime=clock.timeLabel;
+ }
+ function setWeather(value:string){weather=value;refreshSky();}
+ function setLiveWeather(value?:LiveWeather){liveWeather=value;if(weather==='Live')refreshSky();}
+ setWeather('Live');
+ function draw(p:BikePose,dt:number,mode:number,snap=false,braking=false,playing=true,streetActivity=true){
   if(ticks++%12===0||snap){
    const fx=lookAtBuilding?.x??p.x,fz=lookAtBuilding?.z??p.z;infrastructure.updateNear(fx,fz,detail);for(const landmark of elevationDetails)landmark.visible=Math.hypot(landmark.position.x-fx,landmark.position.z-fz)<Math.min(detail,360);
    stream?.update(fx,fz,detail+200);
@@ -308,12 +735,49 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
     if(c.g){c.g.visible=activeNow;if(dist>detail+size*2){disposeChunk(c.g);c.g.removeFromParent();c.g=undefined;}}
    }
   }
-  buildNearbyTiles(lookAtBuilding?.x??p.x,lookAtBuilding?.z??p.z,detail);
-  const {x,y,z,heading}=p,s=Math.sin(heading),c=Math.cos(heading);if(heritage)heritage.visible=(lookAtBuilding?.x??p.x)<400&&(lookAtBuilding?.z??p.z)< -230;bike.root.position.set(x,y,z);bike.root.rotation.order='YXZ';bike.root.rotation.set(p.pitch,-heading,-p.lean);
+  const cx=lookAtBuilding?.x??p.x,cz=lookAtBuilding?.z??p.z;
+  if(city){city.update(cx,cz,p.heading,p.speed,snap);buildCity(cx,cz,detail);if(snap||ticks%7===0)buildWater(cx,cz,detail);}
+  if(metroTraffic&&metroArt){
+   if(playing)metroTime+=Math.min(.075,dt);
+   metroPoses.length=0;
+   let carsVisible=0;
+   metroTraffic.visit(cx,cz,metroTime,trafficQuality,train=>{
+    const cars=train.cars.map(car=>{
+     if(!car.visible)return car;
+     const a=Math.floor(car.x/600),b=Math.floor(car.z/600);
+     const localX=car.x-a*600,localZ=car.z-b*600;
+     const xNeighbor=localX<8?-1:localX>592?1:0,zNeighbor=localZ<8?-1:localZ>592?1:0;
+     const ready=(i:number,j:number)=>{
+      const key=i+'_'+j;
+      return district.get(key)?.group.visible===true&&metroTiles.get(key)?.has(car.track)===true;
+     };
+     const deckReady=ready(a,b)||!!(xNeighbor&&ready(a+xNeighbor,b))||!!(zNeighbor&&ready(a,b+zNeighbor))||
+       !!(xNeighbor&&zNeighbor&&ready(a+xNeighbor,b+zNeighbor));
+     if(deckReady){carsVisible++;return car;}
+     return {...car,visible:false};
+    });
+    if(cars.some(c=>c.visible))metroPoses.push({...train,cars});
+   });
+   metroArt.update(metroPoses);
+   canvas.dataset.cityMetroTrains=String(metroPoses.length);
+   canvas.dataset.cityMetroCars=String(carsVisible);
+  }
+  if(life){
+   const [cars,walkers,deckCars,dwelling,passengers,stops,detailedVehicles,shelters]=life.draw(p.x,p.z,playing?dt:0,density,streetActivity&&!lookAtBuilding,p.y-.82,trafficQuality);
+   canvas.dataset.cityVehicleDetail=String(detailedVehicles);canvas.dataset.cityVehicleQuality=trafficQuality;canvas.dataset.cityVehicles=String(cars);canvas.dataset.cityPedestrians=String(walkers);canvas.dataset.cityGradeTraffic=String(deckCars);canvas.dataset.cityBusesDwelling=String(dwelling);canvas.dataset.cityBusPassengers=String(passengers);canvas.dataset.cityBusStops=String(stops);canvas.dataset.cityBusShelters=String(shelters);
+  }
+  buildNearbyTiles(cx,cz,detail);
+  const {x,y,z,heading}=p,s=Math.sin(heading),c=Math.cos(heading);if(heritage)heritage.visible=(lookAtBuilding?.x??p.x)<400&&(lookAtBuilding?.z??p.z)< -230;bike.root.position.set(x,y-(p.crashed?.36:0),z);bike.root.rotation.order='YXZ';bike.root.rotation.set(p.pitch,-heading,-p.lean);
   bike.front.position.set(0,-.50+p.frontCompression*.35,-.70);bike.rear.position.set(0,-.50+p.rearCompression*.35,.67);bike.front.rotation.y=-p.steer;
   for(const w of bike.wheels)w.rotation.x=-p.wheelAngle;
+  bike.legs.forEach((leg,i)=>{
+   const stride=p.reversing?Math.sin(p.wheelAngle*2+i*Math.PI):0;
+   leg.position.y=p.reversing?-.25+Math.max(0,stride)*.12:.04;
+   leg.position.z=.24+stride*.17;
+   leg.rotation.x=p.reversing?-.16-stride*.43:-.58;
+  });
   bike.tail.emissiveIntensity=braking?1.25+p.brakePressure*2.4:.67;
-  bike.root.visible=mode!==1;
+  bike.root.visible=mode!==1||p.crashed;
   if(mode===0){const d=4.8+Math.min(p.speed,32)*.067;desired.set(x-s*d,y+1.95,z+c*d);look.set(x+s*4,y+.20,z-c*4);}
   if(mode===1){desired.set(x+s*.05,y+1.02,z-c*.05);look.set(x+s*26,y+.90,z-c*26);}
   if(mode===2){desired.set(x,y+58,z+30);look.set(x,y,z);}
@@ -325,11 +789,30 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   // Wider inspection lens on narrow screens, without changing riding FOV.
   const fov=lookAtBuilding?.street&&camera.aspect<.84?82:61;
   if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
-  const terrain=heightAt(desired.x,desired.z)+.65;desired.y=Math.max(desired.y,terrain);
+  const deck=city?.sampleSurface(x,z,p.y-.82)?.grade;
+  const under=mode!==2&&!lookAtBuilding&&(deck?.height??0)<-.25;
+  const covered=under&&!!deck&&deck.height<-3.85&&coveredUnderpass(deck.road.sourceTag);
+  if(Date.now()-clockUpdated>15000)refreshSky();
+  tunnelMix+=((covered?1:under?.24:0)-tunnelMix)*(snap?1:1-Math.exp(-Math.min(.1,dt)*3.4));
+  sun.intensity=(.025+(lighting.wet?1.2:2.8)*lighting.directSun)*(1-.91*tunnelMix)*(1-cloudDensity*.79);
+  ambient.intensity=(.74+(lighting.wet?.91:1.31)*lighting.daylight)*(1-.58*tunnelMix);
+  headlight.intensity=(1-lighting.daylight*.96)*12+15*tunnelMix;
+  headlight.position.set(x+s*.74,y+.24,z-c*.74);
+  headlight.target.position.set(x+s*21,y-.83,z-c*21);
+  tunnelFill.intensity=covered?7:0;tunnelFill.position.set(x,y+1.95,z);
+  canvas.dataset.tunnelLighting=covered?'covered':under?'open':'outside';canvas.dataset.openWaterReady=String(city?.waterCoverage()==='loaded');
+  const terrain=under
+   ? (city?.sampleSurface(desired.x,desired.z,p.y-.82,.8)?.height??(p.y-.82))+.66
+   : heightAt(desired.x,desired.z)+.65;
+  desired.y=Math.max(desired.y,terrain);
+  if(covered)desired.y=Math.min(desired.y,-.38);
+  canvas.dataset.hebbalLake=String(Math.hypot(x-hebbalLand.lake.x,z-hebbalLand.lake.z)<850);canvas.dataset.rideSurface=p.rideSurface;canvas.dataset.crashed=String(p.crashed);
+  if(city){canvas.dataset.riderHeading=p.heading.toFixed(4);canvas.dataset.riderHeight=p.y.toFixed(3);canvas.dataset.riderX=p.x.toFixed(2);canvas.dataset.riderZ=p.z.toFixed(2);}
   if(snap||prevMode!==mode)camGoal.copy(desired);else camGoal.lerp(desired,1-Math.exp(-Math.min(dt,.08)*(mode===1?16:7)));
   camera.position.copy(camGoal);camera.lookAt(look);prevMode=mode;
+  drawRain(x,y,z,dt,covered);
   renderer.render(scene,camera);
  }
- function dispose(){stream?.dispose();delete canvas.dataset.sceneryTiles;obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();renderer.dispose();}
- return {draw,dispose,setQuality,setWeather,viewBuilding,sceneryForMap,setColor:(color:string)=>bike.paint.color.set(color)};
+ function dispose(){life?.dispose();metroArt?.dispose();metroSpans.clear();metroTiles.clear();roadBentTiles.clear();city?.dispose();for(const t of district.values())cleanStreet(t.group);district.clear();for(const d of detailedTiles.values())cleanStreet(d.group);detailedTiles.clear();cutTiles.clear();for(const g of waterChunks.values())cleanStreet(g);waterChunks.clear();stream?.dispose();delete canvas.dataset.sceneryTiles;obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();rainGeo.dispose();rainMaterial.dispose();concreteMaterial.dispose();renderer.dispose();}
+ return {draw,dispose,setQuality,setWeather,setLiveWeather,viewBuilding,sceneryForMap,cityMap,trafficContact:(x:number,z:number,y=0)=>life?.contact(x,z,y)??null,setColor:(color:string)=>bike.paint.color.set(color)};
 }

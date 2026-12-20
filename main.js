@@ -488,7 +488,7 @@ function updateMeasure(){
 function exportMeasurement(){
   const data=measurementGeoJSON(measurementPoints(),{polygon:$('measure-kind').value==='area'});
   if(!data)return;
-  saveGeoJSON(data,'bengaluru2077-measurement.geojson');
+  saveGeoJSON(data,'namooru-RCB-measurement.geojson');
 }
 function saveGeoJSON(data,filename){
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/geo+json'}));
@@ -521,7 +521,7 @@ function setupScenario(){
   on('scenario-redo','click',()=>{sketches.redo();drawScenario();});
   on('scenario-reset','click',()=>{sketches.reset();cancelScenario();});
   on('scenario-visible','change',()=>{if(!$('scenario-visible').checked&&scenarioActive)cancelScenario();else drawScenario();});
-  on('scenario-export','click',()=>saveGeoJSON(sketches.export(),'bengaluru2077-hypothetical.geojson'));
+  on('scenario-export','click',()=>saveGeoJSON(sketches.export(),'namooru-RCB-hypothetical.geojson'));
   on('scenario-import','change',async e=>{
     const f=e.target.files?.[0];if(!f)return;e.target.value='';
     try{
@@ -690,7 +690,7 @@ function postcard(){
   const hasElevation=surface && ['natural','blueprint'].includes(mode);
   const panelHeight=Math.max(hasElevation?110:64,Math.floor(c.height/9)),x=Math.max(12,c.width/38);
   a.fillStyle='#09141e';a.fillRect(0,c.height-panelHeight,c.width,panelHeight);
-  a.fillStyle='#8ef2ea';a.font='bold '+Math.min(28,Math.floor(c.width/24))+'px monospace';a.fillText('BENGALURU 2077  /  '+(signal?.active?'CITY SIGNAL':mode.toUpperCase()),x,c.height-panelHeight*.62);
+  a.fillStyle='#8ef2ea';a.font='bold '+Math.min(28,Math.floor(c.width/24))+'px monospace';a.fillText('namooru-RCB  /  '+(signal?.active?'CITY SIGNAL':mode.toUpperCase()),x,c.height-panelHeight*.62);
   a.fillStyle='#f6ebd5';a.font=Math.min(17,Math.max(10,Math.floor(c.width/45)))+'px sans-serif';
   const p=worldPoint(orbit.target.x,orbit.target.z);
   a.fillText(p.lat.toFixed(4)+'° N, '+p.lon.toFixed(4)+'° E  ·  © OpenStreetMap contributors',x,c.height-panelHeight*.36);
@@ -699,7 +699,7 @@ function postcard(){
     for(const word of parts){if(a.measureText(line+' '+word).width>c.width-2*x){a.fillText(line,x,base);line=word;base+=11;}else line+=(line?' ':'')+word;}
     a.fillText(line,x,base);
   }
-  c.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='bengaluru2077-postcard.png';link.click();setTimeout(()=>URL.revokeObjectURL(url),6000);},'image/png');
+  c.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='namooru-RCB-postcard.png';link.click();setTimeout(()=>URL.revokeObjectURL(url),6000);},'image/png');
 }
 function showStats(now){
   const values=[...cache.values()];

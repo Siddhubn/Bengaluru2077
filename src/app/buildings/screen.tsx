@@ -100,7 +100,7 @@ export default function BuildingsScreen(){
  const parts=meta?.buildingParts??0,total=meta?meta.outlineCount??Math.max(0,meta.count-parts):null;
  const areas=meta?landmarks.filter(([,lat,lon])=>{const p=toWorld(meta.origin,lat,lon);return permitted(meta,p.x,p.z);}):[];
  return <section className="cb-shell">
-  <header className="cb-hero"><div><div className="cb-eyebrow"><span aria-hidden="true"/> BENGALURU2077 / CITY INDEX</div><h1>Bengaluru buildings</h1><p>Explore mapped buildings across Bengaluru. Select an outline to see its OpenStreetMap record and where the height comes from.</p></div><a className="cb-link" href="/play">Back to the ride <span aria-hidden="true">↗</span></a></header>
+  <header className="cb-hero"><div><div className="cb-eyebrow"><span aria-hidden="true"/> namooru-RCB / CITY INDEX</div><h1>Bengaluru buildings</h1><p>Explore mapped buildings across Bengaluru. Select an outline to see its OpenStreetMap record and where the height comes from.</p></div><a className="cb-link" href="/play">Back to the ride <span aria-hidden="true">↗</span></a></header>
   <div className="cb-stats"><div><span>Building outlines</span><strong>{total===null?'…':fmt(total)}</strong></div><div><span>Additional mapped parts</span><strong>{meta?fmt(parts):'…'}</strong></div><div><span>Map tiles</span><strong>{meta?fmt(meta.tiles.length):'…'}</strong></div><div className="cb-area"><span>Coverage boundary</span><strong>{meta?.region??'Loading dataset'}</strong></div></div>
   <section className="cb-workspace" aria-label="Bengaluru building explorer">
    <div className="cb-tools">
