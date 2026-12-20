@@ -1,3 +1,4 @@
+import { addTwoWheelerFittings, addTwoWheelerWheel, type TwoWheelerStyle } from './traffic-two-wheeler-art';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -81,9 +82,11 @@ class Parts {
   cap.computeVertexNormals();
   this.add(cap,color);
  }
- wheel(x:number,y:number,z:number,r:number,w:number,trim=true){
+ wheel(x:number,y:number,z:number,r:number,w:number,trim=true,profile?:TwoWheelerStyle){
   const separate=Boolean(this.wheelSink),d=separate?new Parts():this;
   const px=separate?0:x,py=separate?0:y,pz=separate?0:z,sign=x<0?-1:1;
+  if(this.fullWheel&&profile)addTwoWheelerWheel(d,px,py,pz,r,w,profile,z>0);
+  else {
   d.add(new T.CylinderGeometry(r,r,w,this.fullWheel?22:12,1).rotateZ(Math.PI/2),RUBBER,px,py,pz);
   if(trim&&this.fullWheel){
    for(const sx of x===0?[-1,1]:[sign]){
@@ -103,7 +106,8 @@ class Parts {
    d.add(new T.CylinderGeometry(r*.24,r*.24,.035,8,1).rotateZ(Math.PI/2),DARK,px+sign*w*.55,py,pz);
    if(x===0)d.add(new T.CylinderGeometry(r*.24,r*.24,.035,8,1).rotateZ(Math.PI/2),DARK,px-w*.54,py,pz);
   }
-  if(this.wheelSink)this.wheelSink.push({geometry:d.build(),x,y,z,front:z>0,key:[r,w,trim,x===0?0:sign,this.fullWheel].join(':')});
+  }
+  if(this.wheelSink)this.wheelSink.push({geometry:d.build(),x,y,z,front:z>0,key:[r,w,trim,x===0?0:sign,this.fullWheel,...(profile?[profile,...(profile==='motorcycle'?[z>0]:[])]:[])].join(':')});
  }
  build(){
   const geometry=mergeGeometries(this.parts,false);
@@ -587,7 +591,7 @@ function auto(b:Parts,l:Parts,brake:Parts,detailed:boolean) {
 function twoWheeler(b:Parts,l:Parts,brake:Parts,scooter:boolean,detailed:boolean){
  const shell=(detailed?b.roundedBands:b.bands).bind(b);
  const f=scooter?.91:1.03, r=scooter?.221:.284, c=scooter?0xcad5d0:0x204866;
- for(const z of [-f+r,f-r])b.wheel(0,r,z,r,scooter?.126:.13);
+ for(const z of [-f+r,f-r])b.wheel(0,r,z,r,scooter?.126:.13,true,detailed?(scooter?'scooter':'motorcycle'):undefined);
  const front=f-r;
  b.bar(RIM,[-.071,r,front],[-.096,.865,front-.18],.023);
  b.bar(RIM,[.071,r,front],[.096,.865,front-.18],.023);
@@ -688,25 +692,7 @@ function trafficDetails(kind:VehicleKind,b:Parts,l:Parts,brake:Parts){
   b.box(0xe1c372,0,.891,-1.301,.46,.039,.014);
   return;
  }
- const scooter=kind==='scooter',front=(scooter?.91:1.03)-(scooter?.221:.284),r=scooter?.221:.284;
- for(const s of [-1,1]){
-  b.bar(chrome,[s*.087,r,front],[s*.116,.87,front-.193],scooter?.019:.025,8);
-  b.bar(0x343d3f,[s*.098,.397,-.113],[s*.119,.261,-front],.042,7);
-  b.bar(scooter?0x8e9691:0x727d7c,[s*.13,.51,-.26],[s*.136,.508,-.762],.037,8);
-  b.ellipsoid(chrome,s*.345,1.204,.386,.101,.048,.025,9,5);
-  l.box(0xedaf69,s*.164,.855,.60,.061,.058,.012);
- }
- if(scooter){
-  b.ellipsoid(0xe0e4dc,0,.754,.559,.348,.346,.134,15,9);
-  b.box(0x65716b,0,.397,.105,.332,.016,.347);
-  b.ellipsoid(0x344446,0,.996,.43,.226,.074,.160,12,7);
- }else{
-  b.ellipsoid(0x2e5c79,0,.874,.132,.399,.257,.484,14,8);
-  for(let j=0;j<6;j++)b.box(0x7a8588,0,.406+j*.031,.012,.271,.010,.231);
-  b.bar(0x879299,[.149,.328,-.124],[.179,.34,-.810],.043,9);
-  b.ellipsoid(0x2f3d43,0,.880,.575,.248,.178,.109,13,8);
- }
- b.ellipsoid(0x596d75,0,1.491,-.005,.242,.098,.066,12,6);
+ addTwoWheelerFittings(b,l,kind==='scooter');
 }
 
 export function createTrafficVehicleGeometry(kind:VehicleKind,detailed=true,separateWheels=false) {
