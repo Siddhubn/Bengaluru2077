@@ -418,7 +418,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    const seams=br?bridgeSeamNeighbors(f,localGrades):[];
    if(br){
     const solids=planRoadBents({...f,startPortal:beginning,endPortal:ending},style,
-     (x,z,r,lo,hi)=>clearVolume(x,z,r,lo,hi,f.id));
+     (x,z,r,lo,hi)=>clearVolume(x,z,r,lo,hi,f.id),style==='airport'?124:48);
     for(const s of solids){
      cast(s);supportSolids.push(s);
      if(s.type==='cap'||s.type==='portal-cap')bentsDrawn++;

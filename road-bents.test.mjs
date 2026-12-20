@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planRoadBents,flyoverStyle} from './src/ride/road-bents.ts';
+import {planRoadBents,flyoverStyle,flyoverFinish} from './src/ride/road-bents.ts';
 const f={kind:'road',motor:true,height:7,width:8,grade:'flyover',points:[[0,0],[11,0],[60,0],[110,0]],profile:[0,4,7,7],startPortal:true};
 test('offset shafts rescue a span where a ground lane excludes a centre support',()=>{
  const solids=planRoadBents(f,'hebbal',(x,z,r,bottom)=>bottom>1||Math.abs(z)>r+.1);
@@ -56,4 +56,13 @@ test('bearing faces connect the concrete crosshead to the deck soffit',()=>{
  assert.ok(cap&&bearing);
  assert.ok(Math.abs(cap.center[1]+cap.dimensions[1]/2-bearing.center[1]+bearing.dimensions[1]/2)<1e-6);
  assert.ok(Math.abs(bearing.center[1]+bearing.dimensions[1]/2-(7-1.18))<1e-6);
+});
+
+test('only the two mapped Airport Road decks use the corridor-specific pier spacing',()=>{
+ const n=flyoverStyle({id:369868961,name:'Bellary Road'});
+ const s=flyoverStyle({id:369845099,name:'Bellary Road'});
+ assert.equal(n,'airport');
+ assert.equal(s,n);
+ assert.equal(flyoverFinish(n).span,29.3);
+ assert.equal(flyoverStyle({id:377857854,name:'Bellary Road'}),'concrete');
 });
