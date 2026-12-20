@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from 'three';
+import {createVehicleFleet,createTrafficVehicleGeometry,vehicleFootprint,createPlayerMotorcycle} from './src/ride/vehicle-models.ts';
+
+const kinds=['bus','bus-ac','hatchback','suv','auto','scooter','motorcycle'];
+const triangleCount=g=>(g.index?.count??g.attributes.position.count)/3;
+test('traffic batches have finite, coloured geometry at street level and realistic scale',()=>{
+ for(const kind of kinds){
+  const models=createTrafficVehicleGeometry(kind);
+  const length=models.body.boundingBox.max.z-models.body.boundingBox.min.z;
+  assert.ok(Math.abs(length-vehicleFootprint(kind).length)<.16,kind);
+  assert.ok(Math.abs(models.body.boundingBox.min.y)<.005,kind);
+  assert.ok(triangleCount(models.body)<1600,kind);
+  if(kind.startsWith('bus')){
+   assert.equal(vehicleFootprint(kind).length,12);
+   assert.equal(vehicleFootprint(kind).width,2.55);
+   assert.ok(models.body.boundingBox.max.y>3.1);
+  }else assert.ok(models.body.boundingBox.max.y<2.1,kind);
+  for(const g of Object.values(models).filter(Boolean)){
+   assert.equal(g.attributes.color.count,g.attributes.position.count);
+   assert.ok(g.attributes.position.array.every(Number.isFinite));
+   assert.ok(g.attributes.normal.array.every(Number.isFinite));
+   g.dispose();
+  }
+ }
+});
+test('bus variants carry distinct liveries, and door meshes are on the left only',()=>{
+ const standard=createTrafficVehicleGeometry('bus'),ac=createTrafficVehicleGeometry('bus-ac');
+ assert.notDeepEqual(standard.body.attributes.color.array,ac.body.attributes.color.array);
+ for(const a of [standard,ac]){
+  assert.ok(a.doors.boundingBox.min.x>1.25);
+  assert.ok(a.openDoors.boundingBox.min.x>1.15);
+  assert.notDeepEqual(a.doors.attributes.position.array,a.openDoors.attributes.position.array);
+  for(const g of Object.values(a).filter(Boolean))g.dispose();
+ }
+});
+test('instancing scales by model, caps each batch and supports braking, doors and reset',()=>{
+ const g=new T.Group(),f=createVehicleFleet(g,2);
+ f.add('bus',1,0,3,0,true,true);
+ f.add('bus',2,0,3,Math.PI/2,false,false);
+ f.add('bus',3,0,3,Math.PI,false,false);
+ f.add('hatchback',12,0,5,Math.PI);
+ f.flush();
+ const mesh=name=>g.children.find(c=>c.name===name);
+ assert.equal(g.children.length,8);
+ assert.equal(mesh('bus body').count,2);
+ assert.equal(mesh('bus brake').count,1);
+ assert.equal(mesh('bus doors').count,1);
+ assert.equal(mesh('bus open doors').count,1);
+ assert.equal(mesh('hatchback body').count,1);
+ const m=new T.Matrix4();
+ mesh('bus body').getMatrixAt(1,m);
+ assert.ok(m.elements[8]>.999);
+ f.reset();f.flush();
+ assert.equal(g.children.filter(c=>c.visible).length,0);
+ f.dispose();
+ assert.equal(g.children.length,0);
+});
+test('ride model keeps steering, rotating wheels, paint, braking and moving legs local',()=>{
+ const b=createPlayerMotorcycle();
+ assert.ok(b.root.children.includes(b.front)&&b.root.children.includes(b.rear));
+ assert.equal(b.wheels[0].parent,b.front);
+ assert.equal(b.wheels[1].parent,b.rear);
+ assert.equal(b.legs.length,2);
+ assert.ok(b.legs.every(leg=>leg.parent===b.root));
+ b.paint.color.set('#112233');b.tail.emissiveIntensity=2;
+ assert.equal(b.paint.color.getHexString(),'112233');
+ assert.equal(b.tail.emissiveIntensity,2);
+ let draws=0,tris=0;
+ b.root.traverse(o=>{if(o.isMesh){draws++;tris+=triangleCount(o.geometry);}});
+ assert.ok(draws<=12);
+ assert.ok(tris<9000);
+});
