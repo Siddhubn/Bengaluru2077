@@ -1,6 +1,6 @@
 # Bengaluru building inventory
 
-[Open the citywide building explorer](https://bengaluru2077.vercel.app/buildings). This is separate from motorcycle navigation: the new coverage is visual/inspectable, not a citywide expansion of drivable roads.
+[Open the citywide building explorer](https://namooru-rcb.vercel.app/buildings). This is separate from motorcycle navigation: the new coverage is visual/inspectable, not a citywide expansion of drivable roads.
 
 The pinned run produced **742,491 mapped building outlines** and **404 distinct mapped building-part records**, indexed into **547** tiles. Only 689 records have usable explicit height tags; 12,610 are inferred from mapped floor counts, and the remainder use fallback heights. Forty-six equivalent records were deduplicated, and 203 boundary-crossing records required clipping. The thresholds and skipped invalid or degenerate geometry are recorded in the manifest.
 

@@ -1,0 +1,24 @@
+{
+  "sourceSha256": "0213bda88bc54b255f9861ae9201ab83f9d1df337157897fe2c2507f03ca3544",
+  "sourceDate": "2026-12-01",
+  "features": [
+    {
+      "id": 323961206,
+      "type": "way",
+      "tags": {
+        "building": "train_station",
+        "location": "underground",
+        "layer": "-1"
+      }
+    },
+    {
+      "id": 323961213,
+      "type": "way",
+      "tags": {
+        "building": "train_station",
+        "location": "underground",
+        "layer": "-1"
+      }
+    }
+  ]
+}

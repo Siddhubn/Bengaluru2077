@@ -1,4 +1,4 @@
-# Bengaluru 2077: The City Is Your Road
+# namooru-RCB: The City Is Your Road
 A browser-first motorcycle ride, digital twin and film grounded in one Bengaluru atlas. Guest ride must run without an account, commercial tiles or secrets. This initial build covers a connected **central training sector**, not a full metropolitan game. The verified baseline is the existing City Signal and atlas. Keep their GitHub Pages URL available.
  
 ## First playable release

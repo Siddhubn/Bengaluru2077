@@ -1,4 +1,4 @@
-# Bengaluru 2077: architecture and verification
+# namooru-RCB: architecture and verification
 
 ## Design
 

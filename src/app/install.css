@@ -1,0 +1,10 @@
+.top{gap:.6rem;padding-left:max(clamp(.6rem,4vw,3.4rem),env(safe-area-inset-left));padding-right:max(clamp(.6rem,4vw,3.4rem),env(safe-area-inset-right))}
+.app-install-trigger{display:inline-flex;align-items:center;justify-content:center;gap:.45rem;min-height:40px;padding:.45rem .65rem;border:1px solid var(--line);border-radius:.5rem;background:#182625;color:var(--green);white-space:nowrap;cursor:pointer;font-size:.84rem;font-weight:650}
+.app-install-trigger:hover{background:#243b32}
+.app-install-help{width:min(calc(100% - 2rem),420px);max-height:calc(100dvh - 2rem);margin:auto;padding:clamp(1.15rem,4vw,1.65rem);overflow:auto;background:var(--panel);color:var(--white);border:1px solid #4d6557;border-radius:.95rem;box-shadow:0 1.3rem 4rem #020807b0}
+.app-install-help::backdrop{background:#081211c9}
+.app-install-help h2{margin:0 0 .6rem;font-size:1.5rem;line-height:1.1}
+.app-install-help p{line-height:1.5;margin:.7rem 0}
+.app-install-help form{display:flex;justify-content:flex-end;margin-top:1rem}
+@media(max-width:570px){.top{gap:.4rem}.top nav{gap:clamp(.33rem,2vw,.75rem);font-size:.76rem}.app-install-trigger{width:44px;height:44px;padding:0}.app-install-trigger span{display:none}}
+@media(max-width:375px){.top .brand span{display:none}.top .brand b{font-size:.75rem}.top nav{gap:.37rem;font-size:.7rem}}

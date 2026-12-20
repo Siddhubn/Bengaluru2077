@@ -1,6 +1,6 @@
 # Western ride pilot
 
-Use **Ride to Majestic** in the ride controls, or open [the western ride](https://bengaluru2077.vercel.app/play?world=west). The original central quick-load remains available. The pilot connects the original civic centre to the Majestic area, Freedom Park and Chickpet on one continuous, source-backed surface graph. The rectangular map window is a gameplay boundary, not a Bengaluru administrative boundary.
+Use **Ride to Majestic** in the ride controls, or open [the western ride](https://namooru-rcb.vercel.app/play?world=west). The original central quick-load remains available. The pilot connects the original civic centre to the Majestic area, Freedom Park and Chickpet on one continuous, source-backed surface graph. The rectangular map window is a gameplay boundary, not a Bengaluru administrative boundary.
 
 ## Provenance and reproduction
 
@@ -31,4 +31,4 @@ node --import tsx scripts/pack-west-scenery.mjs
 node --test ride-scenery-stream.test.mjs
 ```
 
-The original complete West data is still available as a [fallback](https://bengaluru2077.vercel.app/play?world=west&scenery=full). Missing or delayed building tiles do not interrupt the bike, signs, or routes. Tiles stream **exteriors**, not the road network; this changes loading behavior, not the district boundary or the fidelity of the source buildings.
+The original complete West data is still available as a [fallback](https://namooru-rcb.vercel.app/play?world=west&scenery=full). Missing or delayed building tiles do not interrupt the bike, signs, or routes. Tiles stream **exteriors**, not the road network; this changes loading behavior, not the district boundary or the fidelity of the source buildings.

@@ -1,10 +1,11 @@
+import {recentTiles} from './recent-tiles';
 import type {RideTree} from './ride-canopy';
 import type {RideBuilding, WorldBounds} from './world';
 export type SceneryTile={id:string;bounds:WorldBounds;count:number;bytes:number;sha256:string};
 export type SceneryManifest={
  version:1;revision:string;tileMeters:number;sourceWorldSha256:string;total:number;initial:number;coreBounds:WorldBounds;canopy?:RideTree[];tiles:SceneryTile[];
 };
-type TileState={phase:'waiting'|'loading'|'ready'|'failed'; controller?:AbortController; next:number; attempts:number};
+type TileState={phase:'waiting'|'loading'|'ready'|'failed'; controller?:AbortController; buildings?:RideBuilding[]; next:number; attempts:number};
 const tileId=/^-?\d{1,4}_-?\d{1,4}$/;
 const rev=/^[a-f0-9]{12}$/;
 const validBounds=(b:WorldBounds)=>Array.isArray(b)&&b.length===4&&b.every(Number.isFinite)&&b[0]<=b[2]&&b[1]<=b[3];
@@ -43,6 +44,7 @@ export function createSceneryStream(manifest:SceneryManifest,opt:LoaderOptions){
  if(!validSceneryManifest(manifest))throw new Error('Invalid scenery manifest');
  const tiles=new Map(manifest.tiles.map(t=>[t.id,t]));
  const states=new Map<string,TileState>();
+ const warm=recentTiles<RideBuilding[]>(18,10_000_000,rows=>512+rows.reduce((a,b)=>a+256+b.rings.reduce((n,r)=>n+96+r.length*120,0),0));
  const clock=opt.now??Date.now;
  const reader=opt.read??(async(url,signal)=>{
   const r=await fetch(url,{signal});if(!r.ok)throw new Error('Scenery tile '+r.status);
@@ -64,7 +66,7 @@ export function createSceneryStream(manifest:SceneryManifest,opt:LoaderOptions){
      if(disposed||states.get(id)!==s)return;
      // A request for an old camera position cannot reinsert an evicted tile.
      if(abort.signal.aborted)throw new Error('Scenery request expired');
-     opt.ready(tile,data);s.phase='ready';
+     opt.ready(tile,data);s.buildings=data;s.phase='ready';
     }catch{
      if(states.get(id)===s){s.phase='failed';s.next=clock()+1200*s.attempts;}
     }finally{clearTimeout(timer);active--;pump();}
@@ -82,16 +84,22 @@ export function createSceneryStream(manifest:SceneryManifest,opt:LoaderOptions){
   for(const [id,s] of states){
    if(retained.has(id))continue;
    states.delete(id);s.controller?.abort();
-   if(s.phase==='ready')opt.remove(id);
+   if(s.phase==='ready'){if(s.buildings)warm.put(id,s.buildings);opt.remove(id);}
   }
   pending=[...wanted];
-  for(const id of pending)if(!states.has(id))states.set(id,{phase:'waiting',next:0,attempts:0});
+  for(const id of pending)if(!states.has(id)){
+   const buildings=warm.take(id);
+   if(buildings){
+    states.set(id,{phase:'ready',next:0,attempts:0,buildings});
+    opt.ready(tiles.get(id)!,buildings);
+   }else states.set(id,{phase:'waiting',next:0,attempts:0});
+  }
   pump();
  }
  function dispose(){
   disposed=true;pending=[];wanted.clear();
   for(const [id,s] of states){s.controller?.abort();if(s.phase==='ready')opt.remove(id);}
-  states.clear();
+  states.clear();warm.clear();
  }
  return {update,dispose};
 }
