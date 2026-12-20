@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import {roadsterSpec,roadsterDrivetrain,targetRoadsterGear} from './roadster-dynamics';
+import {roadsterSpec,roadsterDrivetrain,targetRoadsterGear,roadsterResistance,ROADSTER_MAX_SPEED} from './roadster-dynamics';
 
 export type RideBlockReason='city-limit'|'road-edge'|'loading'|'unavailable'|'divider'|'metro-support'|'traffic'|'rail-guard'|'building'|'water';
 export type BikeSurfaceKind='road'|'footpath'|'divider'|'ground';
@@ -259,7 +259,7 @@ export async function createMotorcycle(options: BikeOptions) {
     frontCompression = smooth(frontCompression, frontContact ? clamp(0.045 - frontGap + 0.29 * weightShift, 0, mechanical?roadsterSpec.frontTravel:.16) : 0, 15);
     rearCompression = smooth(rearCompression, rearContact ? clamp(0.045 - rearGap - 0.29 * weightShift, 0, mechanical?roadsterSpec.rearTravel:.16) : 0, 15);
 
-    const aero = speed > .015 ? (mechanical ? .22+.0055*speed*speed+mechanical.engineBrake : .25+(1-throttle)*.65+.006*speed*speed) : 0;
+    const aero = speed > .015 ? (mechanical ? roadsterResistance(speed)+mechanical.engineBrake : .25+(1-throttle)*.65+.006*speed*speed) : 0;
     // Two wheels on opposite sides of a short curb are not a long hill.
     // Keep the suspension/weight transfer, but don't stack hill drag on top
     // of the discrete impact when the rider crawls onto the new surface.
@@ -276,7 +276,7 @@ export async function createMotorcycle(options: BikeOptions) {
       ? -clamp(reverseSpeed+clamp(reverseTarget-reverseSpeed,
           -(BACKING_DECELERATION+brakePressure*6)*BIKE_STEP,BACKING_ACCELERATION*BIKE_STEP),0,BACKING_LIMIT)
       : (speed<.14&&throttle<.015)?0:
-        clamp(speed+(motor-aero-material.drag-frontBrake-rearBrake-grade)*BIKE_STEP,0,Math.min(tune.limit,Math.max(material.limit,speed-3.2*BIKE_STEP)));
+        clamp(speed+(motor-aero-material.drag-frontBrake-rearBrake-grade)*BIKE_STEP,0,Math.min(mechanical?ROADSTER_MAX_SPEED:tune.limit,Math.max(material.limit,speed-3.2*BIKE_STEP)));
     const lowSpeedYaw = clamp(nextSpeed * Math.tan(steer) / WHEELBASE, -1.35, 1.35)
       / (1 + Math.pow(speed / 20, 2));
     const yawLimit = lateralCapacity * 0.88 / Math.max(1.3, speed);
@@ -293,13 +293,19 @@ export async function createMotorcycle(options: BikeOptions) {
     const vx = fx * nextSpeed - fz * drift, vz = fz * nextSpeed + fx * drift;
     const px = priorPosition.x + vx * BIKE_STEP, pz = priorPosition.z + vz * BIKE_STEP;
     const moving = Math.hypot(vx, vz) > 0.015;
-    const attempt=moving?contactAt(px,pz,referenceY):null;
+    // At the new asphalt ceiling each tick can cover ~28 cm. Sweep the
+    // midpoint too, so crossing a thin solid obstacle cannot skip it.
+    const sweep=!!mechanical&&Math.hypot(vx,vz)*BIKE_STEP>.20;
+    const mx=(priorPosition.x+px)*.5,mz=(priorPosition.z+pz)*.5;
+    const mid=sweep?contactAt(mx,mz,referenceY):null;
+    const hitMid=!!mid?.blockedBy;
+    const attempt=hitMid?mid:moving?contactAt(px,pz,referenceY):null;
     let attemptedBlock=attempt?.blockedBy??null;
     atBoundary=attemptedBlock!==null;
     const curb=attempt?.surface&&!attemptedBlock&&attempt.surface.kind!==rideSurface&&attempt.surface.kind!=='road'&&attempt.surface.kind!=='ground'&&contactAt(priorPosition.x,priorPosition.z,referenceY).surface?.kind!==attempt.surface.kind
       ? clamp((attempt.surface.curbHeight??(attempt.surface.kind==='divider'?.16:.11))-(rideSurface==='road'?0:contactAt(priorPosition.x,priorPosition.z,referenceY).surface?.curbHeight??0),0,.3):0;
     const strike=attempt&&options.movementContactAt&&((options.crashes!==false&&solidBarrier(attemptedBlock))||curb>=.045)
-      ? normalSpeed(px,pz,referenceY,priorVelocity.x-(attempt.obstacleVelocity?.[0]??0),priorVelocity.z-(attempt.obstacleVelocity?.[1]??0),attempt,!attemptedBlock):0;
+      ? normalSpeed(hitMid?mx:px,hitMid?mz:pz,referenceY,priorVelocity.x-(attempt.obstacleVelocity?.[0]??0),priorVelocity.z-(attempt.obstacleVelocity?.[1]??0),attempt,!attemptedBlock):0;
     if(options.crashes!==false&&strike>=(attemptedBlock?SOLID_STRIKE_SPEED:Math.max(5.15,9.15-14*curb))){
       crashed=true;impactSpeed=strike;blockedBy=attemptedBlock;blockHold=.65;
       throttle=0;rpm=0;backing=false;brakeReverseHold=0;lean=(Math.sign(lateral||steer)||1)*1.18;pitch=-.15;brakePressure=1;

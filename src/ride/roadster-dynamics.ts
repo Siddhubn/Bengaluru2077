@@ -6,6 +6,13 @@ export const roadsterSpec={
  bikeMass:181,riderMass:74,rearRadius:.315,frontTravel:.13,rearTravel:.10,
  idleRpm:1150,revLimit:7000
 } as const;
+/** The asphalt ceiling is a game setting, not a statement of local speed limits. */
+export const ROADSTER_MAX_SPEED=120/3.6;
+const AIR_DENSITY=1.10; // Representative Bengaluru elevation; not real-time density.
+const RIDER_DRAG_AREA=.46; // Model assumption for an upright roadster and rider, in m².
+export function roadsterResistance(speed:number){
+ return .22+.5*AIR_DENSITY*RIDER_DRAG_AREA*speed*speed/(roadsterSpec.bikeMass+roadsterSpec.riderMass);
+}
 const clamp=(v:number,lo:number,hi:number)=>Math.min(hi,Math.max(lo,v));
 const torqueCurve=[[1150,13],[1800,18],[2600,23],[4000,27],[5000,26],[6100,23.3],[6800,17],[7000,6]] as const;
 export function roadsterRatio(gear:number){
