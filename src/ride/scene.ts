@@ -1,4 +1,8 @@
-import {bridgeSection,roadBridge,safeRoadPier,sameLevelSeam} from './road-viaduct';
+import {bridgeSection,roadBridge,sameLevelSeam} from './road-viaduct';
+import {planRoadBents,flyoverStyle,flyoverFinish,flyoverDetailStations,type RoadSolid} from './road-bents';
+import {createInfrastructureMaterial} from './infrastructure-material';
+import {addUnderpassVisuals,type UnderpassVisualRun} from './underpass-visuals';
+import {underpassHasRoof,underpassRuns} from './underpass-runs';
 import * as T from 'three';
 import {OPEN_GROUND_Y} from './open-terrain';
 import {getBengaluruClock,getRideLighting} from './bengaluru-clock';
@@ -17,7 +21,7 @@ import {buildLandmarkFacade,hasLandmarkFacade,landmarkFronts,landmarkMaterial,op
 import {libraryExteriorDimensions} from './library-facade';
 import {boxDistance,tileBox,tileKey,type CityStream,type BuildingTile,type ContextTile} from './city-stream';
 import {streetDetailGeometry} from './detail-geometry';
-import {isHebbalMotorDeck,hebbalDeckSection,planHebbalBent} from './hebbal-geometry';
+import {isHebbalMotorDeck} from './hebbal-geometry';
 import hebbalLand from './hebbal-landmarks.json';
 import {drawMetroViaduct,metroDeckNeighbors,metroTrack} from './metro-viaduct';
 import {metroDeckHeight} from './metro-deck-profile';
@@ -41,6 +45,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  const tunnelFill=new T.PointLight(0xe6b971,0,20,1.45);scene.add(tunnelFill);
 
  const ambient=new T.HemisphereLight(0xc9e3d4,0x726657,2.15);scene.add(ambient);
+ const structureFinish=createInfrastructureMaterial();
+ const concreteMaterial=structureFinish.material;
  const surfaces=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.97,side:T.DoubleSide,polygonOffset:!!city,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
  surfaces.onBeforeCompile=shader=>{
   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vAsphalt;').replace('#include <begin_vertex>','#include <begin_vertex>\nvAsphalt=position.xz;');
@@ -293,6 +299,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  const shellChunks=new Map<string,ShellChunk[]>(), district=new Map<string,{tile:ContextTile;group:T.Group}>();
  const shellSize=180;
  const metroTiles=new Map<string,Set<number>>(),metroSpans=new Map<string,number>();
+ const roadBentTiles=new Map<string,{bents:number;portals:number;trenchRuns:number}>();
  const detailedTiles=new Map<string,{group:T.Group;counts:Record<string,number>}>();
  type DeckCut={a:Point;b:Point;w:number};
  const cutTiles=new Map<string,DeckCut[]>();
@@ -303,22 +310,31 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   if(b.paint.length)group.add(mesh(b.paint,marking));
   scene.add(group);detailedTiles.set(id,{group,counts:b.counts});
  }
- function drawDecks(t:ContextTile,line:{r:number[];rc:number[];m:number[]}){
+ function drawDecks(t:ContextTile,group:T.Group,line:{r:number[];rc:number[];m:number[];s:number[];sc:number[]}){
   const openings:DeckCut[]=[];cutTiles.set(t.id,openings);
   const metroWays=new Set<number>();let spanCount=0;
   const tone=new T.Color(0x8a8980),wall=new T.Color(0x858780),rails=new T.Color(0xb0a99c),asphalt=new T.Color(0x424a4a),railbed=new T.Color(0x777c76);
   type P3=[number,number,number];
-  const quad=(a:P3,b:P3,c:P3,d:P3,col:T.Color)=>{
-   line.r.push(...a,...b,...c,...a,...c,...d);roadColour(line.rc,col,6);
+  const quad=(a:P3,b:P3,c:P3,d:P3,col:T.Color,roadSkin=false)=>{
+   (roadSkin?line.r:line.s).push(...a,...b,...c,...a,...c,...d);roadColour(roadSkin?line.rc:line.sc,col,6);
   };
   const pillarTone=new T.Color(0x777774);
- const cast=(o:ReturnType<typeof planHebbalBent>[number])=>{
-  const [w,h,d]=o.dimensions, [cx,cy,cz]=o.center,se=Math.sin(o.yaw),co=Math.cos(o.yaw);
-  const p=(x:number,y:number,z:number):P3=>[cx+x*co+z*se,cy+y,cz-x*se+z*co];
-  const A=p(-w/2,-h/2,-d/2),B=p(w/2,-h/2,-d/2),C=p(w/2,-h/2,d/2),D=p(-w/2,-h/2,d/2),
-    E=p(-w/2,h/2,-d/2),F=p(w/2,h/2,-d/2),G=p(w/2,h/2,d/2),H=p(-w/2,h/2,d/2);
-  for(const [a,b,c,d] of [[A,B,F,E],[B,C,G,F],[C,D,H,G],[D,A,E,H],[E,F,G,H]])quad(a,b,c,d,o.type==='cap'?tone:pillarTone);
- };
+  const cast=(o:RoadSolid)=>{
+   const [w,h,d]=o.dimensions, [cx,cy,cz]=o.center,se=Math.sin(o.yaw),co=Math.cos(o.yaw);
+   const p=(x:number,y:number,z:number):P3=>[cx+x*co+z*se,cy+y,cz-x*se+z*co];
+   const edge=Math.max(.006,Math.min(o.chamfer??.014,w*.24,d*.24));
+   const pts=[[-w*.5+edge,-d*.5],[w*.5-edge,-d*.5],[w*.5,-d*.5+edge],[w*.5,d*.5-edge],[w*.5-edge,d*.5],[-w*.5+edge,d*.5],[-w*.5,d*.5-edge],[-w*.5,-d*.5+edge]];
+   const col=new T.Color(o.color), shade=col.clone().multiplyScalar(.76),edgeCol=col.clone().multiplyScalar(1.045);
+   const taper=o.type==='portal-cap'?.965:o.type==='cap'?.92:1;
+   const A=pts.map(([x,z])=>p(x*taper,-h*.5,z*taper)),B=pts.map(([x,z])=>p(x,h*.5,z));
+   for(let i=0;i<A.length;i++){
+    const j=(i+1)%A.length;
+    quad(A[i],A[j],B[j],B[i],i%2?edgeCol:col);
+    // Closed soffit/top. These caps have structural shadow without a black void.
+    quad(p(0,-h*.5,0),A[j],A[i],A[i],shade);
+    quad(p(0,h*.5,0),B[i],B[j],B[j],col);
+   }
+  };
   const support=(x:number,z:number,y:number,dx:number,dz:number)=>{
    const y0=-.24, end=y-.39;
    const corners=[[-.62,-.52],[.62,-.52],[.62,.52],[-.62,.52]].map(([u,v])=>[x+u*dx+v*dz,z+u*dz-v*dx] as Point);
@@ -330,6 +346,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const bridges=t.structures.filter(roadBridge);
   const nearby=city?[...city.roads.values()].filter(q=>boxDistance((t.bounds[0]+t.bounds[2])/2,(t.bounds[1]+t.bounds[3])/2,q.bounds)<920):[t];
   const tracks=nearby.flatMap(q=>q.structures.filter(metroTrack));
+  const trenchNeighbors=nearby.flatMap(q=>q.structures.filter(f=>f.height<0&&f.profile));
+  const detailRuns:UnderpassVisualRun[]=[];
   const groundNodes=new Set(nearby.flatMap(q=>q.roads.flatMap(r=>r.nodeIds.filter(Boolean))));
   const portal=(f:ContextTile['structures'][number],edge:0|-1)=>{
    const node=f.nodeIds?.at(edge), a=f.profile?.at(edge);
@@ -340,10 +358,32 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    let color=concreteColors.get(value);if(!color){color=new T.Color(value);concreteColors.set(value,color);}
    quad(a,b,c,d,color);
   };
-  const capStone=new T.Color(0xb1a897),fascia=new T.Color(0x96958a),footingShade=new T.Color(0x696862),jointShade=new T.Color(0x535653);
+  const capStone=new T.Color(0xb9b2a7),jointShade=new T.Color(0x535653),scupper=new T.Color(0x55564e),reflector=new T.Color(0xd7b15b);
   const localGrades=nearby.flatMap(q=>q.structures.filter(roadBridge));
-  const clearBase=(x:number,z:number,pad:number,top:number,id:number)=>!!city&&!city.isDrivable(x,z,-pad)&&!city.waterAt(x,z)&&
-   !gradeHits(localGrades,x,z,pad).some(h=>h.road.id!==id&&h.height>.32&&h.height<top-.8);
+  const railwayConflict=(x:number,z:number,pad:number,lo:number,hi:number)=>{
+   if(hi<2.1)return false;
+   for(const t of tracks)for(let i=1;i<t.points.length;i++){
+    const a=t.points[i-1],b=t.points[i],r=pad+2.1;
+    if(x<Math.min(a[0],b[0])-r||x>Math.max(a[0],b[0])+r||z<Math.min(a[1],b[1])-r||z>Math.max(a[1],b[1])+r)continue;
+    const dx=b[0]-a[0],dz=b[1]-a[1],n=dx*dx+dz*dz;if(n<.01)continue;
+    const u=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/n)),X=a[0]+u*dx,Z=a[1]+u*dz;
+    if(Math.hypot(x-X,z-Z)>r)continue;
+    const y=metroDeckHeight(t.id,X,Z,t.height);
+    if(y>1.2&&lo<y+.30&&hi>y-.91)return true;
+   }
+   return false;
+  };
+  const clearVolume=(x:number,z:number,r:number,bottom:number,top:number,id:number)=>{
+   if(!city||!city.insideCity(x,z)||(bottom<4.1&&city.isDrivable(x,z,-r)))return false;
+   if(bottom<.20){
+    for(const [ox,oz] of [[0,0],[r,0],[-r,0],[0,r],[0,-r]]){
+     if(city.waterAt(x+ox,z+oz)||city.contactMetro(x+ox,z+oz)||city.buildingAt(x+ox,z+oz,.2))return false;
+    }
+   }
+   return !gradeHits(localGrades,x,z,r).some(h=>h.road.id!==id&&h.height>.14&&bottom<h.height+4&&top>h.height-.38)&&
+    !railwayConflict(x,z,r,bottom,top);
+  };
+  let bentsDrawn=0,portalsDrawn=0;
   for(const f of t.structures){
    if(metroTrack(f)){
     const n=drawMetroViaduct(f,metroDeckHeight,viaductFace,metroDeckNeighbors(f,tracks));
@@ -356,8 +396,23 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    // not provide a safe ride profile. The lane remains non-drivable.
    const sceneryUnderpass=!positive&&!grade&&f.motor&&!!f.name&&!!f.sourceTag&&!['layer','culvert','building_passage'].includes(f.sourceTag);
    if(!grade&&!positive&&!sceneryUnderpass)continue;
-   const section=isHebbalMotorDeck(f)?hebbalDeckSection(f.width):null;
+   const patterned=underpassRuns(f,trenchNeighbors);detailRuns.push(...patterned);
+   const section=isHebbalMotorDeck(f), style=flyoverStyle(f,section),finish=flyoverFinish(style);
+   const fascia=new T.Color(finish.edge),footingShade=new T.Color(finish.soffit);
+   const brSection=(height:number)=>{
+    const base=bridgeSection(f.width*.5,height,section);
+    return {...base,web:f.width*.5*finish.web,bottom:-Math.min(finish.depth,Math.max(0,height)*.90)};
+   };
    const width=f.width/2, beginning=br&&portal(f,0), ending=br&&portal(f,-1);
+   if(br){
+    const solids=planRoadBents({...f,startPortal:beginning,endPortal:ending},style,
+     (x,z,r,lo,hi)=>clearVolume(x,z,r,lo,hi,f.id));
+    for(const s of solids){
+     cast(s);
+     if(s.type==='cap'||s.type==='portal-cap')bentsDrawn++;
+     if(s.type==='portal-cap')portalsDrawn++;
+    }
+   }
    let distance=0;
    for(let i=1;i<f.points.length;i++){
     const a=f.points[i-1],b=f.points[i],dx=b[0]-a[0],dz=b[1]-a[1],n=Math.hypot(dx,dz);if(n<.05)continue;
@@ -366,39 +421,25 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
     const start=distance;distance+=n;
     // Never place a support pillar in a mapped live lane. Steel/concrete
     // dimensions and spacing are visual approximations, not surveyed piers.
-    if(positive&&(grade||f.kind==='rail')&&width>=2.4&&Math.min(ny,nz)>2.5){
-     const spacing=f.kind==='rail'?28:38, candidate=Math.ceil((start+.001)/spacing)*spacing;
+    if(positive&&f.kind==='rail'&&width>=2.4&&Math.min(ny,nz)>2.5){
+     const candidate=Math.ceil((start+.001)/28)*28;
      if(candidate<distance){
-      const u=(candidate-start)/n,cx=a[0]+dx*u,cz=a[1]+dz*u, cy=ny+(nz-ny)*u;
-      if(city&&section)for(const b of planHebbalBent(cx,cz,cy,dx,dz,f.width,(x,z,r)=>clearBase(x,z,r,cy,f.id)))cast(b);
-      else if(br&&safeRoadPier((x,z,pad)=>clearBase(x,z,pad,cy,f.id),cx,cz,dx,dz,width)&&(cy>=6.3||clearBase(cx,cz,Math.min(2,width),cy,f.id))){
-       // Restrained concrete head beam under the tapered road girder.
-       support(cx,cz,cy-.62,dx/n,dz/n);
-       cast({type:'cap',center:[cx,cy-1.09,cz],dimensions:[Math.min(3.3,width*.8),.46,1.18],yaw:Math.atan2(dx,dz)});
-      }else if(!br&&city&&!city.isDrivable(cx,cz,-1.1))support(cx,cz,cy,dx/n,dz/n);
+      const u=(candidate-start)/n,cx=a[0]+dx*u,cz=a[1]+dz*u,cy=ny+(nz-ny)*u;
+      if(clearVolume(cx,cz,1.0,0,cy-.35,f.id))support(cx,cz,cy,dx/n,dz/n);
      }
     }
     const at=(end:boolean,k:number,lift=0):P3=>{const c=end?b:a;return [c[0]+dz*k/n,(end?nz:ny)+lift,c[1]-dx*k/n];};
     const deck=f.kind==='rail'?railbed:asphalt;
-    quad(at(false,-width,.033),at(true,-width,.033),at(true,width,.033),at(false,width,.033),deck);
+    quad(at(false,-width,.033),at(true,-width,.033),at(true,width,.033),at(false,width,.033),deck,f.kind==='road');
     if(!positive&&(grade||sceneryUnderpass)){
-     for(const side of [-width,width]){
+     const roof=underpassHasRoof(f,i);
+     if(!patterned.length)for(const side of [-width,width]){
       quad(at(false,side),at(true,side),at(true,side,Math.max(.22,-nz+.22)),at(false,side,Math.max(.22,-ny+.22)),wall);
       quad(at(false,side-.12,Math.max(.22,-ny+.22)),at(true,side-.12,Math.max(.22,-nz+.22)),at(true,side+.12,Math.max(.22,-nz+.22)),at(false,side+.12,Math.max(.22,-ny+.22)),rails);
      }
-     const roof=!!grade&&coveredUnderpass(f.sourceTag)&&Math.max(ny,nz)<-3.85;
-     if(roof){
-      const y=-.17, A=at(false,-width,y-ny),B=at(true,-width,y-nz),C=at(true,width,y-nz),D=at(false,width,y-ny);
-      quad(A,B,C,D,tone);
-      const mx=(a[0]+b[0])*.5,mz=(a[1]+b[1])*.5;
-      if(Math.floor(Math.min(a[0]+a[1],b[0]+b[1])/11)!==Math.floor(Math.max(a[0]+a[1],b[0]+b[1])/11)){
-       const lamp=new T.Color(0xd8ae77);
-       quad([mx-.21,y-.03,mz-.12],[mx+.21,y-.03,mz-.12],[mx+.21,y-.03,mz+.12],[mx-.21,y-.03,mz+.12],lamp);
-      }
-     }
-     if(grade&&Math.min(ny,nz)<-.09&&!roof)openings.push({a,b,w:width+.08});
+     if(grade&&Math.min(ny,nz)<-.09&&!roof)openings.push({a,b,w:width+(patterned.length?.24:.08)});
     }else if(br){
-     const from=bridgeSection(width,ny,!!section),to=bridgeSection(width,nz,!!section);
+     const from=brSection(ny),to=brSection(nz);
      for(const side of [-1,1]){
       const k=side*width, aEdge=at(false,k), bEdge=at(true,k);
       quad(aEdge,bEdge,at(true,side*to.web,to.bottom),at(false,side*from.web,from.bottom),fascia);
@@ -409,9 +450,25 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
        quad(at(false,k,.034),at(true,k,.034),at(true,k,jb+.034),at(false,k,ja+.034),tone);
        quad(at(false,ka,-.035),at(true,kb,-.035),at(true,kb,to.parapet+.034),at(false,ka,from.parapet+.034),fascia);
        quad(at(false,k,ja+.034),at(true,k,jb+.034),at(true,k+side*to.cap,to.parapet+.034),at(false,k+side*from.cap,from.parapet+.034),capStone);
+       // Reflective inserts and drain mouths are flush with the inside
+       // parapet. Real road widths and collision are unchanged.
+       const sample=(u:number,o:number,h:number):P3=>[a[0]+dx*u+dz*o/n,ny+(nz-ny)*u+h,a[1]+dz*u-dx*o/n];
+       if(Math.min(ja,jb)>.46)for(const u of flyoverDetailStations(a,b,7.4)){
+        const l=Math.max(0,u-.116/n),r=Math.min(1,u+.116/n),inner=k-side*.008;
+        if(r-l<.014)continue;
+        quad(sample(l,inner,.43),sample(r,inner,.43),sample(r,inner,.49),sample(l,inner,.49),reflector);
+        quad(sample(l,inner,.047),sample(r,inner,.047),sample(r,inner,.118),sample(l,inner,.118),scupper);
+       }
       }
      }
      quad(at(false,-from.web,from.bottom),at(true,-to.web,to.bottom),at(true,to.web,to.bottom),at(false,from.web,from.bottom),footingShade);
+     // Hairline transverse joints on the deck surface, independent of the
+     // modeled stationary bearings. Never add physical bumps or gaps.
+     if(Math.min(ny,nz)>1.1)for(const u of flyoverDetailStations(a,b,finish.span)){
+      const l=Math.max(0,u-.045/n),r=Math.min(1,u+.045/n);
+      const pt=(v:number,k:number):P3=>[a[0]+dx*v+dz*k/n,ny+(nz-ny)*v+.043,a[1]+dz*v-dx*k/n];
+      quad(pt(l,-width+.14),pt(r,-width+.14),pt(r,width-.14),pt(l,width-.14),jointShade);
+     }
      const seam=beginning&&i===1?0:ending&&i===f.points.length-1?1:undefined;
      if(seam!==undefined&&n>.25){
       const delta=Math.min(.07/n,.24),u=seam?1-delta:0,v=seam?1:delta;
@@ -452,16 +509,18 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    }
   }
   metroTiles.set(t.id,metroWays);metroSpans.set(t.id,spanCount);
+  roadBentTiles.set(t.id,{bents:bentsDrawn,portals:portalsDrawn,trenchRuns:detailRuns.length});
+  if(detailRuns.length)addUnderpassVisuals(group,detailRuns);
  }
  function applyTerrainCuts(x:number,z:number){
   const near=[...cutTiles.values()].flat().map(c=>({c,d:Math.min(Math.hypot(c.a[0]-x,c.a[1]-z),Math.hypot(c.b[0]-x,c.b[1]-z))})).filter(c=>c.d<130).sort((a,b)=>a.d-b.d).slice(0,MAX_CUTS);
   cutCount.value=near.length;
   near.forEach(({c},i)=>{cuts[i].set(...c.a,...c.b);cutWidths[i]=c.w;});
  }
- const cleanStreet=(g:T.Group)=>{g.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();if(o.material!==surfaces&&o.material!==marking)o.material.dispose();}});g.removeFromParent();};
+ const cleanStreet=(g:T.Group)=>{g.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])if(m!==surfaces&&m!==marking&&m!==concreteMaterial)m.dispose();}});g.removeFromParent();};
 
  function addDistrict(t:ContextTile){
-  const group=new T.Group(),line={r:[] as number[],rc:[] as number[],m:[] as number[]};
+  const group=new T.Group(),line={r:[] as number[],rc:[] as number[],m:[] as number[],s:[] as number[],sc:[] as number[]};
   const furniture:StreetFurniture={positions:[],colors:[]};
   addRoads(t.roads,()=>line,true);
   const flatQuad=(r:Point[],lift:number,color:T.Color)=>{
@@ -498,8 +557,9 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    strip(line.r,a,z,b,w,.72,0,.018);roadColour(line.rc,pavement,6);
   }
   landscape(t.greens,0x526b43,.002,group);
-  drawDecks(t,line);
-  for(const s of t.metro)metroFurniture(furniture,s);
+  drawDecks(t,group,line);
+  for(const s of t.metro)metroFurniture({positions:line.s,colors:line.sc},s);
+  if(line.s.length)group.add(mesh(line.s,concreteMaterial,line.sc));
   if(furniture.positions.length)group.add(mesh(furniture.positions,surfaces,furniture.colors));
   if(line.m.length)group.add(mesh(line.m,marking));
   if(line.r.length){const asphalt=mesh(line.r,surfaces,line.rc);asphalt.frustumCulled=false;group.add(asphalt);}
@@ -528,7 +588,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  }
  function buildCity(x:number,z:number,range:number){
   if(!city)return;
-  for(const [id,sector] of district)if(!city.roads.has(id)){cleanStreet(sector.group);district.delete(id);cutTiles.delete(id);metroTiles.delete(id);metroSpans.delete(id);}
+  for(const [id,sector] of district)if(!city.roads.has(id)){cleanStreet(sector.group);district.delete(id);cutTiles.delete(id);metroTiles.delete(id);metroSpans.delete(id);roadBentTiles.delete(id);}
   const candidates=[...city.roads.values()].filter(t=>!district.has(t.id)&&boxDistance(x,z,t.bounds)<=range+100).sort((a,b)=>boxDistance(x,z,a.bounds)-boxDistance(x,z,b.bounds));
   if(candidates[0])addDistrict(candidates[0]);
   for(const g of district.values())g.group.visible=boxDistance(x,z,g.tile.bounds)<=range+150;
@@ -543,6 +603,10 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   canvas.dataset.cityCrossings=String(crossings);canvas.dataset.cityFootpaths=String(footpaths);canvas.dataset.cityDividers=String(barriers+[...district.values()].reduce((n,d)=>n+d.tile.form.medians.length,0));
   canvas.dataset.cityJunctions=String([...district.values()].reduce((n,d)=>n+d.tile.form.junctions.length,0));
   canvas.dataset.metroPiers=String([...district.values()].reduce((n,d)=>n+d.tile.metro.reduce((a,p)=>a+p.columns.length,0),0));
+  const supportCounts=[...roadBentTiles].filter(([id])=>district.get(id)?.group.visible).map(([,k])=>k);
+  canvas.dataset.flyoverBents=String(supportCounts.reduce((n,x)=>n+x.bents,0));
+  canvas.dataset.flyoverPortalBents=String(supportCounts.reduce((n,x)=>n+x.portals,0));
+  canvas.dataset.underpassDetailRuns=String(supportCounts.reduce((n,x)=>n+x.trenchRuns,0));
   canvas.dataset.metroDeckSpans=String([...metroSpans].reduce((n,[id,m])=>n+(district.get(id)?.group.visible?m:0),0));
   canvas.dataset.mappedMetroPiers=String([...district.values()].reduce((n,d)=>n+d.tile.metro.filter(p=>p.source==='mapped-pier').length,0));
   applyTerrainCuts(x,z);
@@ -650,6 +714,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   canvas.dataset.weatherCondition=conditions?.condition??(weather==='Wet'?'rain':'unavailable');
   sun.position.set(...lighting.direction).multiplyScalar(225);
   sun.color.set(0xffefcd).lerp(new T.Color(0xffad77),lighting.warmGlow*.7);
+  structureFinish.setWet(lighting.wet?Math.max(.55,rainStrength):0);
   surfaces.color.set(lighting.wet?0xbfcdd3:0xffffff);surfaces.roughness=lighting.wet?.39:.97;
   clockUpdated=Date.now();
   canvas.dataset.environment=weather;
@@ -748,6 +813,6 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   drawRain(x,y,z,dt,covered);
   renderer.render(scene,camera);
  }
- function dispose(){life?.dispose();metroArt?.dispose();metroSpans.clear();metroTiles.clear();city?.dispose();for(const t of district.values())cleanStreet(t.group);district.clear();for(const d of detailedTiles.values())cleanStreet(d.group);detailedTiles.clear();cutTiles.clear();for(const g of waterChunks.values())cleanStreet(g);waterChunks.clear();stream?.dispose();delete canvas.dataset.sceneryTiles;obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();rainGeo.dispose();rainMaterial.dispose();renderer.dispose();}
+ function dispose(){life?.dispose();metroArt?.dispose();metroSpans.clear();metroTiles.clear();roadBentTiles.clear();city?.dispose();for(const t of district.values())cleanStreet(t.group);district.clear();for(const d of detailedTiles.values())cleanStreet(d.group);detailedTiles.clear();cutTiles.clear();for(const g of waterChunks.values())cleanStreet(g);waterChunks.clear();stream?.dispose();delete canvas.dataset.sceneryTiles;obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();rainGeo.dispose();rainMaterial.dispose();concreteMaterial.dispose();renderer.dispose();}
  return {draw,dispose,setQuality,setWeather,setLiveWeather,viewBuilding,sceneryForMap,cityMap,trafficContact:(x:number,z:number,y=0)=>life?.contact(x,z,y)??null,setColor:(color:string)=>bike.paint.color.set(color)};
 }
