@@ -1,6 +1,7 @@
 import * as T from 'three';
 import type {WorldPoint as P} from './world';
 import type {MetroSupport} from './metro-supports';
+import {metroDeckUnderside} from './metro-viaduct';
 import {distanceToEdge} from './road-detail';
 import {inFootprint} from './streetscape';
 
@@ -30,17 +31,24 @@ function beam(batch:StreetFurniture,a:P,b:P,lo:number,hi:number,lower:number,upp
 
 const pier=new T.Color(0xa19b8c), base=new T.Color(0x777870), damp=new T.Color(0x686f66), cap=new T.Color(0x97958a), pads=new T.Color(0x454947);
 export function metroFurniture(batch:StreetFurniture,s:MetroSupport){
- const y=s.height;
+ const soffit=metroDeckUnderside(s.height),beamTop=soffit-.105,beamFoot=beamTop-.54;
+ const ax=Math.cos(s.heading),az=Math.sin(s.heading),ux=-az,uz=ax;
  for(const p of s.columns){
-  collar(batch,p,-.35,.12,1.06,1.04,base);
-  collar(batch,p,.12,.38,1.04,.80,base);
-  collar(batch,p,.38,1.00,.72,.69,damp);
-  collar(batch,p,1.00,y-1.32,.69,.77,pier);
-  collar(batch,p,y-1.32,y-1.04,.77,1.04,cap);
+  // Visible battered pedestal, shaft, and top flare. Pile foundations are
+  // below grade and intentionally not represented as above-ground stumps.
+  collar(batch,p,-.35,.11,1.04,1.04,base);
+  collar(batch,p,.11,.26,1.04,.81,base);
+  collar(batch,p,.26,.77,.73,.70,damp);
+  collar(batch,p,.77,beamFoot-.32,.70,.77,pier,10);
+  collar(batch,p,beamFoot-.32,beamFoot+.035,.77,1.02,cap,10);
  }
- beam(batch,...s.cap,y-1.10,y-.59,.52,.69,cap);
- const [x,z]=s.center,w=.35;
- beam(batch,[x-w,z],[x+w,z],y-.59,y-.38,.35,.35,pads);
+ beam(batch,...s.cap,beamFoot,beamTop,.56,.76,cap);
+ // Pair of bearing pads actually meets the modeled girder soffit.
+ const [x,z]=s.center;
+ for(const offset of [-.57,.57]){
+  const a: P=[x+ax*offset-.23*ux,z+az*offset-.23*uz],b: P=[x+ax*offset+.23*ux,z+az*offset+.23*uz];
+  beam(batch,a,b,beamTop,soffit+.012,.25,.25,pads);
+ }
 }
 
 const earth=new T.Color(0x75644f), leaves=[0x425838,0x5b6b3a,0x3a5b41,0x626c3e,0x4b6843].map(n=>new T.Color(n));

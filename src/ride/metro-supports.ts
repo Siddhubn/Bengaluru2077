@@ -1,4 +1,6 @@
 import type {RideStructure,WorldPoint as P} from './world';
+import {metroDeckHeight} from './metro-deck-profile';
+import {metroTrack} from './metro-viaduct';
 
 export type MetroSupport={
   center:P; heading:number; height:number; columns:P[]; cap:[P,P];
@@ -29,13 +31,16 @@ export function planMetroSupports(
  surveyed:readonly PierRecord[]=[], neighborhood:readonly PierRecord[]=surveyed
 ):MetroSupport[]{
  const out:MetroSupport[]=[];
- const track=structures.filter(elevatedMetro);
+ const track=structures.filter(f=>metroTrack(f)&&f.points.some(p=>metroDeckHeight(f.id,...p,f.height)>2.4));
  // Do not collapse parallel rows of verified supports or discard them because
  // width estimates put concrete over the edge of a modeled road.
  for(const s of surveyed){
   const nearest=track.flatMap(f=>snap(s.point,f)??[]).sort((a,b)=>(a.f.id===s.trackId?-8:0)+(a.d-b.d)+(b.f.id===s.trackId?8:0))[0];
   if((!nearest||nearest.d>21)&&!s.level)continue;
-  const height=s.level?s.level*5.6:nearest?.f.height??5.6, heading=s.heading??nearest?.heading??0;
+  const fallback=s.level?s.level*5.6:nearest?.f.height??5.6;
+  const height=nearest?metroDeckHeight(nearest.f.id,...nearest.q,nearest.f.height):fallback;
+  if(height<2.5)continue; // earth-supported approaches don't use a free-standing pier
+  const heading=s.heading??nearest?.heading??0;
   const p=s.point,ax=Math.cos(heading),az=Math.sin(heading);
   const offset=nearest?(nearest.q[0]-p[0])*ax+(nearest.q[1]-p[1])*az:0;
   const cap0=Math.max(-14,Math.min(-1.55,offset-1.45)),cap1=Math.min(14,Math.max(1.55,offset+1.45));
@@ -49,11 +54,12 @@ export function planMetroSupports(
    const lo=Math.min(a[axis],b[axis]),hi=Math.max(a[axis],b[axis]);
    for(let n=Math.ceil(lo/repeat)*repeat;n<hi-.000001;n+=repeat){
     const p=mix(a,b,(n-a[axis])/(b[axis]-a[axis]));
-    points.push({p,h:f.height,u:[dx/len,dz/len],f,heading:Math.atan2(dx,-dz)});
+    const h=metroDeckHeight(f.id,...p,f.height);
+    if(h>=2.5)points.push({p,h,u:[dx/len,dz/len],f,heading:Math.atan2(dx,-dz)});
    }
  }
  for(const {p,h,u,f,heading} of points.sort((a,b)=>a.f.id-b.f.id)){
-  if(neighborhood.some(s=>Math.hypot(s.point[0]-p[0],s.point[1]-p[1])<17&&(s.level===undefined||Math.abs(h-s.level*5.6)<1)))continue;
+  if(neighborhood.some(s=>Math.hypot(s.point[0]-p[0],s.point[1]-p[1])<17&&(s.trackId===f.id||s.level===undefined||Math.abs(h-s.level*5.6)<1)))continue;
   if(out.some(s=>Math.hypot(s.center[0]-p[0],s.center[1]-p[1])<13.5&&Math.abs(s.height-h)<1))continue;
   const perp=(c:P,d:number):P=>[c[0]+u[1]*d,c[1]-u[0]*d];
   const capWidth=Math.max(2.6,Math.min(4.1,f.width*.5+.75));
@@ -68,14 +74,16 @@ export function planMetroSupports(
     const t=Math.max(0,Math.min(1,((c[0]-a[0])*dx+(c[1]-a[1])*dz)/n));
     return Math.hypot(c[0]-a[0]-t*dx,c[1]-a[1]-t*dz)<.5;
    })) continue;
+   const y=metroDeckHeight(f.id,...c,f.height);
+   if(y<2.5)continue;
    if(clear(...c,1.11)){
-    out.push({center:c,heading,height:h,columns:[c],cap:[perp(c,-capWidth),perp(c,capWidth)],source:'modeled-column',track:f.id});
+    out.push({center:c,heading,height:y,columns:[c],cap:[perp(c,-capWidth),perp(c,capWidth)],source:'modeled-column',track:f.id});
     break;
    }
    const side=(sign:number)=>[4.1,5.5,6.9,8.4,10,12.3].map(v=>v*sign).find(d=>clear(...perp(c,d),1.04));
    const l=side(-1),r=side(1);
    if(l!==undefined&&r!==undefined&&r-l<=23.5){
-    out.push({center:c,heading,height:h,columns:[perp(c,l),perp(c,r)],cap:[perp(c,l-1),perp(c,r+1)],source:'modeled-portal',track:f.id});
+    out.push({center:c,heading,height:y,columns:[perp(c,l),perp(c,r)],cap:[perp(c,l-1),perp(c,r+1)],source:'modeled-portal',track:f.id});
     break;
    }
   }

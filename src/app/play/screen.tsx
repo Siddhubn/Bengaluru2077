@@ -35,7 +35,7 @@ function StreetDetails({world,city,close,inspect}:{world:Sector;city:boolean;clo
  const visible=structures.filter(f=>f.scope!=='nearby');
  return <section className="street-details" aria-label="Street infrastructure">
   <header><h2>Street details</h2><button type="button" onClick={close} aria-label="Close street details">×</button></header>
-  <p>{city?'Buildings, surface streets and signals stream around you. Traffic and people are simulated. Mapped zebra crossings, footpaths and dividers render where tagged. Selected connected flyovers and underpasses are drivable with illustrative, unsurveyed grades.':'OpenStreetMap locations. Deck heights, depths and signal hardware are visual approximations, not live conditions.'}</p>
+  <p>{city?'Buildings, surface streets and signals stream around you. Traffic, people and Metro trains are simulated. The game uses mapped Purple, Green and Yellow tracks, not live arrivals. Mapped zebra crossings, footpaths and dividers render where tagged. Selected connected flyovers and underpasses are drivable with illustrative, unsurveyed grades.':'OpenStreetMap locations. Deck heights, depths and signal hardware are visual approximations, not live conditions.'}</p>
   <div className="map-key">
    <span><i className="surface-dot"/>Surface roads</span>
    <span><i className="elevated-dot"/>Elevated roads</span>
