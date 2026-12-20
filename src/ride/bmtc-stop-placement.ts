@@ -8,9 +8,12 @@ const flags=evidence.flags as Readonly<Record<string,'yes'|'no'>>;
 // All three EGL OSM platform records have positive shelter tags. The B.PAC
 // directional field photographs (p.108) show this same southbound cluster.
 // Only this verified group gets the distinctive cantilever shape.
+// The same B.PAC survey photographs this western BDA Complex pair (p.110).
+const bdaSouthbound=new Set(['n2405375289','n9930197117']);
 const eglSouthbound=new Set(['n9930197128','n9930197129','n9930197130']);
 export function mappedShelterKind(id:string):BmtcShelterKind{
- return classifyBmtcShelter({shelter:flags[id],design:eglSouthbound.has(id)&&flags[id]==='yes'?'irr-cantilever':null});
+ const design=flags[id]!=='yes'?null:eglSouthbound.has(id)?'irr-cantilever':bdaSouthbound.has(id)?'glazed':null;
+ return classifyBmtcShelter({shelter:flags[id],design});
 }
 export function fitStopShelter(stop:Point,r:AdjacentRoad,kind:BmtcShelterKind,clear:(x:number,z:number)=>boolean,grade:(x:number,z:number)=>number){
  const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],len=Math.hypot(dx,dz);

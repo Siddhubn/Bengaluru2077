@@ -64,7 +64,7 @@ import {GET as buildings} from './src/app/api/buildings/route.ts';
 
 test('canopy footprint avoids the road and falls back to a pole if sidewalk space is tight',()=>{
  const street={a:[0,-50],b:[0,50],x:0,z:0},flat=()=>.12;
- const sheltered=fitStopShelter({x:4,z:0},street,'open-steel',(x)=>x>3&&x<7,flat);
+ const sheltered=fitStopShelter({x:4,z:0},street,'open-steel',(x)=>x>3.15&&x<7,flat);
  assert.ok(sheltered.x>4);
  assert.equal(sheltered.kind,'open-steel');
  assert.ok(Math.abs(Math.sin(sheltered.yaw)+1)<1e-9);
@@ -77,7 +77,7 @@ test('real EGL plates produce three road-facing shelters with simulated traffic 
  const routes={'/api/ride-city':roads,'/api/ride-street-detail':detail,'/api/buildings':buildings,'/ride/open-water.json':()=>readData('public/ride/open-water.json'),
   '/ride/bmtc.json':()=>readData('public/ride/bmtc.json')};
  const native=globalThis.fetch,abort=new AbortController();
- globalThis.fetch=p=>{const u=new URL(p,'http://test');return routes[u.pathname](new Request(u));};
+ globalThis.fetch=async p=>{const u=new URL(p,'http://test');return routes[u.pathname](new Request(u));};
  let stream,life;
  try{
   stream=await createCityStream(abort.signal);
@@ -98,6 +98,8 @@ test('real EGL plates produce three road-facing shelters with simulated traffic 
   const cluster=life.group.getObjectByName('irr-cantilever BMTC shell');
   assert.equal(cluster?.count,3);
   assert.equal(mappedShelterKind('n597363270'),'open-steel');
+  assert.equal(mappedShelterKind('n2405375289'),'glazed');
+  assert.equal(mappedShelterKind('n2405375288'),'open-steel');
   assert.equal(mappedShelterKind('n2406537323'),'pole');
   assert.equal(mappedShelterKind('unknown'),'pole');
  }finally{life?.dispose();stream?.dispose();abort.abort();globalThis.fetch=native;}

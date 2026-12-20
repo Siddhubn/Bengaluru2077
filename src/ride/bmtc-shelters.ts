@@ -148,9 +148,12 @@ export function buildBmtcShelter(kind:BmtcShelterKind){
    g.panel([x,.99,anchorBack-.056],[x,.99,anchorBack+.54],[x,2.176,anchorBack+.54],[x,2.176,anchorBack-.056],0x82b0b4);
   }
   g.panel([x0,.576,anchorBack-.072],[x1,.576,anchorBack-.072],[x1,2.156,anchorBack-.072],[x0,2.156,anchorBack-.072],0x8db4bb);
-  // Simple blank-backed local information insert, no copied ad.
-  p.box(-f.width*.235,1.129,anchorBack+.006,1.37,1.04,.043,0x4b6572);
-  p.box(-f.width*.235,1.129,anchorBack+.035,1.27,.95,.022,0xb5bfb5);
+  // The photographed blue-header family has wide metal-framed back
+  // inserts. Reproduce the shape, not the ads or historic printed content.
+  p.box(-f.width*.275,1.377,anchorBack+.006,1.13,1.30,.048,0x4b6572);
+  p.box(-f.width*.275,1.377,anchorBack+.037,1.04,1.20,.022,0xb5bfb5);
+  p.box(.611,1.460,anchorBack+.005,3.01,1.30,.048,0x485e67);
+  p.box(.611,1.460,anchorBack+.035,2.91,1.19,.024,0x799093);
  }else{
   // A static route-board frame on the rear-left pillar; rows are omitted
   // because mapped shelter geometry is not a timetable data source.
@@ -165,7 +168,13 @@ export function buildBmtcShelter(kind:BmtcShelterKind){
 
 const ID_SAFETY=/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
 function cleanLabel(value?:string){return (value??'').replace(ID_SAFETY,'').trim().slice(0,84);}
-let kannadaFont:Promise<unknown>|undefined,hasKannada=false;
+let kannadaFont:Promise<unknown>|undefined,latinFont:Promise<unknown>|undefined,hasKannada=false,hasLatin=false;
+function prepareLatin(){
+ if(!latinFont&&typeof FontFace!=='undefined'&&typeof document!=='undefined'){
+  latinFont=new FontFace('BmtcShelterLatin','url("/ride/Barlow.ttf")',{weight:'400 900'}).load().then(font=>{document.fonts.add(font);hasLatin=true;}).catch(()=>{});
+ }
+}
+
 function prepareKannada(){
  if(!kannadaFont&&typeof FontFace!=='undefined'&&typeof document!=='undefined'){
   kannadaFont=new FontFace('BmtcShelterKannada','url("/ride/NotoKannada.woff")',{weight:'600 900'}).load().then(font=>{document.fonts.add(font);hasKannada=true;}).catch(()=>{});
@@ -177,9 +186,9 @@ function labelSlot(){
  mesh.visible=false;mesh.name='BMTC near stop name';
  let key='';
  return {mesh, update(s:BmtcShelterSite,w:string,kn:string) {
-  const glyphKey=`${s.kind}:${w}:${kn}:${hasKannada}`;
+  const glyphKey=`${s.kind}:${w}:${kn}:${hasKannada}:${hasLatin}`;
   if(glyphKey!==key){
-   if(kn)prepareKannada();
+   prepareLatin();if(kn)prepareKannada();
    const canvas=document.createElement('canvas');canvas.width=s.kind==='pole'?256:640;canvas.height=96;
    const c=canvas.getContext('2d');
    if(!c)return false;
@@ -193,9 +202,9 @@ function labelSlot(){
     while(c.measureText(text).width>width-10&&size>16)c.font=`750 ${--size}px ${face}`;
     c.fillText(text,width*.5,y,width-8);
    };
-   if(showKannada&&w!==kn){fit(kn,37,'BmtcShelterKannada, sans-serif',26);fit(w,26,'sans-serif',70);}
+   if(showKannada&&w!==kn){fit(kn,37,'BmtcShelterKannada, sans-serif',26);fit(w,26,'BmtcShelterLatin, sans-serif',70);}
    else if(kn===w&&hasKannada)fit(kn,s.kind==='pole'?31:41,'BmtcShelterKannada, sans-serif',52);
-   else fit(w,s.kind==='pole'?32:45,'sans-serif',51);
+   else fit(w,s.kind==='pole'?32:45,'BmtcShelterLatin, sans-serif',51);
    material.map?.dispose();
    const texture=new T.CanvasTexture(canvas);
    texture.colorSpace=T.SRGBColorSpace;

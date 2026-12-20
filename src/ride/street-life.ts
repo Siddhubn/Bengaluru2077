@@ -84,7 +84,7 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
   v.position.set(x,y,z);v.scale.set(w,h,d);v.rotation.set(tilt,theta,0,'YXZ');v.updateMatrix();
   mesh.setMatrixAt(mesh.count,v.matrix);mesh.setColorAt(mesh.count,color.setHex(c));mesh.count++;
  }
- let generation=-1,center:WorldPoint=[Infinity,Infinity],localCars:Lane[]=[],localPeople:Lane[]=[],nearSignals:{mark:RideSignal;x:number;z:number;yaw:number}[]=[];
+ let generation=-1,siteCoverage='',center:WorldPoint=[Infinity,Infinity],localCars:Lane[]=[],localPeople:Lane[]=[],nearSignals:{mark:RideSignal;x:number;z:number;yaw:number}[]=[];
  let vehicleGraph=new Map<string,Lane[]>(),pedGraph=new Map<string,Lane[]>(),liveCars=new Set<string>(),livePeople=new Set<string>(),clock=0;
  let cars:Actor[]=[],people:Actor[]=[];
  const actorY=(a:Actor,x:number,z:number)=>{
@@ -134,7 +134,7 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
   const clear=(x:number,z:number)=>!city.isDrivable(x,z,-.10)&&!city.buildingAt(x,z,grade(x,z)+.2)&&!city.waterAt(x,z)&&!city.contactMetro(x,z);
   for(const stop of nearbyStops){
    if(shelterSites.length>=24)break;
-   if(shelterSites.some(p=>sq(p.x-stop.x,p.z-stop.z)<4**2))continue;
+   if(city.buildingCoverage(stop.x,stop.z)!=='loaded'||shelterSites.some(p=>sq(p.x-stop.x,p.z-stop.z)<4**2))continue;
    const r=city.nearestRoad(stop.x,stop.z,18);
    if(!r)continue;
    const fit=fitStopShelter(stop,r,mappedShelterKind(stop.id),clear,grade);
@@ -265,7 +265,8 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
   for(const b of [limbs,heads,bodies,poles,signalLenses])b.count=0;
   enabled=on;fleet.reset();visible=[];
   loadStops();
-  if(berthsDirty||city.serial!==generation||sq(px-center[0],pz-center[1])>40**2){generation=city.serial;center=[px,pz];rebuild(px,pz);check=0;}
+  const coverage=city.buildings.size+':'+city.details.size+':'+city.waterCoverage();
+  if(berthsDirty||city.serial!==generation||coverage!==siteCoverage||sq(px-center[0],pz-center[1])>40**2){generation=city.serial;siteCoverage=coverage;center=[px,pz];rebuild(px,pz);check=0;}
   const now=performance.now();
   if(lastSiteList!==shelterSites||sq(px-lastShelterX,pz-lastShelterZ)>3**2||now-lastShelterTime>600){
    stopsDrawn=shelterLayer.update(shelterSites,px,pz);
