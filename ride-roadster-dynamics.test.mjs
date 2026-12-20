@@ -42,3 +42,30 @@ test('real ride setup can still climb a wet map seam from rest',async()=>{
   assert.ok(p.z<-12&&!p.crashed&&p.rideSurface==='divider',JSON.stringify(p));
  }finally{b.dispose();}
 });
+
+test('playable roadster reaches and holds 120 km/h without overshooting',async()=>{
+ for(const preset of ['balanced','assisted','simulation','arcade']){
+  const b=await createMotorcycle({spawn:{x:0,z:0,heading:0},preset,roadster:true,crashes:false});
+  try{
+   const fast=run(b,80,throttle);
+   assert.ok(Math.abs(fast.speed*3.6-120)<.03,Math.abs(fast.speed*3.6-120)+' km/h off in '+preset);
+   assert.equal(fast.gear,5);
+   assert.equal(fast.crashed,false);
+  }finally{b.dispose();}
+ }
+});
+
+test('at the higher speed, a narrow solid blocker cannot be skipped and does not crash the rider',async()=>{
+ let barrier=Infinity;
+ const b=await createMotorcycle({spawn:{x:0,z:0,heading:0},roadster:true,crashes:false,
+  movementContactAt:(_x,z)=>({blockedBy:Math.abs(z-barrier)<.055?'rail-guard':null})});
+ try{
+  const fast=run(b,80,throttle);
+  assert.ok(fast.speed>33);
+  barrier=fast.z-fast.speed*BIKE_STEP/2;
+  const blocked=run(b,BIKE_STEP,throttle);
+  assert.equal(blocked.blockedBy,'rail-guard');
+  assert.ok(blocked.z>barrier&&blocked.speed<.01);
+  assert.equal(blocked.crashed,false);
+ }finally{b.dispose();}
+});
