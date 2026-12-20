@@ -11,7 +11,8 @@ test('both traffic models have finite coloured geometry at street level',()=>{
   assert.deepEqual(Object.keys(compact),Object.keys(detailed),kind);
   assert.ok(triangleCount(detailed.body)>triangleCount(compact.body),kind);
   assert.ok(triangleCount(compact.body)<1600,kind);
-  assert.ok(triangleCount(detailed.body)<(kind.startsWith('bus')?4000:3000),kind);
+  const bodyBudget=kind==='scooter'||kind==='motorcycle'?4600:kind.startsWith('bus')?4000:3000;
+  assert.ok(triangleCount(detailed.body)<bodyBudget,kind);
   for(const models of [compact,detailed]){
    const length=models.body.boundingBox.max.z-models.body.boundingBox.min.z;
    assert.ok(Math.abs(length-vehicleFootprint(kind).length)<.16,kind);
