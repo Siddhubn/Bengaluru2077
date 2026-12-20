@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {stationArt} from './src/ride/metro-station-art.ts';
 import {metroStationBuildingIds,metroStationTileGeometry} from './src/ride/metro-station-exteriors.ts';
 
 const source=JSON.parse(readFileSync(new URL('./src/ride/metro-stations.json',import.meta.url)));
@@ -56,4 +57,22 @@ test('one mapped building never serves as two independently drawn interchange sh
  assert.equal(jayadeva.length,2);
  assert.deepEqual(jayadeva.map(s=>s.bodies[0].line),['yellow','pink']);
  assert.ok(jayadeva[1].bodies[0].tracks.every(t=>t[2]>jayadeva[0].bodies[0].tracks[0][2]));
+});
+
+test('Indiranagar approach boards remain above the carriageway and preserve station-specific blue signage',()=>{
+ const s=station(9479561), g=metroStationTileGeometry(around(s.bodies[0].center,.5),()=>true);
+ const signs=g.signs.filter(q=>q.kind==='approach');
+ assert.ok(signs.length>=2);
+ assert.ok(signs.every(q=>q.center[1]>6&&q.paint===stationArt(9479561).sign&&q.kn));
+ assert.ok(signs.some((q,i)=>signs.some((b,j)=>j!==i&&(q.side*q.dx*b.side*b.dx+q.side*q.dz*b.side*b.dz)<-.9)));
+ const heights=g.positions.filter((_,i)=>i%3===1);
+ assert.ok(Math.max(...heights)>16.2,'curved ridge must stand above the fascia');
+ assert.ok(Math.min(...heights)>6,'blocked roads must not acquire ground columns');
+});
+test('reference styles discriminate multiple known station façades without changing coverage',()=>{
+ assert.equal(stationArt(9479559).entrance,'fold');
+ assert.equal(stationArt(9493246).entrance,'split');
+ assert.equal(stationArt(15643896).shape,'slope');
+ assert.notEqual(stationArt(15643895).fascia,stationArt(15643896).fascia);
+ assert.equal(station(15643895).entrances.find(e=>e.id===12654717187)?.ref,'B');
 });
