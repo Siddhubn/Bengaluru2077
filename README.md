@@ -8,6 +8,8 @@
 
 **BMTC street scene:** [Start near the mapped Hudson Circle stop](https://namooru-rcb.vercel.app/play?start=hudson-bmtc) with **Street life** enabled. Bus stops use OpenStreetMap coordinates. Near compatible curbs, simulated buses open their left doors and people get on and off. This is not a live BMTC schedule. See the [data coverage](BMTC-DATA.md) and [vehicle references](VEHICLE-ART.md).
 
+**Street infrastructure:** Ride past the [Orion Mall skywalk](https://namooru-rcb.vercel.app/play?start=orion-skywalk), over [mapped humps on Convent Road](https://namooru-rcb.vercel.app/play?start=convent-humps), or beside [Indiranagar Metro](https://namooru-rcb.vercel.app/play?start=indiranagar-metro). See the evidence and limits for [skywalks](SKYWALK-SOURCES.md), [speed humps](SPEED-HUMPS.md), and [station exteriors](METRO-STATION-EXTERIORS.md).
+
 **Western ride pilot:** [Ride toward Majestic](https://namooru-rcb.vercel.app/play?world=west) or choose **Majestic routes** in the controls. See the [coverage, routing rules and limits](WEST-RIDE.md).
 
 **Citywide building index:** [Explore mapped buildings across Bengaluru](https://namooru-rcb.vercel.app/buildings). Bound to the mapped municipal area; this does not expand the driveable roads. See the [inventory and reproducibility notes](CITY-BUILDINGS.md).
@@ -29,7 +31,7 @@ Open the [private Vercel app](https://namooru-rcb.vercel.app/play) and use **Ins
 
 The first district uses real OpenStreetMap surface roads and footprints, with game-estimated dimensions where needed. It is not citywide. The ride uses a flat datum and does not simulate live vehicles, real road friction, flyovers or tunnels. No map-provider keys or guest account are required. See [data and coverage](DATA_SOURCES.md), [physics](PHYSICS.md), [architecture](ARCHITECTURE.md), [testing and performance](PERFORMANCE.md), and [remaining work](STATUS.md).
 
-Run `npm test`, `npm run typecheck` and `npm run build` before deployment. Node.js 24 was used for verification. The live Next.js app on Vercel builds from a pinned public GitHub commit. Automatic Vercel builds require connecting the repository through the GitHub integration. The static demo remains on GitHub Pages.
+Run `npm test`, `npm run typecheck` and `npm run build` before deployment. Node.js 24 was used for verification. Vercel tracks `main`: feature branches generate previews and merges to `main` generate production builds. The static demo remains on GitHub Pages.
 
 
 ## City Signal
