@@ -351,7 +351,7 @@ cityLandmarks.push({id:'convent-humps',name:'Convent Road · mapped speed humps'
  x:866.735,z:281.93,heading:2.7616,nodeId:0,wayId:23029281,road:'Convent Road',clearRun:90});
 // Existing northbound Bellary Road carriageway beneath the elevated airport corridor.
 cityLandmarks.push({id:'esteem-ground',name:'Esteem Mall · under the flyover',nameKn:'ಎಸ್ಟೀಮ್ ಮಾಲ್',
- x:-144.40,z:-9536.68,heading:.532,nodeId:308231344,wayId:1233786389,road:'Bellary Road',clearRun:150});
+ x:-135.316,z:-9655,heading:.01005,nodeId:0,wayId:1233786389,road:'Bellary Road',clearRun:150});
 // Northbound Dr. Rajkumar Road, approaching the mapped Orion Mall skywalk.
 cityLandmarks.push({id:'orion-skywalk',name:'Rajajinagar · Orion Mall skywalk',nameKn:'ರಾಜಾಜಿನಗರ',
  x:-4355.54,z:-4261,heading:-.01,nodeId:0,wayId:732012743,road:'Dr. Rajkumar Road',clearRun:70});
