@@ -340,11 +340,14 @@ export const cityLandmarks:RideLandmark[]=SEEDS.map(([id,name,nameKn,lat,lon])=>
 // View along the one-way flow from the upstream mapped road segment toward the Hudson bus platforms.
 export const hudsonBusStop:RideLandmark={id:'hudson-bmtc',name:'Hudson Circle · BMTC stop',nameKn:'ಹಡ್ಸನ್ ವೃತ್ತ',
  x:-334.3634,z:390.8258,heading:-1.68175,nodeId:0,wayId:224618934,road:'Hudson Circle',clearRun:38};
+// Upstream of the three mapped southbound platforms on Inner Ring Road.
+export const eglBusStop:RideLandmark={id:'egl-bmtc',name:'Embassy Golf Links · BMTC shelters',nameKn:'ಎಂಬಸಿ ಗಾಲ್ಫ್ ಲಿಂಕ್ಸ್',
+ x:4880.45,z:2269.99,heading:-2.7087,nodeId:0,wayId:217565204,road:'Inner Ring Road',clearRun:18};
 export const curbPractice:RideLandmark={id:'curb-practice',name:'Indiranagar · footpath practice',nameKn:'ಇಂದಿರಾನಗರ',
  x:4977.14,z:-757.49,heading:-.0331,nodeId:0,wayId:1167298926,road:'Chinmaya Mission Hospital Road',clearRun:0};
 export async function readySpawn(city:CityStream,spot:RideLandmark):Promise<RideLandmark>{
  await city.prime(spot.x,spot.z);
- if((spot.id===curbPractice.id||spot.id===hudsonBusStop.id)&&city.isDrivable(spot.x,spot.z))return spot;
+ if((spot.id===curbPractice.id||spot.id===hudsonBusStop.id||spot.id===eglBusStop.id)&&city.isDrivable(spot.x,spot.z))return spot;
  const wanted=city.nearestRoad(spot.x,spot.z,160);
  if(!wanted)throw Error('No mapped surface road near this start.');
  if(spot.id.startsWith('grade-')&&city.sampleSurface(spot.x,spot.z,0,.08))return spot;

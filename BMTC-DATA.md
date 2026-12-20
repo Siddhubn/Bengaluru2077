@@ -10,3 +10,11 @@ Rebuild with Python, osmium and Shapely:
 
     python scripts/pack-bmtc.py /path/to/karnataka.pbf --boundary src/ride/city-boundary.json --out public/ride/bmtc.json
     node --test ride-bmtc-data.test.mjs
+
+## Stop architecture
+
+Shelter evidence uses the same pinned [OpenStreetMap](https://www.openstreetmap.org/copyright) snapshot as the bus-stop positions. The extraction script records explicit shelter/cover tags, and matches standalone mapped public-transport shelter points only when they have one clearly closest platform. There are 1,003 positive shelter records and 218 explicit negatives in the current snapshot. A negative or unknown record shows only a stop marker; that does not assert what is physically present today.
+
+The [B.PAC Inner Ring Road field survey, p. 108](https://bpac.in/wp-content/uploads/2025/07/IRR-Detailed-Report.pdf#page=56) photographs three shelter bays toward Koramangala at Embassy Golf Links/Dell. The mapped group uses the pictured flat fascia, rear columns, cross-braced canopy and benches at its three platform positions. Elsewhere, positive evidence without a verified design uses a representative open-steel Bengaluru shelter, not a claim that its exact proportions were measured. Geometry is original; photographs were used only as references. Static bilingual labels appear where the map has name data. The shelters do not display live timings.
+
+The shelter footprint is checked against nearby road, building and water geometry. Where the canopy cannot fit, the stop shows a pole rather than obstructing the lane. Rendering is local and bounded; turning off simulated street life leaves the fixed stop structures visible. No changes to BMTC boarding or bus routing are implied.
