@@ -102,7 +102,7 @@ const DOORS=[4.41,.45];
 function bus(b:Parts,l:Parts,brake:Parts,closed:Parts,open:Parts,isAc:boolean) {
  // 12 m low-floor BMTC fleet interpretations: dual blue body, broad dark
  // side glass, LED destination board, left entries and rooftop HVAC packs.
- const lower=isAc?0x2656a0:0x17669b,upper=isAc?0x69b9e3:0x61badc,
+ const lower=isAc?0x2853a8:0x17669b,upper=isAc?0x8ccbef:0x61badc,
    stripe=isAc?0x294579:0x1c4e83, tint=isAc?0x203441:0x2e4757;
  b.bands(lower,[[.48,2.27,-5.84,5.83,.28],[.68,2.49,-6,6,.18],[1.42,2.55,-5.94,5.92,.20]]);
  b.bands(upper,[[1.34,2.55,-5.94,5.92,.20],[1.64,2.53,-5.92,5.92,.20],[1.90,2.49,-5.86,5.88,.22]]);
@@ -209,8 +209,16 @@ function twoWheeler(b:Parts,l:Parts,brake:Parts,scooter:boolean){
  b.bar(RIM,[-.071,r,front],[-.096,.865,front-.18],.023);
  b.bar(RIM,[.071,r,front],[.096,.865,front-.18],.023);
  b.ellipsoid(c,0,r+.07,front,.22,.16,r*1.83);
- b.ellipsoid(c,0,.572,-.36,scooter?.46:.31,.34,.81);
- b.ellipsoid(c,0,.84,.12,scooter?.34:.37,scooter?.42:.25,scooter?.37:.54);
+ if(scooter) {
+  // Continuous apron, broad step-through footboard and fuller rear panels.
+  b.bands(DARK,[[.31,.28,-.60,.41,.10],[.37,.40,-.57,.44,.10]]);
+  b.bands(c,[[.38,.36,.24,.66,.10],[.60,.446,.20,.63,.105],[.84,.38,.24,.53,.095]]);
+  b.ellipsoid(c,0,.576,-.355,.49,.40,.94,10,6);
+  b.ellipsoid(c,0,.905,.448,.32,.22,.244,10,5);
+ }else{
+  b.ellipsoid(c,0,.572,-.36,.31,.34,.81);
+  b.ellipsoid(c,0,.84,.12,.37,.25,.54);
+ }
  b.box(DARK,0,.79,-.32,.35,.077,.52,.045);
  b.bar(DARK,[-.312,1.03,.43],[.312,1.03,.43],.027);
  for(const s of [-1,1]){
@@ -291,7 +299,6 @@ export function createPlayerMotorcycle(){
  const allMetal=0x87939a,cast=0x525b62,bikeDark=0x252931;
  panels.ellipsoid(0xffffff,0,.253,-.238,.483,.423,.731,20,9);
  panels.bands(0xffffff,[[.057,.314,-.03,.493,.075],[.16,.366,-.075,.465,.087],[.20,.30,-.05,.38,.10]]);
- panels.ellipsoid(0xffffff,0,.347,-.755,.35,.165,.235,14,6);
  for(const s of [-1,1]){
   body.ellipsoid(0x30383c,s*.221,.212,-.099,.045,.174,.351,12,7);
   body.bar(bikeDark,[s*.136,.23,-.466],[s*.138,-.365,-.22],.027);
