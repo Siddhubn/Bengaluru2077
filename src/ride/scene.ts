@@ -27,7 +27,8 @@ import {isHebbalMotorDeck} from './hebbal-geometry';
 import hebbalLand from './hebbal-landmarks.json';
 import {drawMetroViaduct,metroDeckNeighbors,metroTrack} from './metro-viaduct';
 import {metroDeckHeight} from './metro-deck-profile';
-import {metroStationTileGeometry,addMetroStationSigns,metroStationBuildingIds} from './metro-station-exteriors';
+import {metroStationTileGeometry,addMetroStationSigns} from './metro-station-exteriors';
+import {elevatedMetroStationWays} from './metro-station-clearance';
 import {createMetroTrainModel} from './metro-train-model';
 import {createMetroTraffic,type MetroTrainPose} from './metro-traffic';
 import {medianFurniture,metroFurniture,type StreetFurniture} from './street-furniture';
@@ -224,6 +225,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  }
  if(!city)addRoads(world.roads,cell);
  function addBuilding(b:Sector['buildings'][number],batch?:ExteriorBatch){
+  if(city&&(b.sourceType??'way')==='way'&&elevatedMetroStationWays.has(b.id))return;
   if(b.parentId===5284317&&[5518183,5518184,5519270,371511883].includes(b.id))return;
   const rings=b.rings.filter(r=>r.length>=3).map(closedRing);
   if(!rings.length || (b.kind==='train_station' && coversSurfaceStreet(rings,world.roads)))return;
@@ -585,7 +587,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  function prepareShells(t:BuildingTile){
   const groups=new Map<string,ShellChunk>();
   for(const b of t.features){
-   if(known.has(b.type+':'+b.id)||!b.rings[0]?.length||(b.type==='way'&&(b.base??0)>=3&&metroStationBuildingIds.has(b.id)))continue;
+   if(known.has(b.type+':'+b.id)||!b.rings[0]?.length||(b.type==='way'&&elevatedMetroStationWays.has(b.id)))continue;
    const [x,z]=b.rings[0][0];const id=tileKey(x,z,shellSize);let c=groups.get(id);
    if(!c){c={tile:t,bounds:tileBox(id,shellSize),features:[],batch:{b:[],c:[],styles:[]},at:0};groups.set(id,c);}
    c.features.push(b);
