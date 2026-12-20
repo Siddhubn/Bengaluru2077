@@ -1,4 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
+import {roadsterSpec,roadsterDrivetrain,targetRoadsterGear} from './roadster-dynamics';
 
 export type RideBlockReason='city-limit'|'road-edge'|'loading'|'unavailable'|'divider'|'metro-support'|'traffic'|'rail-guard'|'building'|'water';
 export type BikeSurfaceKind='road'|'footpath'|'divider'|'ground';
@@ -27,6 +28,7 @@ export type BikeOptions = {
   obstacles?: BikeObstacle[];
   preset?: BikePreset;
   crashes?: boolean;
+  roadster?: boolean;
 };
 
 const presets = {
@@ -109,7 +111,7 @@ export async function createMotorcycle(options: BikeOptions) {
   let heading = wrap(spawn.heading);
   let lean = 0, steer = 0, wheelAngle = 0, frontCompression = 0, rearCompression = 0;
   let throttle = 0, rpm = 1150, gear = 1, backing = false;
-  let brakeReverseHold=0;
+  let brakeReverseHold=0,shiftRemaining=0;
   let pitch = 0, frontLoad = 0.49, brakePressure = 0, tireSlip = 0;
   let frontRoadGrip = 1, rearRoadGrip = 1, gripSteps = 0;
   let crashed=false,impactSpeed=0,rideSurface:BikeSurfaceKind='road';
@@ -147,7 +149,7 @@ export async function createMotorcycle(options: BikeOptions) {
     body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     heading = wrap(at.heading);
     lean = steer = wheelAngle = frontCompression = rearCompression = throttle = pending = 0;
-    rpm = 1150; gear = 1; grounded = true; atBoundary = backing = false; brakeReverseHold=0; blockedBy=null; blockHold=0; crashed=false; impactSpeed=0; rideSurface=contactAt(at.x,at.z,referenceY??floor).surface?.kind??'road';
+    rpm = 1150; gear = 1; shiftRemaining=0; grounded = true; atBoundary = backing = false; brakeReverseHold=0; blockedBy=null; blockHold=0; crashed=false; impactSpeed=0; rideSurface=contactAt(at.x,at.z,referenceY??floor).surface?.kind??'road';
     pitch = Math.atan2(
       height(at.x + Math.sin(heading) * HALF_WHEELBASE, at.z - Math.cos(heading) * HALF_WHEELBASE,referenceY) -
       height(at.x - Math.sin(heading) * HALF_WHEELBASE, at.z + Math.cos(heading) * HALF_WHEELBASE,referenceY), WHEELBASE);
@@ -179,10 +181,22 @@ export async function createMotorcycle(options: BikeOptions) {
     const reverse=combined?(autoBacking?1:0):control(input.reverse??0,0,1);
     throttle=smooth(throttle,backing?0:accelerator,8);
     brakePressure = smooth(brakePressure, brake, brake > brakePressure ? 11 : 16);
-    if (gear < GEAR_CEILINGS.length && speed > GEAR_CEILINGS[gear - 1]) gear++;
-    if (gear > 1 && speed < GEAR_CEILINGS[gear - 2] - 2.0) gear--;
-    const gearFraction = clamp(speed / GEAR_CEILINGS[gear - 1], 0, 1.06);
-    rpm = smooth(rpm, 1150 + 6700 * Math.pow(gearFraction, 0.68) + 800 * throttle * (1 - clamp(gearFraction, 0, 1)), 12);
+    let mechanical:ReturnType<typeof roadsterDrivetrain>|undefined;
+    let gearFraction=0;
+    if(options.roadster){
+      shiftRemaining=Math.max(0,shiftRemaining-BIKE_STEP);
+      if(!backing&&shiftRemaining===0){
+        const destinationGear=targetRoadsterGear(speed,throttle,gear);
+        if(destinationGear!==gear){gear=destinationGear;shiftRemaining=.20;}
+      }
+      mechanical=roadsterDrivetrain(speed,throttle,gear,rpm,shiftRemaining,backing);
+      rpm=smooth(rpm,mechanical.rpmTarget,shiftRemaining>0?14:10);
+    }else{
+      if (gear < GEAR_CEILINGS.length && speed > GEAR_CEILINGS[gear - 1]) gear++;
+      if (gear > 1 && speed < GEAR_CEILINGS[gear - 2] - 2.0) gear--;
+      gearFraction=clamp(speed / GEAR_CEILINGS[gear - 1], 0, 1.06);
+      rpm=smooth(rpm,1150+6700*Math.pow(gearFraction,.68)+800*throttle*(1-clamp(gearFraction,0,1)),12);
+    }
 
     const referenceY=priorPosition.y-RIDE_HEIGHT;
     const frontX = priorPosition.x + hx * HALF_WHEELBASE, frontZ = priorPosition.z + hz * HALF_WHEELBASE;
@@ -224,7 +238,7 @@ export async function createMotorcycle(options: BikeOptions) {
     const lateralUse = Math.min(0.86, Math.abs(yawRequest * speed) / lateralCapacity);
     const longitudinalShare = Math.sqrt(1 - lateralUse * lateralUse);
     const torque = 0.67 + 0.33 * Math.sin(Math.PI * clamp(gearFraction, 0.08, 1) * 0.83);
-    const requestedMotor = tune.motor * torque * throttle * Math.max(0.43, 1.08 - 0.11 * gear) * (1 - brakePressure * 0.94);
+    const requestedMotor = (mechanical?mechanical.acceleration*tune.motor/7:tune.motor*torque*Math.max(.43,1.08-.11*gear))*throttle*(1-brakePressure*.94);
     const requestedBrake = tune.stop * brakePressure;
     const frontBudget = frontContact ? frontLoad * 1.20 * frontGrip * GRAVITY * longitudinalShare : 0;
     const rearBudget = rearContact ? (1 - frontLoad) * 1.20 * rearGrip * GRAVITY * longitudinalShare : 0;
@@ -242,10 +256,10 @@ export async function createMotorcycle(options: BikeOptions) {
       Math.abs(lateral) / Math.max(1, speed) * 2), 0, 1) : 0, 11);
     const weightShift = frontLoad - 0.49;
     pitch = smooth(pitch, clamp((grounded ? Math.atan(slope) : 0) - weightShift * 0.17, -0.34, 0.34), 10);
-    frontCompression = smooth(frontCompression, frontContact ? clamp(0.045 - frontGap + 0.29 * weightShift, 0, 0.16) : 0, 15);
-    rearCompression = smooth(rearCompression, rearContact ? clamp(0.045 - rearGap - 0.29 * weightShift, 0, 0.16) : 0, 15);
+    frontCompression = smooth(frontCompression, frontContact ? clamp(0.045 - frontGap + 0.29 * weightShift, 0, mechanical?roadsterSpec.frontTravel:.16) : 0, 15);
+    rearCompression = smooth(rearCompression, rearContact ? clamp(0.045 - rearGap - 0.29 * weightShift, 0, mechanical?roadsterSpec.rearTravel:.16) : 0, 15);
 
-    const aero = speed > 0.015 ? (0.25 + (1 - throttle) * 0.65 + 0.006 * speed * speed) : 0;
+    const aero = speed > .015 ? (mechanical ? .22+.0055*speed*speed+mechanical.engineBrake : .25+(1-throttle)*.65+.006*speed*speed) : 0;
     // Two wheels on opposite sides of a short curb are not a long hill.
     // Keep the suspension/weight transfer, but don't stack hill drag on top
     // of the discrete impact when the rider crawls onto the new surface.
@@ -328,7 +342,7 @@ export async function createMotorcycle(options: BikeOptions) {
     // Sideways scrub does not roll the wheels around their axles. Use accepted chassis travel.
     const travelHeading = oldHeading + wrap(heading - oldHeading) * .5;
     const rolling = (after.x - priorPosition.x)*Math.sin(travelHeading) - (after.z - priorPosition.z)*Math.cos(travelHeading);
-    wheelAngle = ((wheelAngle + rolling / WHEEL_RADIUS) % TAU + TAU) % TAU;
+    wheelAngle = ((wheelAngle + rolling / (mechanical?roadsterSpec.rearRadius:WHEEL_RADIUS)) % TAU + TAU) % TAU;
   }
 
   function update(seconds: number, input: BikeInput): BikePose {
