@@ -109,7 +109,7 @@ function bodyWidths(body:Body){
 function buildStation(o:Batch,q:Quad,row:Row,body:Body,blocked:(x:number,z:number)=>boolean){
  const c=body.center,d=body.direction,style=stationArt(row.id);
  if(body.mode==='underground')return;
- const {bottom,deck,eave,roofShape:shape,roofRise}=metroStationVerticalEnvelope(body.mode,body.tracks,row.id,row.reference);
+ const {bottom,deck,eave,platform,roofShape:shape,roofRise}=metroStationVerticalEnvelope(body.mode,body.tracks,row.id,row.reference);
  const roof=style?.roof??(row.reference==='electronic-city'?0x8c5645:body.line==='pink'?0xa47f86:row.reference==='mg-road'?0x7c8073:0x898b80);
  const plinth=style?.skin??(row.reference==='electronic-city'?0xb5856d:concrete);
  const strip=style?.fascia??color[body.line];
@@ -194,7 +194,7 @@ function buildStation(o:Batch,q:Quad,row:Row,body:Body,blocked:(x:number,z:numbe
   let from=0;
   for(const [u,v] of open){
    wall(from,u);from=v;
-   const A=alongEdge(u),B=alongEdge(v),lintel=Math.min(peak(A),peak(B),top+3.6);
+   const A=alongEdge(u),B=alongEdge(v),lintel=Math.min(peak(A),peak(B),platform+3.6);
    q(floor(A,lintel),floor(B,lintel),floor(B,peak(B)),floor(A,peak(A)),plinth);
    o.portals++;
   }
