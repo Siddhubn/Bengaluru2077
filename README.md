@@ -1,28 +1,38 @@
-**[Play the motorcycle simulator](https://namooru-rcb.vercel.app/play)** · [Next.js experience](https://namooru-rcb.vercel.app/)
+# namooru-RCB
+
+**[Play the motorcycle simulator](https://namooru-rcb.vercel.app/play)** · [namooru-RCB home](https://namooru-rcb.vercel.app/)
 
 **[Watch City Signal live](https://namooru-rcb.vercel.app/cinematic)** · **[Open the interactive atlas](https://namooru-rcb.vercel.app/explore)**
 
-**Western ride pilot:** [Ride toward Majestic](https://namooru-rcb.vercel.app/play?world=west) or choose **Ride to Majestic** in the controls. See the [coverage, routing rules and limits](WEST-RIDE.md).
+**Bengaluru city free ride:** [Play](https://namooru-rcb.vercel.app/play) with streamed mapped buildings, rideable open ground, local-time lighting, simulated traffic, flyovers and 55 underpass starting points. See [coverage and limitations](CITY-RIDE.md).
+
+**BMTC street scene:** [Start near the mapped Hudson Circle stop](https://namooru-rcb.vercel.app/play?start=hudson-bmtc) with **Street life** enabled. Bus stops use OpenStreetMap coordinates. Near compatible curbs, simulated buses open their left doors and people get on and off. This is not a live BMTC schedule. See the [data coverage](BMTC-DATA.md) and [vehicle references](VEHICLE-ART.md).
+
+**Western ride pilot:** [Ride toward Majestic](https://namooru-rcb.vercel.app/play?world=west) or choose **Majestic routes** in the controls. See the [coverage, routing rules and limits](WEST-RIDE.md).
 
 **Citywide building index:** [Explore mapped buildings across Bengaluru](https://namooru-rcb.vercel.app/buildings). Bound to the mapped municipal area; this does not expand the driveable roads. See the [inventory and reproducibility notes](CITY-BUILDINGS.md).
 
 ## Motorcycle free ride: Central Bengaluru
 
-The Next.js application adds a guest motorcycle ride while preserving the original Digital Twin Explorer and nine-chapter City Signal film. The [interactive atlas](https://namooru-rcb.vercel.app/explore) and [City Signal film](https://namooru-rcb.vercel.app/cinematic) are also available on the live site.
+The Next.js application adds a guest motorcycle ride while preserving the original Digital Twin Explorer and nine-chapter City Signal film. The [existing GitHub Pages demo](https://siddhubn.github.io/namooru-RCB/) still serves the atlas and film. It does not serve the Next.js rider.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open `http://localhost:3000/play`. Use **W / S** to accelerate and brake, **A / D** to steer, **C** to change camera, **R** to recover, **M** to toggle the map and **Esc** to pause. Touch controls appear on smaller screens. You can choose among five central locations and highlight a route to another location. Setup offers four handling presets, three rendering scales, simulated day/wet/night and optional engine sound.
+Open `http://localhost:3000/play?world=central`. Use **W** to accelerate and **S** to brake (hold after stopping to reverse), **A / D** to steer, **C** to change camera, **R** to recover in place, **M** to toggle the map and **Esc** to pause. Phones and tablets switch to two-thumb touch controls automatically. Hold **Brake / Reverse** after stopping to back up. On hybrid devices, switch inputs yourself in **Ride menu → Setup → Controls** on compact screens, or **Setup → Controls** on desktop. The compact ride starts with the map and secondary controls tucked into **Ride menu**. Use landscape for a wider road view, or play in portrait. You can choose among five central locations and highlight a route to another location. Setup offers four handling presets, three rendering scales, Live Bengaluru time and weather, manual lighting or wet presets, and optional ride sound.
+
+### Install the web app
+
+Open the [private Vercel app](https://namooru-rcb.vercel.app/play) and use **Install app** (the download icon on a phone). On Android, Chrome also offers **Install app** or **Add to home screen**. On iPhone or iPad, open it in Safari and use **Share → Add to Home Screen → Open as Web App**, where available. Chrome and Edge can also install it on desktop. Launching the app opens the ride directly. Installation does not bypass the passcode or make it playable offline; the game and maps are not cached by the install worker. During an open ride, recently visited areas reuse decoded tiles from memory instead of fetching them again. A reload, closing the app, or going beyond the memory limit can require loading an area again.
 
 The first district uses real OpenStreetMap surface roads and footprints, with game-estimated dimensions where needed. It is not citywide. The ride uses a flat datum and does not simulate live vehicles, real road friction, flyovers or tunnels. No map-provider keys or guest account are required. See [data and coverage](DATA_SOURCES.md), [physics](PHYSICS.md), [architecture](ARCHITECTURE.md), [testing and performance](PERFORMANCE.md), and [remaining work](STATUS.md).
 
 Run `npm test`, `npm run typecheck` and `npm run build` before deployment. Node.js 24 was used for verification. The live Next.js app on Vercel builds from a pinned public GitHub commit. Automatic Vercel builds require connecting the repository through the GitHub integration. The static demo remains on GitHub Pages.
 
 
-# namooru-RCB
+## City Signal
 
 Watch Bengaluru assemble layer by layer in a nine-chapter, 125-second film rendered in your browser. Follow the streets of Whitefield and MG Road, look across the metro network and Ulsoor Lake, then approach a detailed exterior of Vidhana Soudha. Pause, scrub, or leave the film and explore the same map.
 
@@ -64,3 +74,7 @@ This is a **dated snapshot**, not a navigable street-level replica or live traff
     python3 verify-city-signal.py --url http://localhost:8000/
     python3 verify-digital-twin.py --url http://localhost:8000/
     python3 verify-atlas-browser.py --url http://localhost:8000/?view=explore
+
+## Hosted access
+
+The Vercel deployment can be entered only through the server-side passcode page. The code itself is not stored in this repository. Production uses a salted verifier and independent cookie signing key from sensitive environment variables; missing production configuration fails closed. The Vercel Firewall rate-limits sign-in submissions. Local development using \`npm run dev\` remains open unless access is explicitly configured. Static GitHub Pages, if enabled separately, is not protected by Vercel.

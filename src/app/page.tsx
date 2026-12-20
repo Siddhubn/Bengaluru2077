@@ -12,6 +12,6 @@ export default function Home(){
     <Link href="/explore"><small>02 / INSPECT</small><h2>Digital Twin</h2><p>Explore buildings, infrastructure and mapped landmarks.</p><span>↗</span></Link>
     <Link href="/cinematic"><small>03 / WATCH</small><h2>City Signal</h2><p>A nine-chapter film built from the same Bengaluru atlas.</p><span>↗</span></Link>
   </section>
-  <footer className="credits">Mapped geography: <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>. First riding sector; not a citywide or surveyed road simulator.</footer>
+  <footer className="credits">Mapped geography: <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>. Bengaluru free ride follows mapped surface streets. Traffic and pedestrians are simulated.</footer>
  </div>;
 }

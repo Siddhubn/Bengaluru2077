@@ -46,7 +46,7 @@ test('drone controls respect limits and street view follows resolved eye height'
   nav.dispose();
 });
 test('share link preserves zero visible layers and validates controls',()=>{
-  const url=new URL('https://siddhubn.github.io/Bengaluru2077/?view=explore');
+  const url=new URL('https://siddhubn.github.io/namooru-RCB/?view=explore');
   encodeTwinView(url,{view:'map',layers:[],targetY:27,fov:83,speed:1.5});
   assert.equal(url.searchParams.get('view'),'explore');
   assert.deepEqual(readTwinView(url.searchParams,['water']),{view:'map',layers:new Set(),targetY:27,fov:80,speed:1.5});
