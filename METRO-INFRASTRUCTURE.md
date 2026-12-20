@@ -16,3 +16,9 @@ Try `/play?start=indiranagar-metro` for the Purple Line tracks and trains, and t
 - [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0, provide alignments, node IDs, tags and mapped piers. Road structure sources and limits are in [ROAD-VIADUCT-SOURCES.md](ROAD-VIADUCT-SOURCES.md).
 
 The result is a reference-based reconstruction, not an exact scan. Unverified terminal works, construction status, clearances, bearing dimensions and barrier coordinates are not invented as survey facts.
+
+## Street-level finish and supports
+
+Metro columns now meet fitted cap and bearing geometry. Where the same-level, nearly parallel route alignment and pier position support it, a crosshead reaches both tracks; a nearby pier no longer counts as supporting a rail it cannot reach. Modeled columns and split portals only fill defensible gaps. Water, mapped lanes and intersecting decks are screened before adding synthetic shafts. Real source-mapped shafts are not shifted to fit road widths estimated by the game. Some spans deliberately remain without modeled supports where no clear footprint can be justified.
+
+The [BMRCL field presentation](https://www.orrca.org.in/wp-content/uploads/2022/10/ORRCA-CEOs-Presentation-by-MD-BMRCL-171012.pdf#page=40), [BMRCL/JICA section drawings](https://openjicareport.jica.go.jp/pdf/1000056912.pdf#page=144), and [Indiranagar street-level footage](https://www.youtube.com/watch?v=8jgEj2JsGDs) informed the shafts, pedestal, cap seat and pads. The concrete finish is a three-dimensional procedural material, separate from the horizontal road shader. The game does not model surveyed pier clearances, foundation depths or construction status.
