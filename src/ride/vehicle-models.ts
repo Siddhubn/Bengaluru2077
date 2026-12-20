@@ -1,3 +1,4 @@
+import { addTwoWheelerFittings, addTwoWheelerWheel, type TwoWheelerStyle } from './traffic-two-wheeler-art';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -81,9 +82,11 @@ class Parts {
   cap.computeVertexNormals();
   this.add(cap,color);
  }
- wheel(x:number,y:number,z:number,r:number,w:number,trim=true){
+ wheel(x:number,y:number,z:number,r:number,w:number,trim=true,profile?:TwoWheelerStyle){
   const separate=Boolean(this.wheelSink),d=separate?new Parts():this;
   const px=separate?0:x,py=separate?0:y,pz=separate?0:z,sign=x<0?-1:1;
+  if(this.fullWheel&&profile)addTwoWheelerWheel(d,px,py,pz,r,w,profile,z>0);
+  else {
   d.add(new T.CylinderGeometry(r,r,w,this.fullWheel?22:12,1).rotateZ(Math.PI/2),RUBBER,px,py,pz);
   if(trim&&this.fullWheel){
    for(const sx of x===0?[-1,1]:[sign]){
@@ -103,7 +106,8 @@ class Parts {
    d.add(new T.CylinderGeometry(r*.24,r*.24,.035,8,1).rotateZ(Math.PI/2),DARK,px+sign*w*.55,py,pz);
    if(x===0)d.add(new T.CylinderGeometry(r*.24,r*.24,.035,8,1).rotateZ(Math.PI/2),DARK,px-w*.54,py,pz);
   }
-  if(this.wheelSink)this.wheelSink.push({geometry:d.build(),x,y,z,front:z>0,key:[r,w,trim,x===0?0:sign,this.fullWheel].join(':')});
+  }
+  if(this.wheelSink)this.wheelSink.push({geometry:d.build(),x,y,z,front:z>0,key:[r,w,trim,x===0?0:sign,this.fullWheel,...(profile?[profile,...(profile==='motorcycle'?[z>0]:[])]:[])].join(':')});
  }
  build(){
   const geometry=mergeGeometries(this.parts,false);
@@ -587,7 +591,7 @@ function auto(b:Parts,l:Parts,brake:Parts,detailed:boolean) {
 function twoWheeler(b:Parts,l:Parts,brake:Parts,scooter:boolean,detailed:boolean){
  const shell=(detailed?b.roundedBands:b.bands).bind(b);
  const f=scooter?.91:1.03, r=scooter?.221:.284, c=scooter?0xcad5d0:0x204866;
- for(const z of [-f+r,f-r])b.wheel(0,r,z,r,scooter?.126:.13);
+ for(const z of [-f+r,f-r])b.wheel(0,r,z,r,scooter?.126:.13,true,detailed?(scooter?'scooter':'motorcycle'):undefined);
  const front=f-r;
  b.bar(RIM,[-.071,r,front],[-.096,.865,front-.18],.023);
  b.bar(RIM,[.071,r,front],[.096,.865,front-.18],.023);
@@ -688,25 +692,7 @@ function trafficDetails(kind:VehicleKind,b:Parts,l:Parts,brake:Parts){
   b.box(0xe1c372,0,.891,-1.301,.46,.039,.014);
   return;
  }
- const scooter=kind==='scooter',front=(scooter?.91:1.03)-(scooter?.221:.284),r=scooter?.221:.284;
- for(const s of [-1,1]){
-  b.bar(chrome,[s*.087,r,front],[s*.116,.87,front-.193],scooter?.019:.025,8);
-  b.bar(0x343d3f,[s*.098,.397,-.113],[s*.119,.261,-front],.042,7);
-  b.bar(scooter?0x8e9691:0x727d7c,[s*.13,.51,-.26],[s*.136,.508,-.762],.037,8);
-  b.ellipsoid(chrome,s*.345,1.204,.386,.101,.048,.025,9,5);
-  l.box(0xedaf69,s*.164,.855,.60,.061,.058,.012);
- }
- if(scooter){
-  b.ellipsoid(0xe0e4dc,0,.754,.559,.348,.346,.134,15,9);
-  b.box(0x65716b,0,.397,.105,.332,.016,.347);
-  b.ellipsoid(0x344446,0,.996,.43,.226,.074,.160,12,7);
- }else{
-  b.ellipsoid(0x2e5c79,0,.874,.132,.399,.257,.484,14,8);
-  for(let j=0;j<6;j++)b.box(0x7a8588,0,.406+j*.031,.012,.271,.010,.231);
-  b.bar(0x879299,[.149,.328,-.124],[.179,.34,-.810],.043,9);
-  b.ellipsoid(0x2f3d43,0,.880,.575,.248,.178,.109,13,8);
- }
- b.ellipsoid(0x596d75,0,1.491,-.005,.242,.098,.066,12,6);
+ addTwoWheelerFittings(b,l,kind==='scooter');
 }
 
 export function createTrafficVehicleGeometry(kind:VehicleKind,detailed=true,separateWheels=false) {
@@ -808,13 +794,24 @@ export function createPlayerMotorcycle(){
  root.name='Bengaluru 350 roadster';front.name='Steering and front suspension';rear.name='Rear suspension';
  const finish=new T.MeshStandardMaterial({vertexColors:true,roughness:.71,metalness:.13});
  const paint=new T.MeshPhysicalMaterial({color:'#f0c046',roughness:.33,metalness:.33,clearcoat:.68,clearcoatRoughness:.20});
+ const metal=new T.MeshStandardMaterial({vertexColors:true,roughness:.38,metalness:.45});
  const lamp=new T.MeshStandardMaterial({color:0xffeeca,emissive:0xffcf95,emissiveIntensity:1.26,roughness:.35});
  const tail=new T.MeshStandardMaterial({color:0xe64828,emissive:0xf32716,emissiveIntensity:.7});
- const body=new Parts(),panels=new Parts(),lens=new Parts(),rearLamp=new Parts(),fork=new Parts(),satellite=new Parts();
+ const body=new Parts(),machined=new Parts(),panels=new Parts(),lens=new Parts(),rearLamp=new Parts(),fork=new Parts(),satellite=new Parts();
  const allMetal=0x87939a,cast=0x525b62,bikeDark=0x252931;
  // Split finishes on the same batches: anodized controls, satin engine,
  // polished fasteners and painted shell, without adding per-part draw calls.
  const brushed=0xb1b9b8,darkAlloy=0x3e454a;
+ // Small mechanical details remain in the existing material batches.
+ const disc=(parts:Parts,r:number,t:number,x:number,y:number,z:number,c:number,n=14)=>
+  parts.add(new T.CylinderGeometry(r,r,t,n).rotateZ(Math.PI/2),c,x,y,z);
+ const droppedArc=(parts:Parts,r:number,width:number,from:number,to:number,n:number,y:number,z:number,color:number)=>{
+  for(let i=0;i<n;i++){
+   const u=from+(to-from)*i/n,v=from+(to-from)*(i+1)/n;
+   const p=(x:number,t:number):P=>[x,y+r*Math.cos(t),z+r*Math.sin(t)];
+   parts.panel(color,p(-width/2,u),p(-width/2,v),p(width/2,v),p(width/2,u));
+  }
+ };
  // Original loft from the Hunter reference silhouette. A two-tone side
  // treatment stays visible behind the rider and does not bake a photo.
  const tankSections=[
@@ -849,7 +846,7 @@ export function createPlayerMotorcycle(){
    strip(z,z+.025,.005,.005,-.27,-.27,0xe2e9e6,1.081);
   }
  }
- body.add(new T.CylinderGeometry(.047,.047,.017,18),0xa2abaf,0,.461,-.245);
+ machined.add(new T.CylinderGeometry(.047,.047,.017,18),0xa2abaf,0,.461,-.245);
  body.add(new T.CylinderGeometry(.035,.035,.019,14),0x464f54,0,.466,-.245);
  body.box(0x9fa7a7,0,.476,-.245,.041,.005,.012);
  panels.bands(0xffffff,[[.057,.314,-.03,.493,.075],[.16,.366,-.075,.465,.087],[.20,.30,-.05,.38,.10]]);
@@ -875,31 +872,53 @@ export function createPlayerMotorcycle(){
   body.box(0x888b87,s*.264,-.237,.262,.101,.025,.057);
   body.bar(0x252929,[s*.11,.20,.48],[s*.152,.183,.735],.019);
  }
- body.ellipsoid(bikeDark,0,.224,.384,.361,.128,.655,22,9);
+ // A sprung rear wheel sits beneath a separate tail cowl and mudguard.
+ droppedArc(body,.367,.185,-.42,1.02,16,-.50,.67,0x2c3335);
+ droppedArc(body,.371,.113,-.40,.95,14,-.50,.67,0x454c4d);
+ body.bands(0x2c3031,[[.149,.269,.305,.73,.062],[.188,.351,.199,.712,.084],[.231,.328,.164,.680,.081]]);
+ body.ellipsoid(bikeDark,0,.224,.384,.361,.128,.655,16,7);
  for(let j=0;j<8;j++){
   const z=.184+j*.057,seatsY=.280+.007*Math.sin(j/7*Math.PI);
-  body.ellipsoid(j===4?0x414749:0x343b3e,0,seatsY,z,.274,.009,.021,10,4);
+  body.ellipsoid(j===4?0x414749:0x343b3e,0,seatsY,z,.274,.009,.021,7,3);
  }
- body.ellipsoid(cast,0,-.20,-.098,.354,.327,.392,14,7);
- body.ellipsoid(0x303739,0,-.108,-.23,.255,.37,.287,12,6);
+ body.ellipsoid(cast,0,-.20,-.098,.354,.327,.392,12,6);
+ body.ellipsoid(0x303739,0,-.108,-.23,.255,.37,.287,10,5);
  for(let j=0;j<8;j++){
   body.box(j%2?0x7c898d:0x98a0a1,0,-.235+j*.032,-.224,.301,.010,.244,.07);
  }
  for(const sign of [-1,1]){
   body.add(new T.CylinderGeometry(.112,.108,.018,20).rotateZ(Math.PI/2),darkAlloy,sign*.169,-.205,-.084);
-  body.add(new T.CylinderGeometry(.082,.077,.022,18).rotateZ(Math.PI/2),brushed,sign*.180,-.205,-.084);
+  machined.add(new T.CylinderGeometry(.082,.077,.022,18).rotateZ(Math.PI/2),brushed,sign*.180,-.205,-.084);
   for(let j=0;j<5;j++){
    const a=j*2*Math.PI/5;
-   body.add(new T.CylinderGeometry(.009,.009,.011,7).rotateZ(Math.PI/2),0x494f51,sign*.194,-.205+.068*Math.cos(a),-.084+.068*Math.sin(a));
+   machined.add(new T.CylinderGeometry(.009,.009,.011,7).rotateZ(Math.PI/2),0x494f51,sign*.194,-.205+.068*Math.cos(a),-.084+.068*Math.sin(a));
   }
  }
- body.add(new T.CylinderGeometry(.078,.074,.055,14).rotateZ(Math.PI/2),allMetal,.173,-.244,-.095);
- body.add(new T.CylinderGeometry(.073,.065,.13,13).rotateX(Math.PI/2),0x3b4249,-.214,-.283,.561);
+ machined.add(new T.CylinderGeometry(.078,.074,.055,14).rotateZ(Math.PI/2),allMetal,.173,-.244,-.095);
+ // Chain run and compact lower guard on the left, above the swingarm.
+ for(const [y0,y1] of [[-.26,-.392],[-.43,-.597]]){
+  body.bar(0x131615,[-.141,y0,.094],[-.148,y1,.67],.012,5);
+  for(let k=0;k<15;k++){
+   const t=(k+.5)/15;
+   body.box(k%2?0x737873:0x444946,-.154,y0+(y1-y0)*t,.094+.576*t,.009,.016,.014,-.21);
+  }
+ }
+ body.bar(0x313a3b,[-.141,-.234,.185],[-.146,-.373,.655],.019,6);
+ disc(body,.058,.024,-.183,-.334,-.005,0x454e50,13);
+ disc(body,.034,.032,-.192,-.334,-.005,0x84908d,10);
+ // Ribbed black heat shield and brushed bands separate the exhaust from the frame.
+ body.add(new T.CylinderGeometry(.073,.065,.086,10).rotateX(Math.PI/2),0x3b4249,-.214,-.283,.561);
  body.bar(cast,[.103,-.113,-.254],[.182,-.327,-.345],.029);
  body.bar(cast,[.182,-.327,-.345],[.211,-.303,.34],.029);
  body.bar(0x242b30,[.211,-.303,.34],[.240,-.226,.825],.059,15);
- body.bar(0x697479,[.238,-.242,.737],[.240,-.226,.824],.060,15);
- body.add(new T.CylinderGeometry(.034,.034,.016,12).rotateX(Math.PI/2),0x151a20,.240,-.226,.831);
+ machined.bar(0x697479,[.238,-.242,.737],[.240,-.226,.824],.060,15);
+ machined.add(new T.CylinderGeometry(.046,.038,.018,16).rotateX(Math.PI/2),0x626d6f,.240,-.226,.831);
+ body.add(new T.CircleGeometry(.027,14),0x111716,.240,-.226,.841);
+ body.bar(0x515959,[.263,-.278,.385],[.288,-.238,.729],.019,8);
+ for(let i=0;i<5;i++){
+  const z=.435+i*.055,t=(z-.385)/.344;
+  body.box(0x222a2b,.278+t*.016,-.271+.039*t,z,.009,.017,.030,-.12);
+ }
  body.box(bikeDark,0,-.011,.815,.253,.232,.044,-.28);
  body.box(0xf0e8ce,0,-.14,.868,.158,.090,.011,-.23);
  body.box(0x324247,-.061,-.14,.876,.023,.075,.005,-.23);
@@ -909,30 +928,46 @@ export function createPlayerMotorcycle(){
  }
  body.box(0x9a4430,0,.030,.844,.193,.026,.021);
  body.box(0x313a42,0,.135,.812,.243,.083,.099);
- body.ellipsoid(0x28292b,0,.143,.850,.130,.126,.084,16,7);
- rearLamp.ellipsoid(0xffffff,0,.143,.885,.100,.092,.029,16,7);
+ body.add(new T.CylinderGeometry(.066,.072,.061,18).rotateX(Math.PI/2),0x252a2b,0,.144,.839);
+ machined.add(new T.TorusGeometry(.061,.006,5,18),0x797f7b,0,.144,.870);
+ rearLamp.ellipsoid(0xffffff,0,.144,.875,.113,.113,.024,12,5);
+ body.bar(0x9b2825,[-.045,.145,.889],[.045,.145,.889],.005,6);
+ body.bar(0x2e3637,[-.154,.232,.735],[.154,.232,.735],.011,7);
+ body.box(0x707874,0,-.097,.872,.161,.009,.022,-.23);
  for(const s of [-1,1]){
   body.bar(bikeDark,[s*.089,.138,.79],[s*.216,.122,.824],.014);
-  body.ellipsoid(0xf3af52,s*.216,.122,.828,.074,.049,.064,9,6);
+  body.ellipsoid(0xe69842,s*.216,.122,.828,.074,.049,.064,8,4);
+  body.add(new T.TorusGeometry(.025,.003,4,12).scale(1,.77,1),0x4b4c3b,s*.216,.122,.851);
   body.bar(bikeDark,[s*.16,.247,.288],[s*.188,.237,.566],.012);
   fork.bar(bikeDark,[s*.085,-.004,0],[s*.108,.424,.205],.030,9);
   fork.bar(0xb3c0c8,[s*.105,.201,.10],[s*.139,.829,.246],.021,10);
   fork.bar(0x414c50,[s*.086,.710,.22],[s*.301,.912,.258],.014);
   fork.bar(0x838f9a,[s*.292,.897,.253],[s*.377,1.095,.275],.012);
-  fork.ellipsoid(0x9dadb0,s*.390,1.117,.277,.147,.081,.037,12,6);
-  fork.ellipsoid(0x1d2227,s*.389,1.117,.296,.153,.086,.031,12,6);
+  fork.ellipsoid(0x9dadb0,s*.390,1.117,.277,.147,.081,.037,10,5);
+  fork.ellipsoid(0x1d2227,s*.389,1.117,.296,.153,.086,.031,10,5);
   fork.bar(bikeDark,[s*.286,.895,.26],[s*.368,.911,.274],.023,9);
   fork.bar(0x838d91,[s*.108,.719,.14],[s*.222,.725,.092],.014);
-  fork.ellipsoid(0xe5ab61,s*.228,.725,.090,.074,.05,.050,10,7);
+  fork.ellipsoid(0xe5ab61,s*.228,.725,.090,.074,.05,.050,8,5);
+  fork.bar(0x90948d,[s*.287,.905,.236],[s*.380,.872,.201],.008,6);
+  fork.bar(0x2f383b,[s*.103,.245,.107],[s*.126,.440,.184],.006,5);
+  fork.bar(0x2f383b,[s*.126,.440,.184],[s*.092,.641,.196],.006,5);
+  for(const dy of [.56,.657])fork.box(0x505858,s*.120,dy,.224,.073,.019,.059,0,0,s*.09);
  }
  fork.add(new T.CylinderGeometry(.116,.111,.108,24).rotateX(Math.PI/2),0x26292b,0,.715,.093);
  fork.add(new T.CylinderGeometry(.100,.100,.024,32).rotateX(Math.PI/2),0x344048,0,.715,.024);
  fork.add(new T.TorusGeometry(.106,.008,7,28),0x677171,0,.715,.014);
- fork.box(0x404b50,0,.716,.011,.176,.018,.016);
- for(const sy of [-1,1]){
-  lens.bar(0xe8edf5,[-.068,.715+sy*.034,.009],[.068,.715+sy*.034,.009],.011,8);
-  for(const sx of [-1,1])lens.ellipsoid(0xf5f8ee,sx*.059,.716+sy*.043,.008,.036,.031,.018,9,5);
+ // Round reflector with a thin daytime running ring, not four floating bulbs.
+ fork.add(new T.CircleGeometry(.091,24).rotateY(Math.PI),0x526773,0,.715,.006);
+ lens.add(new T.TorusGeometry(.084,.004,5,28),0xffffff,0,.715,-.002);
+ lens.add(new T.CircleGeometry(.052,18).rotateY(Math.PI).scale(1,.55,1),0xf3e7cc,0,.713,-.006);
+ fork.box(0x434b50,0,.716,-.009,.170,.009,.006);
+ for(const t of [-.6,-.3,0,.3,.6]){
+  const y=.715+.071*t;
+  fork.bar(0x899197,[-.073*Math.sqrt(1-t*t),y,.001],[.073*Math.sqrt(1-t*t),y,.001],.0016,4);
  }
+ // Caliper travels with the steering carrier, not with the spinning rotor.
+ fork.box(0x646864,.081,.105,.056,.054,.087,.060,0,0,-.21);
+ for(const yy of [.081,.121])disc(fork,.009,.012,.110,yy,.059,0xa0a39b,7);
  fork.add(new T.CylinderGeometry(.069,.064,.042,14),0x28404a,0,.91,.262,.17);
  fork.ellipsoid(0x334853,0,.91,.264,.113,.039,.104,14,8);
  fork.add(new T.CylinderGeometry(.042,.042,.028,18),0x3e494c,.095,.907,.283,.12);
@@ -951,32 +986,69 @@ export function createPlayerMotorcycle(){
  }
  for(const [i,holder] of [front,rear].entries()){
   const wheel=new Parts(),w=i===0?.100:.136;
-  wheel.add(new T.TorusGeometry(.283,.044,9,40).rotateY(Math.PI/2).scale(w/.088,1,1),RUBBER);
-  wheel.add(new T.TorusGeometry(.232,.014,6,32).rotateY(Math.PI/2),0x747e87);
+  // Road tyre: pinched bead, flatter running surface and radiused shoulders.
+  const tyre=[[.239,-.38],[.251,-.46],[.277,-.50],[.306,-.46],[.322,-.31],[.326,-.12],[.326,.12],[.322,.31],[.306,.46],[.277,.50],[.251,.46],[.239,.38]]
+   .map(([r,x])=>new T.Vector2(r,x*w));
+  wheel.add(new T.LatheGeometry(tyre,28).rotateZ(-Math.PI/2),RUBBER);
+  const rimProfile=[[.212,-.023],[.239,-.029],[.247,-.020],[.247,.020],[.239,.029],[.212,.023]]
+   .map(([r,x])=>new T.Vector2(r,x));
+  wheel.add(new T.LatheGeometry(rimProfile,26).rotateZ(-Math.PI/2),0x687982);
+  const tread=(u:number,t:number):P=>[u*w,.3269*Math.cos(t),.3269*Math.sin(t)];
+  for(let j=0;j<16;j++){
+   const t=j*Math.PI/8;
+   for(const s of [-1,1]){
+    const u=s*.08,v=s*.20,mt=t+s*.055,shade=0x101718;
+    const A=tread(u,t),B=tread(u,t+.017),C=tread(v,mt+.017),D=tread(v,mt);
+    if(s>0)wheel.panel(shade,A,B,C,D);else wheel.panel(shade,D,C,B,A);
+   }
+  }
   wheel.add(new T.CylinderGeometry(.066,.066,w+.027,14).rotateZ(Math.PI/2),0x687581);
   for(let j=0;j<5;j++){
    const a=(j*2*Math.PI/5)+.14,m=Math.sin(a),n=Math.cos(a);
-   wheel.bar(0x647483,[.018,m*.05,n*.05],[.012,m*.223,n*.223],.012,5);
+   const p=(r:number,d:number,x:number):P=>[x,m*r+n*d,n*r-m*d];
+   wheel.panel(0x657782,p(.05,-.016,-.007),p(.225,-.012,-.007),p(.223,.008,-.004),p(.075,.014,-.004));
+   wheel.panel(0x7e8c91,p(.075,.014,.009),p(.223,.008,.009),p(.225,-.012,.007),p(.05,-.016,.007));
+   wheel.bar(0x39454a,p(.05,0,0),p(.224,.005,0),.008,5);
   }
-  const rotorSide=i===0?.057:-.061;
+  const rotorSide=i===0?.057:.081;
   wheel.add(new T.RingGeometry(.091,.139,28).rotateY(Math.sign(rotorSide)*Math.PI/2),0xa7ada9,rotorSide);
-  wheel.add(new T.CylinderGeometry(.132,.132,.004,21).rotateZ(Math.PI/2),0x485257,rotorSide*.98);
+  // Carrier ribs and bolts preserve the gap between the hub and brake track.
+  for(let j=0;j<5;j++){
+   const a=j*Math.PI*2/5, c=Math.cos(a),d=Math.sin(a),x=rotorSide*.985;
+   wheel.bar(0x46545a,[x,c*.057,d*.057],[x,c*.112,d*.112],.011,5);
+   disc(wheel,.008,.007,rotorSide*1.06,c*.077,d*.077,0x98a49e,6);
+  }
   for(let j=0;j<9;j++){
    const phase=j*Math.PI*2/9;
    wheel.add(new T.CircleGeometry(.008,7).rotateY(Math.sign(rotorSide)*Math.PI/2),0x252d31,rotorSide*1.04,Math.cos(phase)*.115,Math.sin(phase)*.115);
   }
   wheel.add(new T.TorusGeometry(.249,.003,4,36).rotateY(Math.PI/2),0xb7b08b,Math.sign(rotorSide)*w*.59);
-  wheel.add(new T.CylinderGeometry(.084,.084,.019,11).rotateZ(Math.PI/2),0x454f56,i===0?.063:-.069);
+  disc(wheel,.075,.013,i===0?.062:.087,0,0,0x454f56,12);
+  if(i){
+   wheel.add(new T.RingGeometry(.079,.107,26).rotateY(-Math.PI/2),0x747c76,-.080);
+   for(let k=0;k<18;k++){
+    const a=k*Math.PI/9;
+    wheel.box(0x666e68,-.080,Math.cos(a)*.107,Math.sin(a)*.107,.013,.012,.014,a);
+   }
+  }
   const rotor=new T.Group();rotor.name=(i===0?'Front':'Rear')+' rotating wheel';
   rotor.add(new T.Mesh(wheel.build(),finish));holder.add(rotor);
  }
- satellite.ellipsoid(0x2b393e,0,.589,.233,.481,.651,.378,20,10);
+ satellite.ellipsoid(0x2b393e,0,.589,.233,.481,.651,.378,15,7);
  satellite.ellipsoid(0x35434a,0,.59,.383,.311,.453,.110,13,8);
  satellite.ellipsoid(0x53636b,0,.595,.432,.088,.048,.016,9,5);
- satellite.ellipsoid(0x20272b,0,.978,.021,.334,.365,.348,22,13);
- satellite.ellipsoid(0x465966,0,1.105,.027,.253,.114,.284,14,7);
- satellite.ellipsoid(0x43667a,0,1.008,-.113,.312,.145,.124,14,8);
- satellite.ellipsoid(0x182229,0,.902,-.075,.306,.15,.221,13,7);
+ satellite.ellipsoid(0x20272b,0,.978,.021,.334,.365,.348,18,10);
+ satellite.ellipsoid(0x465966,0,1.105,.027,.253,.114,.284,12,5);
+ satellite.ellipsoid(0x43667a,0,1.008,-.113,.312,.145,.124,12,6);
+ satellite.bar(0x76868a,[-.080,.983,-.164],[.080,.983,-.164],.004,6);
+ satellite.box(0x657278,0,.908,-.182,.101,.020,.013);
+ satellite.box(0x303e42,0,.909,-.190,.061,.008,.008);
+ satellite.bar(0x535b59,[-.085,1.122,.095],[.085,1.122,.095],.004,6);
+ for(const s of [-1,1]){
+  satellite.ellipsoid(0x1a2223,s*.158,.999,-.037,.034,.075,.071,9,4);
+  satellite.ellipsoid(0x7d8581,s*.174,.999,-.037,.012,.035,.033,8,4);
+ }
+ satellite.ellipsoid(0x182229,0,.902,-.075,.306,.15,.221,11,6);
  for(const s of [-1,1]){
   satellite.bar(0x34404b,[s*.199,.742,.131],[s*.251,.557,-.087],.067);
   satellite.bar(0x34404b,[s*.251,.557,-.087],[s*.296,.435,-.441],.056);
@@ -986,7 +1058,11 @@ export function createPlayerMotorcycle(){
   satellite.ellipsoid(0x879297,s*.147,.992,-.102,.030,.062,.083,10,6);
   satellite.bar(0x232a2d,[s*.177,.205,.284],[s*.222,.098,.29],.076);
  }
- root.add(new T.Mesh(body.build(),finish),new T.Mesh(panels.build(),paint),new T.Mesh(satellite.build(),finish),new T.Mesh(rearLamp.build(),tail),front,rear);
+ const engineTrim=new T.Mesh(machined.build(),metal);
+ engineTrim.name='Brushed powertrain, fuel cap and tail bezel';
+ root.add(new T.Mesh(body.build(),finish),new T.Mesh(panels.build(),paint),new T.Mesh(satellite.build(),finish),new T.Mesh(rearLamp.build(),tail),engineTrim,front,rear);
+ root.userData.detail='roadster-close';
+
  front.add(new T.Mesh(fork.build(),finish),new T.Mesh(lens.build(),lamp));
  const legs:T.Mesh[]=[];
  for(const s of [-1,1]){

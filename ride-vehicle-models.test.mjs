@@ -11,7 +11,8 @@ test('both traffic models have finite coloured geometry at street level',()=>{
   assert.deepEqual(Object.keys(compact),Object.keys(detailed),kind);
   assert.ok(triangleCount(detailed.body)>triangleCount(compact.body),kind);
   assert.ok(triangleCount(compact.body)<1600,kind);
-  assert.ok(triangleCount(detailed.body)<(kind.startsWith('bus')?4000:3000),kind);
+  const bodyBudget=kind==='scooter'||kind==='motorcycle'?4600:kind.startsWith('bus')?4000:3000;
+  assert.ok(triangleCount(detailed.body)<bodyBudget,kind);
   for(const models of [compact,detailed]){
    const length=models.body.boundingBox.max.z-models.body.boundingBox.min.z;
    assert.ok(Math.abs(length-vehicleFootprint(kind).length)<.16,kind);
@@ -97,4 +98,22 @@ test('ride model keeps steering, rotating wheels, paint, braking and moving legs
  b.root.traverse(o=>{if(o.isMesh){draws++;tris+=triangleCount(o.geometry);}});
  assert.ok(draws<=12);
  assert.ok(tris<15000);
+});
+
+test('player roadster has mounted brake hardware, tire profile, and a distinct machined finish within its budget',()=>{
+ const b=createPlayerMotorcycle();
+ assert.equal(b.root.userData.detail,'roadster-close');
+ const metal=b.root.getObjectByName('Brushed powertrain, fuel cap and tail bezel');
+ assert.ok(metal.isMesh&&metal.material.metalness>.3);
+ assert.ok(metal.geometry.attributes.normal.array.every(Number.isFinite));
+ const rims=b.wheels.map(w=>w.children[0].geometry);
+ for(const g of rims){
+  const front=triangleCount(g);
+  assert.ok(front>1500&&front<2300);
+  assert.ok(g.attributes.position.array.every(Number.isFinite));
+  assert.ok(Math.abs(g.boundingBox.max.y-.327)<.004);
+  assert.ok(Math.abs(g.boundingBox.min.y+.327)<.004);
+ }
+ assert.notEqual(rims[0].attributes.position.count,rims[1].attributes.position.count,'rear wheel contains distinctive sprocket detail');
+ assert.ok(rims[1].boundingBox.max.x-rims[1].boundingBox.min.x>rims[0].boundingBox.max.x-rims[0].boundingBox.min.x);
 });
