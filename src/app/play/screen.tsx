@@ -187,7 +187,7 @@ export default function RideScreen(){
    const sim=await createMotorcycle({spawn,crashes:false,roadster:true,
     heightAt:(x,z,y)=>city?city.citySurfaceAt(x,z,y,.75)?.height??y??0:heightAt(x,z),
     movementContactAt:(x,z,y)=>city
-     ?cityRideContact(city,x,z,y,(tx,tz,ty)=>settings.current.street==='On'?render?.trafficContact(tx,tz,ty):null)
+     ?cityRideContact(city,x,z,y,(tx,tz,ty)=>settings.current.street==='On'?render?.trafficContact(tx,tz,ty):null,(px,pz,py)=>render?.flyoverContact(px,pz,py)??false)
      :{blockedBy:geo.isDrivable(x,z)?null:'road-edge'},
     surfaceGripAt:(x,z,y)=>{
      const g=city?.sampleSurface(x,z,y,.3)?.grade;if(g)return roadFinish({kind:g.road.className}).grip;

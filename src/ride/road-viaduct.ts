@@ -12,9 +12,23 @@ export function bridgeSection(width:number,height:number,hebbal=false):BridgeSec
  return {web:width*(hebbal?.53:.67),bottom:-Math.min(hebbal?1.18:.94,rise*.90),
   parapet:y(.08,1.75)*(hebbal?.91:.78),cap:hebbal?.15:.12};
 }
-export function sameLevelSeam(road:RideStructure,adjacent:readonly RideStructure[],x:number,z:number,y:number){
- for(const other of adjacent){
-  if(other.id===road.id||!roadBridge(other))continue;
+type SeamPeer={other:RideStructure;joins:RideStructure['points']};
+export function bridgeSeamNeighbors(road:RideStructure,adjacent:readonly RideStructure[]):SeamPeer[]{
+ const source=new Map((road.nodeIds??[]).flatMap((id,i)=>id?[[id,i] as const]:[]));
+ return adjacent.flatMap(other=>{
+  if(other.id===road.id||other.level!==road.level||!roadBridge(other))return [];
+  const joins=(other.nodeIds??[]).flatMap((id,i)=>{
+   const j=id?source.get(id):undefined;
+   if(j===undefined||Math.abs((road.profile?.[j]??Infinity)-other.profile![i])>.12)return [];
+   const a=road.points[j],b=other.points[i];
+   return Math.hypot(a[0]-b[0],a[1]-b[1])<=.04?[a]:[];
+  });
+  return joins.length?[{other,joins}]:[];
+ });
+}
+export function onBridgeSeam(peers:readonly SeamPeer[],x:number,z:number,y:number){
+ for(const {other,joins} of peers){
+  if(!joins.some(p=>Math.hypot(p[0]-x,p[1]-z)<36))continue;
   const profile=other.profile!;
   for(let i=1;i<other.points.length;i++){
    const a=other.points[i-1],b=other.points[i],dx=b[0]-a[0],dz=b[1]-a[1],d=dx*dx+dz*dz;
@@ -25,6 +39,9 @@ export function sameLevelSeam(road:RideStructure,adjacent:readonly RideStructure
   }
  }
  return false;
+}
+export function sameLevelSeam(road:RideStructure,adjacent:readonly RideStructure[],x:number,z:number,y:number){
+ return onBridgeSeam(bridgeSeamNeighbors(road,adjacent),x,z,y);
 }
 export function safeRoadPier(check:(x:number,z:number,pad:number)=>boolean,x:number,z:number,dx:number,dz:number,halfWidth:number){
  const m=Math.hypot(dx,dz);if(m<.01)return false;

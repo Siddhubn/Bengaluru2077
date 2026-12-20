@@ -19,11 +19,14 @@ test('parapets and soffit vary continuously at the street portal and retain matc
  assert.ok(bridgeSection(3.5,4).parapet>.7);
 });
 test('only another drivable road deck at a matching height opens a parapet seam',()=>{
- const ramp={...way,id:2,profile:[5,5],points:[[0,3],[8,3]]};
- assert.equal(sameLevelSeam(way,[ramp],4,3,5),true);
- assert.equal(sameLevelSeam(way,[ramp],4,3,0),false);
- assert.equal(sameLevelSeam(way,[{...ramp,kind:'rail'}],4,3,5),false);
- assert.equal(sameLevelSeam(way,[ramp],4,7.2,5),false);
+ const road={...way,level:1,nodeIds:[9,10],profile:[5,5]};
+ const ramp={...road,id:2,points:[[0,0],[8,3]],nodeIds:[9,11]};
+ assert.equal(sameLevelSeam(road,[{...ramp,nodeIds:[99,11]}],4,3,5),false,'a projected join is not an actual merge');
+ assert.equal(sameLevelSeam(road,[{...ramp,level:2}],4,3,5),false,'another level cannot remove a parapet');
+ assert.equal(sameLevelSeam(road,[ramp],4,3,5),true);
+ assert.equal(sameLevelSeam(road,[ramp],4,3,0),false);
+ assert.equal(sameLevelSeam(road,[{...ramp,kind:'rail'}],4,3,5),false);
+ assert.equal(sameLevelSeam(road,[ramp],4,7.2,5),false);
 });
 test('pier base rejects a blocked corner even when the centre is clear',()=>{
  assert.equal(safeRoadPier(()=>true,0,0,0,1,5),true);
