@@ -1,6 +1,7 @@
 import {recentTiles} from './recent-tiles';
 import {createRoadIndex,type RideWorld,type RideRoad,type RideShape,type RideLandmark,type RoadMatch,type WorldPoint,type WorldBounds,insideRideBounds} from './world';
 import type {Feature} from '../app/buildings/city-scene';
+import {isAboveGroundBuilding} from './building-location';
 import {OPEN_GROUND_Y,obstacleIndex} from './open-terrain';
 import {insideCityLimit} from './city-limit';
 import mappedPiers from './metro-piers.json';
@@ -176,7 +177,10 @@ export async function createCityStream(parent:AbortSignal){
     if(!own.signal.aborted&&!closed){details.set(id,r);detailBlocks.set(id,r.features.filter(f=>['median','guard_rail','jersey_barrier','bollard'].includes(f.kind)));detailWalk.set(id,walkingSurfaceIndex([],[],r.features));}
    }):getJson<{id:string;buildings:Feature[]}>('/api/buildings?tile='+id,own.signal).then(r=>{
     if(r.id!==id||!Array.isArray(r.buildings)||r.buildings.length>25000)throw Error('Invalid building tile');
-    if(!own.signal.aborted&&!closed)buildings.set(id,{id,bounds:tileBox(id,1200),features:r.buildings,collision:obstacleIndex(r.buildings)});
+    if(!own.signal.aborted&&!closed){
+     const features=r.buildings.filter(isAboveGroundBuilding);
+     buildings.set(id,{id,bounds:tileBox(id,1200),features,collision:obstacleIndex(features)});
+    }
    });
    void p.catch(()=>{if(!closed&&(!own.signal.aborted||own.signal.reason==='timeout'))cooldown.set(key,performance.now()+3800);}).finally(()=>{clearTimeout(timer);loads.delete(key);});
   };

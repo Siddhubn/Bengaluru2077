@@ -5,6 +5,7 @@ import {createRideSound} from '../../ride/sound';
 import {detectRideDevice,touchDriveInputs,usesTouchControls,type DriveAction,type RideControlMode} from '../../ride/input-device';
 import {getBengaluruClock} from '../../ride/bengaluru-clock';
 import {weatherCellId,type LiveWeather} from '../../ride/live-weather';
+import {isAboveGroundBuilding} from '../../ride/building-location';
 import type {BikeInput,BikePose,RideBlockReason,BikeSurfaceKind} from '../../ride/physics';
 import type {Point, Sector} from '../../ride/scene';
 import hebbalLand from '../../ride/hebbal-landmarks.json';
@@ -154,6 +155,8 @@ export default function RideScreen(){
    if(!res.ok)throw new Error('World data is unavailable.');
    const data:Sector=await res.json();
    if(!data.landmarks.length||!data.roads.length||!data.buildings.length)throw new Error('The riding sector is incomplete.');
+   data.buildings=data.buildings.filter(isAboveGroundBuilding);
+   if(data.buildingParts)data.buildingParts=data.buildingParts.filter(isAboveGroundBuilding);
    const [{createScene},{createMotorcycle},{createRoadIndex,createRideNavigator,heightAt},{roadFinish},{createCityStream,cityLandmarks,curbPractice,hudsonBusStop,readySpawn}]=await Promise.all([import('../../ride/scene'),import('../../ride/physics'), import('../../ride/world'),import('../../ride/streetscape'),import('../../ride/city-stream')]);
    if(stop||!canvas.current)return;
    const c=canvas.current, city=citywide?await createCityStream(abort.signal):undefined;
