@@ -4,20 +4,44 @@ import type {WorldPoint,RideRoad,RideSignal,RideStructure} from './world';
 import {createVehicleFleet,vehicleFootprint,type VehicleKind} from './vehicle-models';
 import {matchBusStops,busApproachSpeed,passengerAt,BUS_DWELL_SECONDS,type StopPoint,type BusBerth} from './bus-service';
 import {stable} from './streetscape';
+import {angleDiff,driverAcceleration,stopSpeed,trafficLean,trafficProfile,trafficTurn,type Turn} from './traffic-motion';
 import {detailedTraffic,type TrafficQuality} from './vehicle-lod';
 type Lane={way:number;a:WorldPoint;b:WorldPoint;n:number;dx:number;dz:number;offset:number;width:number;limit:number;kind:string;y0:number;y1:number;layered:boolean};
 type MappedStop=StopPoint&{bmtc?:boolean;kind?:string};
-type Actor={lane:Lane;s:number;speed:number;skin:number;breed:number;phase:number;trip?:{berth:BusBerth<Lane>;dwell:number;served:boolean}};
+type Actor={lane:Lane;s:number;speed:number;skin:number;breed:number;phase:number;plan?:{next:Lane;turn:Turn};curve?:number;yaw?:number;lean?:number;pitch?:number;steer?:number;wheelAngle?:number;accel?:number;trip?:{berth:BusBerth<Lane>;dwell:number;served:boolean}};
 const sq=(x:number,z:number)=>x*x+z*z;
 const at=(l:Lane,s:number):WorldPoint=>[l.a[0]+l.dx*s+l.dz*l.offset,l.a[1]+l.dz*s-l.dx*l.offset];
+function curbOffset(actor:Actor,s:number){
+ const l=actor.lane,berth=actor.trip?.berth;
+ if(!berth||berth.lane!==l)return 0;
+ const w=Math.max(0,1-Math.abs(berth.s-s)/17);
+ return (berth.offset-l.offset)*w*w*(3-2*w);
+}
+function curveSample(actor:Actor,along:number){
+ const turn=actor.plan!.turn,l=actor.lane,p=turn.sample(along);
+ const t=Math.min(1,Math.max(0,along/turn.length)),s=turn.end+along;
+ const trim=curbOffset(actor,s)*(1-t*t*(3-2*t));
+ return {x:p.x+l.dz*trim,z:p.z-l.dx*trim,yaw:p.yaw};
+}
 const actorAt=(actor:Actor):WorldPoint=>{
+ if(actor.curve!==undefined&&actor.plan){const p=curveSample(actor,actor.curve);return [p.x,p.z];}
  const l=actor.lane,p=at(l,actor.s),trip=actor.trip;
  if(!trip||l!==trip.berth.lane)return p;
- const weight=Math.max(0,1-Math.abs(trip.berth.s-actor.s)/17);
- const edge=(trip.berth.offset-l.offset)*weight*weight*(3-2*weight);
+ const edge=curbOffset(actor,actor.s);
  return [p[0]+l.dz*edge,p[1]-l.dx*edge];
 };
 const levelAt=(l:Lane,s:number)=>l.y0+(l.y1-l.y0)*Math.min(1,Math.max(0,s/l.n));
+function motionYaw(actor:Actor){
+ if(actor.curve!==undefined&&actor.plan){
+  const d=actor.curve,a=curveSample(actor,Math.max(0,d-.04)),b=curveSample(actor,Math.min(actor.plan.turn.length,d+.04));
+  return Math.atan2(b.x-a.x,b.z-a.z);
+ }
+ const l=actor.lane,b=actor.trip?.berth;
+ const forward=Math.atan2(l.dx,l.dz);
+ if(!b||b.lane!==l)return forward;
+ const d=actor.s-b.s,w=Math.max(0,1-Math.abs(d)/17);
+ return forward+Math.atan((b.offset-l.offset)*6*w*(1-w)*-Math.sign(d)/17);
+}
 const coord=(p:WorldPoint)=>p.join(':');
 export function signalPhase(t:number,id:number){const phase=((t+id%43)%43+43)%43;return phase<20?'green':phase<23?'amber':'red';}
 export function motorOffset(road:Pick<RideRoad,'width'|'oneway'|'lanes'>){return road.oneway===0?road.width*.24:road.lanes&&road.lanes>=2?road.width*.25:0;}
@@ -84,7 +108,14 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
  let generation=-1,center:WorldPoint=[Infinity,Infinity],localCars:Lane[]=[],localPeople:Lane[]=[],nearSignals:{mark:RideSignal;x:number;z:number;yaw:number}[]=[];
  let vehicleGraph=new Map<string,Lane[]>(),pedGraph=new Map<string,Lane[]>(),liveCars=new Set<string>(),livePeople=new Set<string>(),clock=0;
  let cars:Actor[]=[],people:Actor[]=[];
- const yAt=(l:Lane,s:number,x:number,z:number)=>l.layered?levelAt(l,s):height(x,z);
+ const actorY=(a:Actor,x:number,z:number)=>{
+  const l=a.lane;
+  if(a.curve!==undefined&&a.plan&&(l.layered||a.plan.next.layered)){
+   const {turn,next}=a.plan,t=a.curve/turn.length,from=l.layered?levelAt(l,turn.end):height(x,z),to=next.layered?levelAt(next,turn.enter):height(x,z);
+   return from+(to-from)*t;
+  }
+  return l.layered?levelAt(l,a.s):height(x,z);
+ };
  let visible: {x:number;y:number;z:number;dx:number;dz:number;width:number;length:number;speed:number}[]=[];
  let stops:MappedStop[]=[],nearStops:{stop:MappedStop;yaw:number}[]=[],berths:BusBerth<Lane>[]=[],fetchStarted=false,berthsDirty=false;
  const served=new Map<string,number>(), abort=new AbortController();
@@ -152,43 +183,96 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
   }
   return buffer;
  }
- function advance(actor:Actor,dt:number,graph:Map<string,Lane[]>,walk:boolean,px:number,pz:number,py:number,traffic:Actor[],frame:Map<Actor,{x:number;z:number;y:number;lane:Lane}>){
-  const l=actor.lane,[x,z]=actorAt(actor);let target=l.limit;
-  const trip=actor.trip;
-  if(trip&&!trip.served&&trip.dwell>0){
+ function nextLanes(l:Lane,graph:Map<string,Lane[]>,bus=false){
+  return (graph.get(coord(l.b))??[]).filter(q=>Math.abs(q.y0-l.y1)<.55&&coord(q.b)!==coord(l.a)&&q.dx*l.dx+q.dz*l.dz>-.3&&Math.abs(q.offset-l.offset)<3.5&&(!bus||q.width>=6.8))
+   .sort((a,b)=>(Number(b.way===l.way)-Number(a.way===l.way))*3+(b.dx-a.dx)*l.dx+(b.dz-a.dz)*l.dz);
+ }
+ function advanceWalk(a:Actor,dt:number,px:number,pz:number,py:number){
+  const l=a.lane,[x,z]=actorAt(a),target=Math.abs(py)<1.1&&sq(x-px,z-pz)<3.5**2?.22:l.limit;
+  a.speed+=Math.max(-2*dt,Math.min(1.3*dt,target-a.speed));a.s+=a.speed*dt;
+  if(a.s<l.n)return true;
+  const next=nextLanes(l,pedGraph)[0];if(!next)return false;
+  a.lane=next;a.s=Math.min(a.s-l.n,next.n-.01);return true;
+ }
+ type TrafficFrame={x:number;z:number;y:number;yaw:number;speed:number;width:number;length:number};
+ function advance(actor:Actor,dt:number,px:number,pz:number,py:number,frame:Map<Actor,TrafficFrame>){
+  if(dt<=0)return true;
+  dt=Math.min(dt,.05);
+  const l=actor.lane,own=frame.get(actor)!,{x,z,y,yaw}=own,forward=Math.sin(yaw),alongZ=Math.cos(yaw);
+  const trip=actor.trip,p=trafficProfile(kind(actor));
+  const dwells=trip&&!trip.served&&trip.dwell>0;
+  if(dwells){
    trip.dwell=Math.max(0,trip.dwell-dt);
+   actor.accel=0;actor.lean=0;actor.pitch=0;actor.steer=0;
    if(!trip.dwell){trip.served=true;served.set(trip.berth.stop.id,clock);}
    return true;
   }
   const remaining=trip&&!trip.served?trip.berth.s-actor.s:Infinity;
+  let target=l.limit*(.88+(actor.phase/(Math.PI*2))*.12),stopAt=remaining;
   if(remaining!==Infinity)target=busApproachSpeed(remaining,target);
-  if(!walk){
-   const y=yAt(l,actor.s,x,z);
-   if(!l.layered||Math.abs(levelAt(l,actor.s))<.45)for(const m of nearSignals){
-    const dx=m.mark.x-x,dz=m.mark.z-z,along=dx*l.dx+dz*l.dz,cross=Math.abs(dx*l.dz-dz*l.dx);
-    if(cross<7&&along>=3&&along<26&&signalPhase(clock,m.mark.id)!=='green')target=Math.min(target,Math.max(0,(along-5)*.62));
+  if(!actor.plan&&remaining===Infinity&&l.n-actor.s<Math.max(18,actor.speed*3)){
+   for(const next of nextLanes(l,vehicleGraph,!!trip)){
+    const turn=trafficTurn(l,next,trip?6:4.8,l.n-actor.s);
+    if(!turn||turn.end+0.03<actor.s)continue;
+    if(!l.layered&&!next.layered&&[.15,.35,.5,.65,.85].some(f=>{const q=turn.sample(f*turn.length);return !city.isDrivable(q.x,q.z,.15)||city.contactDetail(q.x,q.z,0,true)||city.contactMetro(q.x,q.z);}))continue;
+    actor.plan={next,turn};break;
    }
-   function yieldTo(ax:number,az:number,ay:number,gap:number){
-    if(Math.abs(y-ay)>1.35)return;
-    const dx=ax-x,dz=az-z,dot=dx*l.dx+dz*l.dz;
-    if(dot>0&&dot<28&&Math.abs(dx*l.dz-dz*l.dx)<2.15)target=Math.min(target,Math.max(0,(dot-gap)*.68));
+  }
+  const plan=actor.plan;
+  if(plan){
+   const curveLimit=Math.max(1.3,Math.min(plan.next.limit,Math.sqrt(p.lateral*plan.turn.radius)));
+   target=Math.min(target,actor.curve!==undefined?curveLimit:Math.sqrt(curveLimit**2+2*p.comfortable*Math.max(0,plan.turn.end-actor.s)));
+  }else if(remaining===Infinity){
+   // If the loaded graph ends, brake inside the lane. Retire only out of the rider's near view.
+   stopAt=Math.max(0,l.n-1-actor.s);
+   if(stopAt<.08&&actor.speed<.15&&sq(x-px,z-pz)>75**2)return false;
+  }
+  if((!l.layered||Math.abs(levelAt(l,actor.s))<.45)&&actor.curve===undefined)for(const m of nearSignals){
+   const dx=m.mark.x-x,dz=m.mark.z-z,d=dx*forward+dz*alongZ,cross=Math.abs(dx*alongZ-dz*forward);
+   if(cross<6&&d>=own.length*.5+.16&&d<38&&signalPhase(clock,m.mark.id)!=='green')stopAt=Math.min(stopAt,Math.max(0,d-own.length*.5-2));
+  }
+  let lead:{gap:number;speed:number}|undefined;
+  function yieldTo(o:TrafficFrame){
+   if(Math.abs(y-o.y)>1.35)return;
+   const dx=o.x-x,dz=o.z-z,d=dx*forward+dz*alongZ,cross=Math.abs(dx*alongZ-dz*forward);
+   const angle=angleDiff(o.yaw,yaw),c=Math.abs(Math.cos(angle)),s=Math.abs(Math.sin(angle));
+   if(d<=0||d>Math.max(34,actor.speed*3.2)||cross>(own.width+c*o.width+s*o.length)*.5+.46)return;
+   const gap=d-own.length*.5-(c*o.length+s*o.width)*.5;
+   if(!lead||gap<lead.gap)lead={gap,speed:Math.max(0,o.speed*Math.cos(angle))};
+  }
+  yieldTo({x:px,z:pz,y:py,width:.86,length:2.2,speed:0,yaw});
+  for(const [other,o] of frame)if(other!==actor)yieldTo(o);
+  // At the curve entrance, reserve its short conflict zone against actors already using it.
+  if(plan&&actor.curve===undefined&&plan.turn.end-actor.s<9){
+   const stop=Math.max(0,plan.turn.end-actor.s-.18);
+   for(const [other,o] of frame)if(other!==actor&&Math.abs(y-o.y)<1.35&&sq(x-o.x,z-o.z)<20**2){
+    if([.3,.62,.95].some(f=>{const q=plan.turn.sample(f*plan.turn.length);return Math.abs(angleDiff(q.yaw,o.yaw))>.4&&sq(q.x-o.x,q.z-o.z)<((o.length+own.width)*.5+.45)**2;})){stopAt=Math.min(stopAt,stop);break;}
    }
-   yieldTo(px,pz,py,5.5);
-   for(const other of traffic)if(other!==actor){const p=frame.get(other)!;yieldTo(p.x,p.z,p.y,other.trip?8.6:5.7);}
-  }else if(Math.abs(py)<1.1&&sq(x-px,z-pz)<3.5**2){
-   target=.22;
   }
-  actor.speed+=Math.max(-dt*(walk?2:5.0),Math.min(dt*(walk?1.3:2.0),target-actor.speed));
-  if(remaining!==Infinity&&(remaining<=.12||remaining<=actor.speed*dt)){
-   actor.s=trip!.berth.s;actor.speed=0;trip!.dwell=BUS_DWELL_SECONDS;return true;
-  }
-  actor.s+=actor.speed*dt;
-  if(actor.s<l.n)return true;
-  const available=(graph.get(coord(l.b))??[]).filter(q=>Math.abs(q.y0-l.y1)<.55&&coord(q.b)!==coord(l.a)&&q.dx*l.dx+q.dz*l.dz>-.3&&Math.abs(q.offset-l.offset)<3.5&&(!trip||q.width>=6.8));
-  if(!available.length)return false;
-  // Prefer staying on the same source road, with a gentle turn as fallback.
-  available.sort((a,b)=>(Number(b.way===l.way)-Number(a.way===l.way))*3+(b.dx-a.dx)*l.dx+(b.dz-a.dz)*l.dz);
-  actor.lane=available[0];actor.s=Math.min(actor.s-l.n,actor.lane.n-.01);return true;
+  if(stopAt!==Infinity)target=Math.min(target,stopSpeed(stopAt,p.comfortable));
+  const requested=driverAcceleration(actor.speed,target,p,lead);
+  const acceleration=actor.accel??0,limited=acceleration+Math.max(-dt*5.5,Math.min(dt*3,requested-acceleration));
+  const before=actor.speed;
+  actor.speed=Math.max(0,before+Math.min(limited,requested < -p.comfortable?requested:Infinity)*dt);
+  let distance=(before+actor.speed)*.5*dt;
+  if(lead&&distance>Math.max(0,lead.gap-.18+lead.speed*dt)){distance=Math.max(0,lead.gap-.18+lead.speed*dt);actor.speed=Math.min(actor.speed,Math.max(0,lead.speed));}
+  if(stopAt!==Infinity&&distance>=stopAt){distance=stopAt;actor.speed=0;}
+  actor.accel=(actor.speed-before)/dt;
+  if(remaining!==Infinity&&remaining<=distance+.10&&(!lead||lead.gap>.8)){
+   actor.s=trip!.berth.s;actor.speed=0;trip!.dwell=BUS_DWELL_SECONDS;
+  }else if(plan&&(actor.curve!==undefined||actor.s+distance>=plan.turn.end)){
+   actor.curve=actor.curve===undefined?actor.s+distance-plan.turn.end:actor.curve+distance;
+   if(actor.curve>=plan.turn.length){
+    actor.lane=plan.next;actor.s=Math.min(plan.next.n,plan.turn.enter+actor.curve-plan.turn.length);actor.curve=undefined;actor.plan=undefined;
+   }
+  }else actor.s+=distance;
+  const newYaw=motionYaw(actor),rate=angleDiff(newYaw,yaw)/dt,smooth=1-Math.exp(-dt*8);
+  actor.yaw=newYaw;
+  actor.lean=(actor.lean??0)+((p.two?trafficLean(actor.speed,rate):Math.max(-.045,Math.min(.045,rate*actor.speed*.008)))-(actor.lean??0))*smooth;
+  actor.pitch=(actor.pitch??0)+(Math.max(-.063,Math.min(.063,-actor.accel*.008))-(actor.pitch??0))*smooth;
+  actor.steer=(actor.steer??0)+(Math.max(-.46,Math.min(.46,rate*2.4/Math.max(1.35,actor.speed)))-(actor.steer??0))*smooth;
+  actor.wheelAngle=((actor.wheelAngle??0)+distance/p.radius)%(Math.PI*2);
+  return true;
  }
  const clothes=[0xe5a05c,0x8f4956,0x6e899a,0xd6cbac,0x4b685a,0x984969];
  let check=0,closeActors=new Set<Actor>();
@@ -214,11 +298,11 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
    const foot=Math.min(16,quality);
    people=spawn(people.slice(0,foot),localPeople,livePeople,foot,px,pz,true,py);
   }
-  const positions=new Map(cars.map(a=>{const [x,z]=actorAt(a);return [a,{x,z,y:yAt(a.lane,a.s,x,z),lane:a.lane}] as const;}));
-  cars=cars.filter(a=>advance(a,dt,vehicleGraph,false,px,pz,py,cars,positions));
-  people=people.filter(a=>advance(a,dt,pedGraph,true,px,pz,py,[],positions));
+  const positions=new Map(cars.map(a=>{const [x,z]=actorAt(a);return [a,{x,z,y:actorY(a,x,z),yaw:a.yaw??motionYaw(a),speed:a.speed,...vehicleFootprint(kind(a))}] as const;}));
+  cars=cars.filter(a=>advance(a,dt,px,pz,py,positions));
+  people=people.filter(a=>advanceWalk(a,dt,px,pz,py));
   const rendered=cars.map(a=>{
-   const [x,z]=actorAt(a),y=yAt(a.lane,a.s,x,z);
+   const [x,z]=actorAt(a),y=actorY(a,x,z);
    return {a,x,z,y,distance:sq(x-px,z-pz)+(y-py)**2};
   });
   const selectedDetail=detailedTraffic(rendered,v=>v.distance,modelQuality,new Set(rendered.filter(v=>closeActors.has(v.a))));
@@ -226,8 +310,10 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
   for(const item of rendered){
    const {a,x,y,z}=item,l=a.lane,type=kind(a);
    const shadowed=(Math.abs(l.y1-l.y0)/l.n)<.03;
-   fleet.add(type,x,y,z,Math.atan2(l.dx,l.dz),a.speed<.8,!!a.trip?.dwell,selectedDetail.has(item),shadowed);
-   visible.push({x,y,z,dx:l.dx,dz:l.dz,speed:a.speed,...vehicleFootprint(type)});
+   const yaw=a.yaw??motionYaw(a);
+   fleet.add(type,x,y,z,yaw,a.speed<.8||(a.accel??0)<-.75,!!a.trip?.dwell,selectedDetail.has(item),shadowed,
+    {lean:a.lean,pitch:(a.pitch??0)-Math.atan2(l.y1-l.y0,l.n),steer:a.steer,wheelAngle:a.wheelAngle});
+   visible.push({x,y,z,dx:Math.sin(yaw),dz:Math.cos(yaw),speed:a.speed,...vehicleFootprint(type)});
   }
   fleet.flush();
   let dwelling=0, passengers=0;
