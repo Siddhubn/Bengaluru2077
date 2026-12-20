@@ -58,9 +58,10 @@ export function decodeStreetTile(raw:StreetTile,id:string,index:Pick<Index,'vers
  const structures:ContextTile['structures']=raw.structures.map((r,part)=>({id:r[0],part,kind:r[11]?'rail':'road',className:r[1],name:r[7],nameKn:r[8],
     points:r[13],nodeIds:r[14],width:r[2],widthBasis:'Class estimate',level:r[10],profile:r[16],sourceTag:r[15]?.tag,motor:r[15]?.motor,grade:r[10]<0?'underpass':r[11]?'elevated':'flyover',
     height:r[10]*5.6,tagBasis:'layer',oneway:r[3],lanes:r[4]||undefined,maxSpeedKph:r[6]||undefined}));
- const metro=planMetroSupports(structures,(x,z,r)=>!roadIndex.isDrivable(x,z,-r)&&!form.isJunction(x,z),localPiers,adjacent);
  const land=(kind:'water'|'green')=>raw.land.flatMap(([k,ring],i)=>k===kind?[{id:i,rings:[ring],kind}]:[]);
- return {id,bounds:tileBox(id,index.tileSize),roads,walk,walkSurface:walkingSurfaceIndex(roads,walk),signals:raw.signals.map(([id,x,z])=>({id,x,z,kind:'traffic_signals'})),greens:land('green'),water:land('water'),
+ const water=land('water');
+ const metro=planMetroSupports(structures,(x,z,r)=>!roadIndex.isDrivable(x,z,-r)&&!form.isJunction(x,z)&&!water.some(w=>inFootprint([x,z],w.rings)),localPiers,adjacent);
+ return {id,bounds:tileBox(id,index.tileSize),roads,walk,walkSurface:walkingSurfaceIndex(roads,walk),signals:raw.signals.map(([id,x,z])=>({id,x,z,kind:'traffic_signals'})),greens:land('green'),water,
    structures,index:roadIndex,form,metro};
 }
 export async function createCityStream(parent:AbortSignal){
