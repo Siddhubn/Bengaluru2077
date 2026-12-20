@@ -46,34 +46,47 @@ export function planRoadBents(f:RideStructure,variant:FlyoverStyle,clear:RoadVol
    if(at<3||at>total-3||at-last<Math.min(12,g.span*.48))continue;
    const s=sample(at);if(!s||s.y<3.0)continue;
    const soffit=s.y-Math.min(g.depth,s.y*.9);
-   const capBottom=soffit-.49, yaw=Math.atan2(s.dx,s.dz);
+   // Give the bearings real space between the deck and the concrete head.
+   const capTop=soffit-.10,capBottom=capTop-.47,yaw=Math.atan2(s.dx,s.dz);
    const place=(dx:number,height:number):Point3=>[s.x+s.dz*dx,height,s.z-s.dx*dx];
    const wide=(variant==='hebbal'||variant==='domlur')&&f.width>=6.0;
-   const search:{offsets:number[];portal:boolean}[]=(wide?[[-half*.45,half*.45],[0],[-half*.42],[half*.42]]:[[0],[-half*.42],[half*.42]]).map(offsets=>({offsets,portal:false}));
+   const paired=[-half*.45,half*.45];
+   const search:{offsets:number[];portal:boolean}[]=(wide?[paired,[0]]:[[0]]).map(offsets=>({offsets,portal:false}));
+   // Divided surface roads and curved ramps rarely share the deck centre.
+   // Sweep at sub-metre steps under the deck to find a clear reservation;
+   // do not add a shaft based on a road's lane count or name.
+   const maxOffset=half-.64;
+   for(let o=.55;o<=maxOffset+.001;o+=.50)search.push({offsets:[-o],portal:false},{offsets:[o],portal:false});
+   if(maxOffset>.55)search.push({offsets:[-maxOffset],portal:false},{offsets:[maxOffset],portal:false});
    if(capBottom>4.1)for(const margin of [1.4,2.8,4.2,6]){
     const o=half+margin;if(o+.68<=11)search.push({offsets:[-o,o],portal:true});
    }
    let complete:RoadSolid[]|undefined;
    for(const {offsets,portal} of search){
-    const headHalf=portal?Math.abs(offsets[0])+.68:Math.min(half*.70,Math.max(.64,...offsets.map(o=>Math.abs(o)+.62)));
+    const pierWidth=portal?1.05:offsets.length===2?.71:variant==='richmond'?1.20:.90;
+    const footLength=variant==='hebbal'?1.46:1.20;
+    const footingWidth=pierWidth*1.26;
+    const reach=Math.max(...offsets.map(Math.abs))+footingWidth*.5+.10;
+    const headHalf=Math.max(half*g.web,reach);
+    if(!portal&&headHalf>half+.12)continue;
     const ok=(offset:number,radius:number,bottom:number,top:number)=>{
      const [x,,z]=place(offset,bottom);return clear(x,z,radius,bottom,top);
     };
-    // Span the head with volume samples; low crossheads cannot hang into
-    // another road envelope even when a narrow shaft clears at ground level.
-    const probes=Math.ceil(headHalf*2/.58);
-    if(!Array.from({length:probes+1},(_,i)=>i*headHalf*2/probes-headHalf).every(o=>ok(o,.70,capBottom,soffit)))continue;
-    const pierWidth=portal?1.05:offsets.length===2?.71:variant==='richmond'?1.20:.90;
-    const footRadius=Math.hypot(pierWidth*.64,.68)+.27;
+    const footRadius=Math.hypot(footingWidth*.5,footLength*.5)+.10;
     if(!offsets.every(o=>ok(o,footRadius,-.08,capBottom)))continue;
-    complete=[{type:portal?'portal-cap':'cap',center:place(0,soffit-.25),dimensions:[headHalf*2,.48,1.18],yaw,color:g.head,chamfer:portal?.26:.16}];
+    const capDepth=variant==='hebbal'?1.47:1.18;
+    // Span the full head and bearings, including the small gap below the
+    // deck. Check the first and last circles beyond the cap's end faces.
+    const probes=Math.ceil(headHalf*2/.52);
+    if(!Array.from({length:probes+1},(_,i)=>i*headHalf*2/probes-headHalf).every(o=>ok(o,capDepth*.5+.18,capBottom,soffit)))continue;
+    complete=[{type:portal?'portal-cap':'cap',center:place(0,(capTop+capBottom)*.5),dimensions:[headHalf*2,.47,capDepth],yaw,color:g.head,chamfer:portal?.26:.16}];
     for(const o of offsets){
-     complete.push({type:'plinth',center:place(o,.065),dimensions:[pierWidth*1.25,.29,1.20],yaw,color:g.base,chamfer:.09},
-      {type:'shaft',center:place(o,(capBottom+.20)*.5),dimensions:[pierWidth,capBottom-.20,.85],yaw,color:g.pier,chamfer:variant==='richmond'?.06:.14});
+     complete.push({type:'plinth',center:place(o,.075),dimensions:[footingWidth,.30,footLength],yaw,color:g.base,chamfer:.09},
+      {type:'shaft',center:place(o,(capBottom+.19)*.5),dimensions:[pierWidth,capBottom-.19,variant==='hebbal'?1.04:.85],yaw,color:g.pier,chamfer:variant==='richmond'?.06:.14});
     }
-    const bearing=Math.min(headHalf*.58,half*g.web*.84);
+    const bearing=Math.min(headHalf*.65,half*g.web*.84);
     for(const o of [-bearing,bearing]){
-     complete.push({type:'bearing',center:place(o,soffit-.034),dimensions:[.32,.068,.39],yaw,color:0x3f4240});
+     complete.push({type:'bearing',center:place(o,(capTop+soffit)*.5),dimensions:[.34,.10,.44],yaw,color:0x3f4240});
     }
     break;
    }
