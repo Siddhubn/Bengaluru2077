@@ -22,6 +22,7 @@ import {libraryExteriorDimensions} from './library-facade';
 import {boxDistance,tileBox,tileKey,type CityStream,type BuildingTile,type ContextTile} from './city-stream';
 import {streetDetailGeometry} from './detail-geometry';
 import {speedHumpGeometry,speedHumpsInTile} from './speed-humps';
+import {createSkywalkScenery} from './skywalks';
 import {isHebbalMotorDeck} from './hebbal-geometry';
 import hebbalLand from './hebbal-landmarks.json';
 import {drawMetroViaduct,metroDeckNeighbors,metroTrack} from './metro-viaduct';
@@ -135,6 +136,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  const grid=new Map<string,ExteriorBatch&{x:number,z:number,r:number[],rc:number[],m:number[],trees:Tree[],g?:T.Group}>();
  const infrastructure=addStreetInfrastructure(city?{...world,structures:[],signals:[]}:world,heightAt);scene.add(infrastructure.group);
  const life=city?streetLife(city,heightAt):undefined;if(life)scene.add(life.group);
+ const skywalks=city?createSkywalkScenery(heightAt):undefined;if(skywalks)scene.add(skywalks.group);
  const metroTraffic=city?createMetroTraffic():undefined,metroArt=city?createMetroTrainModel(scene,{maxTrains:5}):undefined;
  const metroPoses:MetroTrainPose[]=[];
  let metroTime=24; // Start the repeatable simulation with a train approaching Indiranagar.
@@ -747,6 +749,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   if(ticks++%12===0||snap){
    const fx=lookAtBuilding?.x??p.x,fz=lookAtBuilding?.z??p.z;infrastructure.updateNear(fx,fz,detail);for(const landmark of elevationDetails)landmark.visible=Math.hypot(landmark.position.x-fx,landmark.position.z-fz)<Math.min(detail,360);
    stream?.update(fx,fz,detail+200);
+   canvas.dataset.citySkywalks=String(skywalks?.update(fx,fz,detail)??0);
    const sorted=[...grid.values()].map(c=>[Math.hypot(c.x-fx,c.z-fz),c] as const).sort((a,b)=>a[0]-b[0]);let active=0;
    for(const [dist,c] of sorted){
     const visible=dist<detail, activeNow=visible&&active++<groupLimit;
@@ -832,6 +835,6 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   drawRain(x,y,z,dt,covered);
   renderer.render(scene,camera);
  }
- function dispose(){life?.dispose();metroArt?.dispose();metroSpans.clear();metroTiles.clear();stationTiles.clear();roadBentTiles.clear();city?.dispose();for(const t of district.values())cleanStreet(t.group);district.clear();for(const d of detailedTiles.values())cleanStreet(d.group);detailedTiles.clear();cutTiles.clear();for(const g of waterChunks.values())cleanStreet(g);waterChunks.clear();stream?.dispose();delete canvas.dataset.sceneryTiles;obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();rainGeo.dispose();rainMaterial.dispose();concreteMaterial.dispose();renderer.dispose();}
+ function dispose(){life?.dispose();skywalks?.dispose();delete canvas.dataset.citySkywalks;metroArt?.dispose();metroSpans.clear();metroTiles.clear();stationTiles.clear();roadBentTiles.clear();city?.dispose();for(const t of district.values())cleanStreet(t.group);district.clear();for(const d of detailedTiles.values())cleanStreet(d.group);detailedTiles.clear();cutTiles.clear();for(const g of waterChunks.values())cleanStreet(g);waterChunks.clear();stream?.dispose();delete canvas.dataset.sceneryTiles;obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();rainGeo.dispose();rainMaterial.dispose();concreteMaterial.dispose();renderer.dispose();}
  return {draw,dispose,setQuality,setWeather,setLiveWeather,viewBuilding,sceneryForMap,cityMap,trafficContact:(x:number,z:number,y=0)=>life?.contact(x,z,y)??null,setColor:(color:string)=>bike.paint.color.set(color)};
 }
