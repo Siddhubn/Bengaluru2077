@@ -29,25 +29,71 @@ function beam(batch:StreetFurniture,a:P,b:P,lo:number,hi:number,lower:number,upp
  for(const [u,v,w,q] of [[A,B,F,E],[C,D,H,G],[A,E,H,D],[B,C,G,F],[E,F,G,H],[A,D,C,B]])face(batch,u,v,w,q,color);
 }
 
-const pier=new T.Color(0xa19b8c), base=new T.Color(0x777870), damp=new T.Color(0x686f66), cap=new T.Color(0x97958a), pads=new T.Color(0x454947);
-export function metroFurniture(batch:StreetFurniture,s:MetroSupport){
- const soffit=metroDeckUnderside(s.height),beamTop=soffit-.105,beamFoot=beamTop-.54;
- const ax=Math.cos(s.heading),az=Math.sin(s.heading),ux=-az,uz=ax;
- for(const p of s.columns){
-  // Visible battered pedestal, shaft, and top flare. Pile foundations are
-  // below grade and intentionally not represented as above-ground stumps.
-  collar(batch,p,-.35,.11,1.04,1.04,base);
-  collar(batch,p,.11,.26,1.04,.81,base);
-  collar(batch,p,.26,.77,.73,.70,damp);
-  collar(batch,p,.77,beamFoot-.32,.70,.77,pier,10);
-  collar(batch,p,beamFoot-.32,beamFoot+.035,.77,1.02,cap,10);
+const pier=new T.Color(0xb2aca1),formline=new T.Color(0xa6a097),base=new T.Color(0x807d70),damp=new T.Color(0x898579),
+ cap=new T.Color(0xb4b0a4),padSeat=new T.Color(0xa8a598),pads=new T.Color(0x353934),plaque=new T.Color(0x626b69);
+const ringPoint=(p:P,y:number,r:number,i:number,n:number,rectangular:boolean,h:number):P3=>{
+ const angle=i*Math.PI*2/n+h,c=Math.cos(angle),s=Math.sin(angle);
+ if(!rectangular)return [p[0]+r*c,y,p[1]+r*s];
+ // Chamfered portal columns rather than an oversized circular post.
+ const f=1/Math.max(.77,Math.abs(c),Math.abs(s));
+ return [p[0]+r*c*f,y,p[1]+r*s*f];
+};
+function pierLift(batch:StreetFurniture,p:P,h:number,rectangular:boolean,y0:number,y1:number,r0:number,r1:number,c:T.Color){
+ if(y1-y0<.007)return;
+ const n=rectangular?8:12;
+ for(let i=0;i<n;i++){
+  face(batch,ringPoint(p,y0,r0,i,n,rectangular,h),ringPoint(p,y0,r0,i+1,n,rectangular,h),
+   ringPoint(p,y1,r1,i+1,n,rectangular,h),ringPoint(p,y1,r1,i,n,rectangular,h),c);
  }
- beam(batch,...s.cap,beamFoot,beamTop,.56,.76,cap);
- // Pair of bearing pads actually meets the modeled girder soffit.
- const [x,z]=s.center;
- for(const offset of [-.57,.57]){
-  const a: P=[x+ax*offset-.23*ux,z+az*offset-.23*uz],b: P=[x+ax*offset+.23*ux,z+az*offset+.23*uz];
-  beam(batch,a,b,beamTop,soffit+.012,.25,.25,pads);
+}
+export function metroFurniture(batch:StreetFurniture,s:MetroSupport&{bearings?:readonly P[];baseY?:readonly number[]}){
+ const soffit=metroDeckUnderside(s.height);
+ const top=soffit-.24,lower=top-(s.columns.length>1?.68:.50);
+ const ax=Math.cos(s.heading),az=Math.sin(s.heading),ux=-az,uz=ax;
+ const rectangular=s.columns.length>1;
+ for(const [index,p] of s.columns.entries()){
+  const datum=s.baseY?.[index]??0;
+  const r=rectangular?.76:.71;
+  pierLift(batch,p,s.heading,rectangular,datum-.29,datum+.07,r+.29,r+.29,base);
+  pierLift(batch,p,s.heading,rectangular,datum+.07,datum+.21,r+.29,r+.08,base);
+  pierLift(batch,p,s.heading,rectangular,datum+.21,datum+.71,r+.08,r,damp);
+  const bottom=datum+.71,upper=lower-.30;
+  let from=bottom;
+  const pours=Math.max(1,Math.min(5,Math.floor((upper-bottom)/2.5)));
+  for(let i=1;i<=pours;i++){
+   const y=bottom+(upper-bottom)*i/pours;
+   pierLift(batch,p,s.heading,rectangular,from,y-.022,r,r,pier);
+   pierLift(batch,p,s.heading,rectangular,y-.022,y,r,r,formline);
+   from=y;
+  }
+  pierLift(batch,p,s.heading,rectangular,upper,lower+.012,r,r+.41,cap);
+  if(lower-datum>2.5){
+   const side=r+.01;
+   const a:P=[p[0]+side*ax-.16*ux,p[1]+side*az-.16*uz],b:P=[p[0]+side*ax+.16*ux,p[1]+side*az+.16*uz];
+   beam(batch,a,b,datum+1.35,datum+1.52,.019,.019,plaque);
+  }
+ }
+ // Cap ends taper to the seats, while its thick centre stays over the
+ // shaft(s). Connect the exact same physical contact to both modeled tiers.
+ const [a,b]=s.cap,len=Math.hypot(b[0]-a[0],b[1]-a[1]);
+ const taper=Math.min(.85,len*.18);
+ const point=(d:number,k:number,y:number):P3=>[
+  a[0]+(b[0]-a[0])*d/len+k*(a[1]-b[1])/len,y,
+  a[1]+(b[1]-a[1])*d/len+k*(b[0]-a[0])/len];
+ if(len>.05){
+  beam(batch,a,b,top-.155,top,.58,.68,cap);
+  beam(batch,[point(taper,0,0)[0],point(taper,0,0)[2]],[point(len-taper,0,0)[0],point(len-taper,0,0)[2]],
+   lower,top-.151,.54,.58,cap);
+  for(const [e,inner] of [[0,taper],[len,len-taper]]){
+   face(batch,point(e,-.58,top-.155),point(inner,-.54,lower),point(inner,.54,lower),point(e,.58,top-.155),cap);
+   for(const k of [-1,1])face(batch,point(e,k*.58,top-.155),point(inner,k*.58,top-.155),
+    point(inner,k*.54,lower),point(e,k*.58,top-.155),cap);
+  }
+ }
+ for(const [x,z] of s.bearings?.length?s.bearings:[s.center])for(const offset of [-.47,.47]){
+  const c:P=[x+ax*offset-.26*ux,z+az*offset-.26*uz],d:P=[x+ax*offset+.26*ux,z+az*offset+.26*uz];
+  beam(batch,c,d,top-.003,top+.105,.25,.25,padSeat);
+  beam(batch,c,d,top+.105,soffit+.012,.203,.204,pads);
  }
 }
 
