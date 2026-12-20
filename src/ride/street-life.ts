@@ -4,6 +4,7 @@ import type {WorldPoint,RideRoad,RideSignal,RideStructure} from './world';
 import {createVehicleFleet,vehicleFootprint,type VehicleKind} from './vehicle-models';
 import {matchBusStops,busApproachSpeed,passengerAt,BUS_DWELL_SECONDS,type StopPoint,type BusBerth} from './bus-service';
 import {stable} from './streetscape';
+import {detailedTraffic,type TrafficQuality} from './vehicle-lod';
 type Lane={way:number;a:WorldPoint;b:WorldPoint;n:number;dx:number;dz:number;offset:number;width:number;limit:number;kind:string;y0:number;y1:number;layered:boolean};
 type MappedStop=StopPoint&{bmtc?:boolean;kind?:string};
 type Actor={lane:Lane;s:number;speed:number;skin:number;breed:number;phase:number;trip?:{berth:BusBerth<Lane>;dwell:number;served:boolean}};
@@ -48,7 +49,7 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
  const ink=new T.MeshBasicMaterial({color:0xffffff});
  const box=new T.BoxGeometry(1,1,1),human=new T.SphereGeometry(.5,7,5);
  const batch=(n:number,g:T.BufferGeometry=box,m:T.Material=material)=>{const a=new T.InstancedMesh(g,m,n);a.instanceMatrix.setUsage(T.DynamicDrawUsage);a.frustumCulled=false;a.count=0;group.add(a);return a;};
- const fleet=createVehicleFleet(group,32);
+ const fleet=createVehicleFleet(group,32,true);
  const stopPoles=batch(24),stopSigns=batch(24),stopInk=batch(192,box,ink);
  const limbs=batch(104),heads=batch(26,human),bodies=batch(26),poles=batch(30),signalLenses=batch(90,box,ink);
  const labelCanvas=typeof document==='undefined'?null:document.createElement('canvas');
@@ -190,11 +191,11 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
   actor.lane=available[0];actor.s=Math.min(actor.s-l.n,actor.lane.n-.01);return true;
  }
  const clothes=[0xe5a05c,0x8f4956,0x6e899a,0xd6cbac,0x4b685a,0x984969];
- let check=0;
- function draw(px:number,pz:number,dt:number,quality:number,on:boolean,py=0){
+ let check=0,closeActors=new Set<Actor>();
+ function draw(px:number,pz:number,dt:number,quality:number,on:boolean,py=0,modelQuality:TrafficQuality='Auto'){
   for(const b of [limbs,heads,bodies,poles,signalLenses,stopPoles,stopSigns,stopInk])b.count=0;
   enabled=on;fleet.reset();visible=[];
-  if(!on){if(labelMesh)labelMesh.visible=false;fleet.flush();return [0,0,0,0,0,0] as const;}
+  if(!on){if(labelMesh)labelMesh.visible=false;closeActors.clear();fleet.flush();return [0,0,0,0,0,0,0] as const;}
   loadStops();
   clock+=dt;check-=dt;
   if(berthsDirty||city.serial!==generation||sq(px-center[0],pz-center[1])>40**2){generation=city.serial;center=[px,pz];rebuild(px,pz);check=0;}
@@ -216,9 +217,16 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
   const positions=new Map(cars.map(a=>{const [x,z]=actorAt(a);return [a,{x,z,y:yAt(a.lane,a.s,x,z),lane:a.lane}] as const;}));
   cars=cars.filter(a=>advance(a,dt,vehicleGraph,false,px,pz,py,cars,positions));
   people=people.filter(a=>advance(a,dt,pedGraph,true,px,pz,py,[],positions));
-  for(const a of cars){
-   const l=a.lane,[x,z]=actorAt(a),y=yAt(l,a.s,x,z),type=kind(a);
-   fleet.add(type,x,y,z,Math.atan2(l.dx,l.dz),a.speed<.8,!!a.trip?.dwell);
+  const rendered=cars.map(a=>{
+   const [x,z]=actorAt(a),y=yAt(a.lane,a.s,x,z);
+   return {a,x,z,y,distance:sq(x-px,z-pz)+(y-py)**2};
+  });
+  const selectedDetail=detailedTraffic(rendered,v=>v.distance,modelQuality,new Set(rendered.filter(v=>closeActors.has(v.a))));
+  closeActors=new Set([...selectedDetail].map(v=>v.a));
+  for(const item of rendered){
+   const {a,x,y,z}=item,l=a.lane,type=kind(a);
+   const shadowed=(Math.abs(l.y1-l.y0)/l.n)<.03;
+   fleet.add(type,x,y,z,Math.atan2(l.dx,l.dz),a.speed<.8,!!a.trip?.dwell,selectedDetail.has(item),shadowed);
    visible.push({x,y,z,dx:l.dx,dz:l.dz,speed:a.speed,...vehicleFootprint(type)});
   }
   fleet.flush();
@@ -278,7 +286,7 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
     instance(signalLenses,s.x,y+3.63-i*.19,s.z,.185,.144,.19,s.yaw,status===ph?onHex:off);
   }
   for(const b of [limbs,heads,bodies,poles,signalLenses,stopPoles,stopSigns,stopInk]){b.instanceMatrix.needsUpdate=true;if(b.instanceColor)b.instanceColor.needsUpdate=true;}
-  return [cars.length,walkers,cars.filter(a=>a.lane.layered&&Math.abs(levelAt(a.lane,a.s))>.6).length,dwelling,passengers,nearStops.length] as const;
+  return [cars.length,walkers,cars.filter(a=>a.lane.layered&&Math.abs(levelAt(a.lane,a.s))>.6).length,dwelling,passengers,nearStops.length,closeActors.size] as const;
  }
  function contact(x:number,z:number,y=0){
   if(!enabled)return null;

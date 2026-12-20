@@ -5,23 +5,28 @@ import {createVehicleFleet,createTrafficVehicleGeometry,vehicleFootprint,createP
 
 const kinds=['bus','bus-ac','hatchback','suv','auto','scooter','motorcycle'];
 const triangleCount=g=>(g.index?.count??g.attributes.position.count)/3;
-test('traffic batches have finite, coloured geometry at street level and realistic scale',()=>{
+test('both traffic models have finite coloured geometry at street level',()=>{
  for(const kind of kinds){
-  const models=createTrafficVehicleGeometry(kind);
-  const length=models.body.boundingBox.max.z-models.body.boundingBox.min.z;
-  assert.ok(Math.abs(length-vehicleFootprint(kind).length)<.16,kind);
-  assert.ok(Math.abs(models.body.boundingBox.min.y)<.005,kind);
-  assert.ok(triangleCount(models.body)<1600,kind);
-  if(kind.startsWith('bus')){
-   assert.equal(vehicleFootprint(kind).length,12);
-   assert.equal(vehicleFootprint(kind).width,2.55);
-   assert.ok(models.body.boundingBox.max.y>3.1);
-  }else assert.ok(models.body.boundingBox.max.y<2.1,kind);
-  for(const g of Object.values(models).filter(Boolean)){
-   assert.equal(g.attributes.color.count,g.attributes.position.count);
-   assert.ok(g.attributes.position.array.every(Number.isFinite));
-   assert.ok(g.attributes.normal.array.every(Number.isFinite));
-   g.dispose();
+  const compact=createTrafficVehicleGeometry(kind,false), detailed=createTrafficVehicleGeometry(kind,true);
+  assert.deepEqual(Object.keys(compact),Object.keys(detailed),kind);
+  assert.ok(triangleCount(detailed.body)>triangleCount(compact.body),kind);
+  assert.ok(triangleCount(compact.body)<1600,kind);
+  assert.ok(triangleCount(detailed.body)<(kind.startsWith('bus')?4000:3000),kind);
+  for(const models of [compact,detailed]){
+   const length=models.body.boundingBox.max.z-models.body.boundingBox.min.z;
+   assert.ok(Math.abs(length-vehicleFootprint(kind).length)<.16,kind);
+   assert.ok(Math.abs(models.body.boundingBox.min.y)<.005,kind);
+   if(kind.startsWith('bus')){
+    assert.equal(vehicleFootprint(kind).length,12);
+    assert.equal(vehicleFootprint(kind).width,2.55);
+    assert.ok(models.body.boundingBox.max.y>3.1);
+   }else assert.ok(models.body.boundingBox.max.y<2.1,kind);
+   for(const g of Object.values(models).filter(Boolean)){
+    assert.equal(g.attributes.color.count,g.attributes.position.count);
+    assert.ok(g.attributes.position.array.every(Number.isFinite));
+    assert.ok(g.attributes.normal.array.every(Number.isFinite));
+    g.dispose();
+   }
   }
  }
 });
@@ -70,5 +75,5 @@ test('ride model keeps steering, rotating wheels, paint, braking and moving legs
  let draws=0,tris=0;
  b.root.traverse(o=>{if(o.isMesh){draws++;tris+=triangleCount(o.geometry);}});
  assert.ok(draws<=12);
- assert.ok(tris<9000);
+ assert.ok(tris<15000);
 });

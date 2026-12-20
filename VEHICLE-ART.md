@@ -10,3 +10,9 @@ The ride uses original procedural geometry, not downloaded vehicle models or pho
 | Auto, scooter and roadster | These are generic local street types rather than particular vehicle identities. The player's scale and silhouette take cues from the [Royal Enfield Hunter 350 reference](https://www.royalenfield.com/in/en/motorcycles/hunter-350/), including the compact length and 1.37 m wheelbase. |
 
 Traffic components are baked to vertex-coloured Three.js geometry and instanced per vehicle type, with a separate batch for head and tail lights and for brakes only when needed. BMTC models expose two left-side door states. A separate player model retains animated suspension, wheels, steering, rider legs, paint and brake light. No artwork from the references is shipped.
+
+## Close-range rendering
+
+Every traffic vehicle has a compact mesh and a more detailed mesh at the same world transform. Low, Auto and High enable at most 3, 6 and 10 detailed vehicles within roughly 26, 48 and 76 metres, respectively. A small hysteresis band keeps a vehicle from rapidly changing meshes at the edge. Farther traffic keeps the compact version. Lamps, braking, bus doors and collision footprints stay consistent across both meshes.
+
+Close-range geometry adds softly rounded bodywork, wheel and brake trim, reflections baked into glazing tones, more defined lights and bus fittings. Soft ground contacts use one shared instanced shadow batch rather than a dynamic shadow-map pass. The player's roadster has a clear-coated tank, revised instrument and engine trim, shaped mudguard, suspension coils, wheel hardware and rider detail. The model retains the same animated pivots, ride physics, and controls.
