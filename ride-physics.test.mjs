@@ -318,3 +318,29 @@ test('recovery keeps world position, heading and lower/upper deck reference',asy
   });
  }
 });
+
+test('full throttle climbs a clear wet ground-to-median seam from walking pace',async()=>{
+ for(const preset of ['balanced','simulation','assisted','arcade']){
+  const edge=-.2,step=z=>z<edge?{height:.237,kind:'divider',curbHeight:.237}:{height:-.12,kind:'ground'};
+  await verifying({crashes:false,preset,
+   movementContactAt:(_x,z)=>({blockedBy:null,surface:step(z)}),
+   heightAt:(_x,z)=>step(z).height,surfaceGripAt:()=>.72},bike=>{
+   bike.setSurfaceGrip(.71);
+   const reached=run(bike,7,accelerate);
+   assert.ok(reached.z<-12,'bike must ride past the climb rather than creeping at near-zero speed');
+   assert.equal(reached.rideSurface,'divider');
+   assert.ok(!reached.crashed);
+  });
+ }
+});
+
+test('no-crash contacts with actual solids skip the expensive impact probes',async()=>{
+ let reads=0;
+ await verifying({crashes:false,movementContactAt:(_x,z)=>{
+  reads++;return {blockedBy:z<-4?'building':null};
+ }},bike=>{
+  const p=run(bike,4,accelerate);
+  assert.ok(p.z>-4&&p.speed<.03&&!p.crashed);
+  assert.ok(reads<1500,'blocked contact does not scan for crash normals each fixed step');
+ });
+});

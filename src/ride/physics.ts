@@ -49,6 +49,9 @@ const BRAKE_REVERSE_DWELL=.22;
 const SOLID_STRIKE_SPEED=5.7;
 const solidBarrier=(r:RideBlockReason|null)=>r==='divider'||r==='metro-support'||r==='traffic'||r==='rail-guard'||r==='building';
 const surfaceTune={road:{grip:1,limit:Infinity,drag:0},footpath:{grip:.82,limit:5.5,drag:.25},divider:{grip:.64,limit:3.8,drag:.53},ground:{grip:.69,limit:8.4,drag:.46}} as const;
+// Open ground is below the road datum. A legal .237 m median can be a
+// .357 m change wheel-to-wheel, and must not be treated as a steep hill.
+const MAX_RIDEABLE_SURFACE_STEP=.39;
 const GRIP_SAMPLE_STEPS = 6;
 const GEAR_CEILINGS = [8.4, 13.4, 18.4, 23.1, 28, 35];
 const TAU = Math.PI * 2;
@@ -247,7 +250,7 @@ export async function createMotorcycle(options: BikeOptions) {
     // Keep the suspension/weight transfer, but don't stack hill drag on top
     // of the discrete impact when the rider crawls onto the new surface.
     const stepHeight=Math.abs(frontGround-rearGround);
-    const spansCurb=options.movementContactAt&&grounded&&stepHeight>.045&&stepHeight<=.31&&(()=>{
+    const spansCurb=options.movementContactAt&&grounded&&stepHeight>.045&&stepHeight<=MAX_RIDEABLE_SURFACE_STEP&&(()=>{
       const front=contactAt(frontX,frontZ,referenceY).surface?.kind??'road';
       const rear=contactAt(rearX,rearZ,referenceY).surface?.kind??'road';
       return front!==rear&&(front==='road'||rear==='road'||front==='ground'||rear==='ground');
@@ -281,7 +284,7 @@ export async function createMotorcycle(options: BikeOptions) {
     atBoundary=attemptedBlock!==null;
     const curb=attempt?.surface&&!attemptedBlock&&attempt.surface.kind!==rideSurface&&attempt.surface.kind!=='road'&&attempt.surface.kind!=='ground'&&contactAt(priorPosition.x,priorPosition.z,referenceY).surface?.kind!==attempt.surface.kind
       ? clamp((attempt.surface.curbHeight??(attempt.surface.kind==='divider'?.16:.11))-(rideSurface==='road'?0:contactAt(priorPosition.x,priorPosition.z,referenceY).surface?.curbHeight??0),0,.3):0;
-    const strike=attempt&&options.movementContactAt&&(solidBarrier(attemptedBlock)||curb>=.045)
+    const strike=attempt&&options.movementContactAt&&((options.crashes!==false&&solidBarrier(attemptedBlock))||curb>=.045)
       ? normalSpeed(px,pz,referenceY,priorVelocity.x-(attempt.obstacleVelocity?.[0]??0),priorVelocity.z-(attempt.obstacleVelocity?.[1]??0),attempt,!attemptedBlock):0;
     if(options.crashes!==false&&strike>=(attemptedBlock?SOLID_STRIKE_SPEED:Math.max(5.15,9.15-14*curb))){
       crashed=true;impactSpeed=strike;blockedBy=attemptedBlock;blockHold=.65;

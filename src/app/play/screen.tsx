@@ -271,14 +271,14 @@ export default function RideScreen(){
     if(action==='sound')void sound.toggle();
     if(action==='spawn'){
      const spot=data.landmarks.find(s=>s.id===value);if(!spot)return;
-     const recover=(land:typeof spawn)=>{spawn=land;setPlaces(land.id);sim.recover(land);snap=true;clear();updateRoute();};
+     const recover=(land:typeof spawn)=>{spawn=land;setPlaces(land.id);sim.recover(land);snap=true;clear();updateRoute();c.focus({preventScroll:true});};
      if(!city){recover(spot);return;}
-     const request=++jump;loadingStart=true;clear();setStartError('');
+     const request=++jump;loadingStart=true;clear();setStartError('');c.focus({preventScroll:true});
      void readySpawn(city,spot).then(land=>{if(!stop&&request===jump){loadingStart=false;recover(land);}}).catch(()=>{
       if(!stop&&request===jump){loadingStart=false;setStartError('Could not load this start. Your ride is still here.');}
      });
     }
-    if(action==='goal'){goal=value??'';setDestination(goal);setPose(p=>({...p,progress:Infinity}));updateRoute();}
+    if(action==='goal'){goal=value??'';setDestination(goal);setPose(p=>({...p,progress:Infinity}));updateRoute();c.focus({preventScroll:true});}
     if(value&&['quality','weather','handling','paint','street','controls'].includes(action)){
      settings.current={...settings.current,[action]:value};apply();try{storage?.setItem('blr-ride-prefs-2',JSON.stringify(settings.current));}catch{}
     }
@@ -288,7 +288,7 @@ export default function RideScreen(){
     if(e.altKey||e.ctrlKey||e.metaKey||!keys.has(e.code)||((e.target instanceof HTMLElement)&&(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.target.isContentEditable||(['BUTTON','A'].includes(e.target.tagName)&&e.code==='Space'))))return;
     if(menu.current&&e.code==='Escape'){e.preventDefault();closeTools();return;}
     if(menu.current)return;
-    e.preventDefault();if(e.repeat)return;held.add(e.code);
+    e.preventDefault();held.add(e.code);if(e.repeat)return;
     if(e.code==='KeyC')cmd.current('camera');if(e.code==='KeyR')cmd.current('reset');if(e.code==='Escape')cmd.current('pause');if(e.code==='KeyM')cmd.current('map');
    };
    const focusInput=(e:FocusEvent)=>{if(e.target instanceof HTMLElement&&(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.target.isContentEditable))clear();};
