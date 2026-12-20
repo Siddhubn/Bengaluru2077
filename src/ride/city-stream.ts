@@ -333,11 +333,14 @@ export const cityLandmarks:RideLandmark[]=SEEDS.map(([id,name,nameKn,lat,lon])=>
  const scale=Math.PI*6371008.8/180;
  return {id,name,nameKn,x:(lon-77.5946)*scale*Math.cos(12.9716*Math.PI/180),z:(12.9716-lat)*scale,heading:0,nodeId:0,wayId:0,road:name,clearRun:0};
 });
+// View along the one-way flow from the upstream mapped road segment toward the Hudson bus platforms.
+export const hudsonBusStop:RideLandmark={id:'hudson-bmtc',name:'Hudson Circle · BMTC stop',nameKn:'ಹಡ್ಸನ್ ವೃತ್ತ',
+ x:-334.3634,z:390.8258,heading:-1.68175,nodeId:0,wayId:224618934,road:'Hudson Circle',clearRun:38};
 export const curbPractice:RideLandmark={id:'curb-practice',name:'Indiranagar · footpath practice',nameKn:'ಇಂದಿರಾನಗರ',
  x:4977.14,z:-757.49,heading:-.0331,nodeId:0,wayId:1167298926,road:'Chinmaya Mission Hospital Road',clearRun:0};
 export async function readySpawn(city:CityStream,spot:RideLandmark):Promise<RideLandmark>{
  await city.prime(spot.x,spot.z);
- if(spot.id===curbPractice.id&&city.isDrivable(spot.x,spot.z))return spot;
+ if((spot.id===curbPractice.id||spot.id===hudsonBusStop.id)&&city.isDrivable(spot.x,spot.z))return spot;
  const wanted=city.nearestRoad(spot.x,spot.z,160);
  if(!wanted)throw Error('No mapped surface road near this start.');
  if(spot.id.startsWith('grade-')&&city.sampleSurface(spot.x,spot.z,0,.08))return spot;

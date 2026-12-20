@@ -6,6 +6,8 @@
 
 **Bengaluru city free ride:** [Play](https://namooru-rcb.vercel.app/play) with streamed mapped buildings, rideable open ground, local-time lighting, simulated traffic, flyovers and 55 underpass starting points. See [coverage and limitations](CITY-RIDE.md).
 
+**BMTC street scene:** [Start near the mapped Hudson Circle stop](https://namooru-rcb.vercel.app/play?start=hudson-bmtc) with **Street life** enabled. Bus stops use OpenStreetMap coordinates. Near compatible curbs, simulated buses open their left doors and people get on and off. This is not a live BMTC schedule. See the [data coverage](BMTC-DATA.md) and [vehicle references](VEHICLE-ART.md).
+
 **Western ride pilot:** [Ride toward Majestic](https://namooru-rcb.vercel.app/play?world=west) or choose **Majestic routes** in the controls. See the [coverage, routing rules and limits](WEST-RIDE.md).
 
 **Citywide building index:** [Explore mapped buildings across Bengaluru](https://namooru-rcb.vercel.app/buildings). Bound to the mapped municipal area; this does not expand the driveable roads. See the [inventory and reproducibility notes](CITY-BUILDINGS.md).

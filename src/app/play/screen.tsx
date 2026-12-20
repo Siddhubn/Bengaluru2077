@@ -154,7 +154,7 @@ export default function RideScreen(){
    if(!res.ok)throw new Error('World data is unavailable.');
    const data:Sector=await res.json();
    if(!data.landmarks.length||!data.roads.length||!data.buildings.length)throw new Error('The riding sector is incomplete.');
-   const [{createScene},{createMotorcycle},{createRoadIndex,createRideNavigator,heightAt},{roadFinish},{createCityStream,cityLandmarks,curbPractice,readySpawn}]=await Promise.all([import('../../ride/scene'),import('../../ride/physics'), import('../../ride/world'),import('../../ride/streetscape'),import('../../ride/city-stream')]);
+   const [{createScene},{createMotorcycle},{createRoadIndex,createRideNavigator,heightAt},{roadFinish},{createCityStream,cityLandmarks,curbPractice,hudsonBusStop,readySpawn}]=await Promise.all([import('../../ride/scene'),import('../../ride/physics'), import('../../ride/world'),import('../../ride/streetscape'),import('../../ride/city-stream')]);
    if(stop||!canvas.current)return;
    const c=canvas.current, city=citywide?await createCityStream(abort.signal):undefined;
    if(city){cleanup=()=>city.dispose();const starts=city.gradeStarts.filter(s=>s.level!==0&&Number.isFinite(s.span));
@@ -166,7 +166,7 @@ export default function RideScreen(){
     const named=starts.filter(s=>s.level<0||/Flyover|Underpass|Fly-over|Viaduct|Skywalk|Elevated|Ramp|Interchange/i.test(s.label)&&!s.label.includes('Skywalk')).sort((a,b)=>a.label.localeCompare(b.label));
     const unique=[...new Map([...examples,...named].map(s=>[s.wayId,s])).values()];
     const grades=unique.map(s=>({id:'grade-'+s.wayId,name:labels.get(s.wayId)??((s.label||('Mapped '+(s.level>0?'flyover':'underpass')+' '+s.wayId))+(unique.filter(p=>p.label===s.label).length>1?' · approach '+(unique.filter(p=>p.label===s.label).findIndex(p=>p.wayId===s.wayId)+1):'')),nameKn:'',x:s.x,z:s.z,heading:s.heading,nodeId:s.nodeId,wayId:s.wayId,road:labels.get(s.wayId)??s.label,clearRun:s.span,gradeLevel:s.level}));
-    data.landmarks=[...data.landmarks,...cityLandmarks,curbPractice,...grades];
+    data.landmarks=[...data.landmarks,...cityLandmarks,curbPractice,hudsonBusStop,...grades];
     data.places=[...(data.places??[]),...hebbalLand.places.map(p=>({...p,sourceType:'way' as const,geometryBasis:'Mapped site perimeter' as const,kind:'landmark',rings:[]})),
      {...hebbalLand.lake,sourceType:'relation',geometryBasis:'Mapped site perimeter',rings:hebbalLand.lake.rings as Point[][]}];
    }

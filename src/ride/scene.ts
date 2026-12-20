@@ -22,37 +22,10 @@ import hebbalLand from './hebbal-landmarks.json';
 import {elevatedMetro} from './metro-supports';
 import {medianFurniture,metroFurniture,type StreetFurniture} from './street-furniture';
 import {streetLife} from './street-life';
+import {createPlayerMotorcycle} from './vehicle-models';
 import type {Feature} from '../app/buildings/city-scene';
 export type Point = WorldPoint;
 export type Sector = RideWorld;
-function motorcycle(){
- const root=new T.Group(), front=new T.Group(), rear=new T.Group();
- const paint=new T.MeshStandardMaterial({color:'#e8a34d',roughness:.37,metalness:.39});
- const dark=new T.MeshStandardMaterial({color:0x161a18,roughness:.78});
- const alloy=new T.MeshStandardMaterial({color:0x768785,metalness:.72,roughness:.37});
- const lamp=new T.MeshStandardMaterial({color:0xffedc2,emissive:0xffd58a,emissiveIntensity:1.3});
- const tail=new T.MeshStandardMaterial({color:0xe64828,emissive:0xf32716,emissiveIntensity:.7});
- function box(parent:T.Group,m:T.Material,w:number,h:number,d:number,x:number,y:number,z:number,rot=0){
-  const o=new T.Mesh(new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.rotation.x=rot;parent.add(o);return o;
- }
- const tank=new T.Mesh(new T.SphereGeometry(1,18,11),paint);tank.scale.set(.26,.23,.42);tank.position.set(0,.25,-.17);root.add(tank);
- box(root,paint,.30,.15,.53,0,.13,.60,-.12);box(root,dark,.24,.09,.52,0,.22,.44);box(root,alloy,.32,.37,.36,0,-.17,.04);
- box(root,dark,.31,.11,.54,0,-.31,.35);box(root,alloy,.09,.09,.88,.20,-.27,.33);box(root,tail,.22,.073,.059,0,.18,.88);
- box(front,lamp,.24,.13,.10,0,.27,-.22);box(front,dark,.77,.042,.044,0,.45,.03);
- for (const x of [-.15,.15]) box(front,alloy,.044,.62,.044,x,-.12,.03,-.15);
- const wheels:[T.Group,T.Group]=[new T.Group(),new T.Group()];
- for(const [i,holder] of [front,rear].entries()){
-   const spin=wheels[i];const tyre=new T.Mesh(new T.TorusGeometry(.282,.052,9,28),dark);tyre.rotation.y=Math.PI/2;spin.add(tyre);
-   const rim=new T.Mesh(new T.TorusGeometry(.226,.019,6,24),alloy);rim.rotation.y=Math.PI/2;spin.add(rim);
-   for(let j=0;j<5;j++) {const spoke=box(spin,alloy,.020,.45,.024,0,0,0);spoke.rotation.x=Math.PI*j/5;}
-   holder.add(spin);root.add(holder);
- }
- const riderBody=new T.Mesh(new T.SphereGeometry(.33,12,8),new T.MeshStandardMaterial({color:0x212b28,roughness:.87}));
- riderBody.scale.set(.76,1.16,.63);riderBody.position.set(0,.59,.21);riderBody.rotation.x=.30;root.add(riderBody);
- const helmet=new T.Mesh(new T.SphereGeometry(.165,14,10),dark);helmet.position.set(0,.98,.04);root.add(helmet);
- box(root,alloy,.235,.081,.10,0,.99,-.08,.15);const legs=[];for(const x of [-.22,.22]){legs.push(box(root,dark,.14,.47,.17,x,.04,.24,-.58));box(root,dark,.12,.31,.12,x*.88,.55,-.06,.74);}
- return {root,front,rear,wheels,paint,tail,legs};
-}
 export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:number,z:number)=>number,city?:CityStream){
  const renderer=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
  const scene=new T.Scene();renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -555,7 +528,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const outlines=[...shellChunks.values()].flatMap(cs=>cs.filter(c=>c.m&&boxDistance(x,z,c.bounds)<r).flatMap(c=>c.features.map(b=>({id:b.id,rings:b.rings,height:b.h,heightBasis:(b.basis==='tag'?'Sourced':'Estimated') as 'Sourced'|'Estimated'}))));
   return {roads:local.flatMap(t=>t.roads),signals:local.flatMap(t=>t.signals),structures:local.flatMap(t=>t.structures),outlines};
  }
- const bike=motorcycle();scene.add(bike.root);const camGoal=new T.Vector3(),look=new T.Vector3(),desired=new T.Vector3();
+ const bike=createPlayerMotorcycle();scene.add(bike.root);const camGoal=new T.Vector3(),look=new T.Vector3(),desired=new T.Vector3();
  let lookAtBuilding:{x:number;z:number;distance:number;peak:number;yaw:number;street:boolean}|null=null;
  function viewBuilding(id:number|null) {
   if(id===null){lookAtBuilding=null;return true;}
@@ -657,8 +630,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const cx=lookAtBuilding?.x??p.x,cz=lookAtBuilding?.z??p.z;
   if(city){city.update(cx,cz,p.heading,p.speed,snap);buildCity(cx,cz,detail);if(snap||ticks%7===0)buildWater(cx,cz,detail);}
   if(life){
-   const [cars,walkers,deckCars]=life.draw(p.x,p.z,playing?dt:0,density,streetActivity&&!lookAtBuilding,p.y-.82);
-   canvas.dataset.cityVehicles=String(cars);canvas.dataset.cityPedestrians=String(walkers);canvas.dataset.cityGradeTraffic=String(deckCars);
+   const [cars,walkers,deckCars,dwelling,passengers,stops]=life.draw(p.x,p.z,playing?dt:0,density,streetActivity&&!lookAtBuilding,p.y-.82);
+   canvas.dataset.cityVehicles=String(cars);canvas.dataset.cityPedestrians=String(walkers);canvas.dataset.cityGradeTraffic=String(deckCars);canvas.dataset.cityBusesDwelling=String(dwelling);canvas.dataset.cityBusPassengers=String(passengers);canvas.dataset.cityBusStops=String(stops);
   }
   buildNearbyTiles(cx,cz,detail);
   const {x,y,z,heading}=p,s=Math.sin(heading),c=Math.cos(heading);if(heritage)heritage.visible=(lookAtBuilding?.x??p.x)<400&&(lookAtBuilding?.z??p.z)< -230;bike.root.position.set(x,y-(p.crashed?.36:0),z);bike.root.rotation.order='YXZ';bike.root.rotation.set(p.pitch,-heading,-p.lean);
