@@ -38,3 +38,22 @@ test('road detail stations do not double place on a shared tile boundary',()=>{
  const b=flyoverDetailStations([0,16],[0,34],8).map(u=>Math.round(16+18*u));
  assert.deepEqual([...a,...b],whole);
 });
+
+test('Hebbal shafts can use an off-centre reservation between busy ground carriageways',()=>{
+ const deck={...f,width:10,profile:[7,7,7,7],startPortal:false};
+ const footprintClear=(x,z,r,bottom)=>bottom>4.1||(z-r>=2.5&&z+r<=4.6);
+ const s=planRoadBents(deck,'hebbal',footprintClear);
+ const shaft=s.find(s=>s.type==='shaft'),cap=s.find(s=>s.type==='cap');
+ assert.ok(shaft&&cap);
+ assert.ok(shaft.center[2]>3.2&&shaft.center[2]<4.2);
+ assert.ok(Math.abs(shaft.center[2])+shaft.dimensions[0]/2<=cap.dimensions[0]/2);
+ assert.ok(!s.some(s=>s.type==='portal-cap'));
+});
+
+test('bearing faces connect the concrete crosshead to the deck soffit',()=>{
+ const s=planRoadBents({...f,profile:[7,7,7,7]},'hebbal',()=>true);
+ const cap=s.find(s=>s.type==='cap'),bearing=s.find(s=>s.type==='bearing');
+ assert.ok(cap&&bearing);
+ assert.ok(Math.abs(cap.center[1]+cap.dimensions[1]/2-bearing.center[1]+bearing.dimensions[1]/2)<1e-6);
+ assert.ok(Math.abs(bearing.center[1]+bearing.dimensions[1]/2-(7-1.18))<1e-6);
+});
