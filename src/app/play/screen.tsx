@@ -49,6 +49,7 @@ function StreetDetails({world,city,close,inspect}:{world:Sector;city:boolean;clo
   <p className="street-scope">{visible.filter(f=>f.kind==='rail').length} mapped metro segments · {signals.length} mapped signal nodes. Routes stay on the playable surface network.</p>
   {world.coverage&&<p className="street-scope">West expansion · {world.stats.projectedGameAreaKm2} km² map window. Surface roads only. Exteriors use OpenStreetMap outlines and estimated heights where tags are missing.</p>}
   {world.scenery&&<p className="street-scope">Nearby buildings load as you ride. Routes stay available even if scenery is still loading.</p>}
+  {city&&<><h3>Esteem Mall and Airport Road</h3><p><a href="/play?start=grade-369868961">Northbound flyover</a> · <a href="/play?start=grade-369845099">Southbound flyover</a> · <a href="/play?start=esteem-ground">Street below</a></p></>}
   <h3>Inspect beyond the ride boundary</h3>
   <ul>{pinnedViews.map(s=><li key={s.osm}><a href={atlasLink(s.lat,s.lon,s.osm,s.kind.includes('underpass'))} target="_blank" rel="noreferrer">{s.name} ↗</a><a className="osm-way" href={`https://www.openstreetmap.org/way/${s.osm}`} target="_blank" rel="noreferrer" aria-label={`OpenStreetMap source for ${s.name}`}>OSM</a></li>)}</ul>
   <h3>Mapped building examples</h3>
