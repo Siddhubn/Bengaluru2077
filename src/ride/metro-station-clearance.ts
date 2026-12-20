@@ -16,7 +16,7 @@ export function metroStationVerticalEnvelope(mode:StationMode,tracks:readonly St
  const roofShape=style?.shape??(reference==='rv-road'?'barrel':undefined);
  const roofRise=roofShape==='barrel'?style?.rise??1.15:roofShape==='slope'?style?.rise??.7:0;
  const eave=deck+3.35;
- return {bottom,deck,eave,roofShape,roofRise,top:eave+.25+roofRise};
+ return {bottom,deck,eave,platform,roofShape,roofRise,top:eave+.25+roofRise};
 }
 
 const halls=new Map<number,{base:number;top:number}>();
