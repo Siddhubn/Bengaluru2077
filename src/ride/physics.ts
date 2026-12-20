@@ -3,7 +3,7 @@ import {roadsterSpec,roadsterDrivetrain,targetRoadsterGear,roadsterResistance,RO
 
 export type RideBlockReason='city-limit'|'road-edge'|'loading'|'unavailable'|'divider'|'metro-support'|'traffic'|'rail-guard'|'building'|'water';
 export type BikeSurfaceKind='road'|'footpath'|'divider'|'ground';
-export type BikeMovementContact={blockedBy:RideBlockReason|null;normal?:readonly[number,number];obstacleVelocity?:readonly[number,number];surface?:{kind:BikeSurfaceKind;curbHeight?:number;normal?:readonly[number,number]}};
+export type BikeMovementContact={blockedBy:RideBlockReason|null;normal?:readonly[number,number];obstacleVelocity?:readonly[number,number];recoveryLayer?:number;surface?:{kind:BikeSurfaceKind;curbHeight?:number;normal?:readonly[number,number]}};
 export type BikePreset = 'arcade' | 'balanced' | 'simulation' | 'assisted';
 export type BikeInput = { throttle: number; brake: number; steer: number; reverse?: number; brakeThenReverse?:boolean };
 export type BikeSpawn = { x: number; z: number; heading: number };
@@ -139,8 +139,23 @@ export async function createMotorcycle(options: BikeOptions) {
 
   function recoverHere():BikePose {
     if(disposed)return next;
-    const p=body.translation();
-    return settle({x:p.x,z:p.z,heading},p.y-RIDE_HEIGHT);
+    const p=body.translation(), y=p.y-RIDE_HEIGHT;
+    const stuck=contactAt(p.x,p.z,y);
+    // Stay put on a valid surface, including a flyover. If streamed-in
+    // scenery now overlaps the rider, find the nearest clear position on
+    // this level. Do not jump through missing data, traffic or city limits.
+    if(stuck.blockedBy==='building'||stuck.blockedBy==='metro-support'||stuck.blockedBy==='divider'||stuck.blockedBy==='rail-guard'){
+      for(const r of [.40,.75,1.2,1.8,2.5,3.4,4.5,5.5])for(let i=0;i<16;i++){
+        const offset=heading+i*TAU/16, x=p.x+r*Math.sin(offset), z=p.z-r*Math.cos(offset);
+        const candidate=contactAt(x,z,y);
+        if(candidate.blockedBy||candidate.recoveryLayer!==stuck.recoveryLayer||Math.abs(height(x,z,y)-y)>.55)continue;
+        for(const face of [heading,offset,wrap(heading+Math.PI)]){
+          const next=contactAt(x+.65*Math.sin(face),z-.65*Math.cos(face),y);
+          if(!next.blockedBy&&next.recoveryLayer===candidate.recoveryLayer)return settle({x,z,heading:face},y);
+        }
+      }
+    }
+    return settle({x:p.x,z:p.z,heading},y);
   }
 
   function settle(at:BikeSpawn,referenceY?:number):BikePose {
