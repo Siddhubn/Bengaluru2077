@@ -1,0 +1,21 @@
+# Namma Metro at street level
+
+The ride draws original exterior station geometry and signs. It does not open platform or station interiors. Start at Indiranagar Metro, M.G. Road, Vidhana Soudha or Majestic to see the different street treatments; underground stations have only their above-ground entrance structures.
+
+## Evidence and scope
+
+- [BMRCL’s operational network](https://english.bmrc.co.in/about-us/) lists Purple, Green, Yellow and the open 7.5 km Pink section between Suddaguntepalya and Kalena Agrahara. The Pink exteriors do not add a new train simulation or imply an Underground Pink Line or Blue Line opening.
+- The pinned 2026-12-01 Karnataka OSM extract and Greater Bengaluru boundary relation 7902476 v42 produce **82 stop-area records, 83 line-specific station bodies and 216 mapped surface entrance anchors** within the game boundary. Majestic and Jayadeva are each shared interchanges; their stop-area rows are not distinct stations. The 83 body records include 75 above-ground halls (74 elevated, one at grade) and eight underground records with no above-ground train enclosure. Elevators and entrances may share the existing station identity.
+- This same boundary excludes the anchors at Challaghatta, Madavara, Chikkabidarakallu, Electronic City, Konappana Agrahara, Huskur Road, Hebbagodi and Bommasandra. They are not treated as absent from the official Metro network.
+- The generator recognizes OSM stop-area station and entrance members, ties elevated bodies to actual on-route track nodes, and uses a linked station outline where the relation and measured position support the join. A shared outline is rendered once. End façades are opened where the track corridors intersect so trains pass under the station canopy rather than through solid glazing. Other exterior bodies are stock-size models aligned to mapped tracks. Unmapped entrance placements are not fabricated.
+- Authored structures retain recognizable silhouettes, paneling and colour cues. Unmapped dimensions and profiles are estimates, not surveyed plans or exact scans. Clear ground footprints are required for added portal/column geometry; unsafe details are skipped rather than moved onto roads. The ride’s rail simulation, city physics, existing motorway and atlas are unchanged. Original reference images are not shipped or textured onto the meshes.
+
+## Exterior photo references
+
+- [Indiranagar street frontage](https://bangaloremirror.indiatimes.com/bangalore/others/indiranagar-auto-drivers-are-going-loco-over-loca/articleshow/74448732.cms): yellow frontage supports, glass and bilingual signage. The aqua curved canopy is also explicitly tagged on [OSM way 169717853](https://www.openstreetmap.org/way/169717853).
+- [M.G. Road, Shyamal (CC0)](https://commons.wikimedia.org/wiki/File:MG_Road_Metro_Station.jpg) and [Gpkp’s exterior, October 2024](https://commons.wikimedia.org/wiki/File:MG_Road_metro_station_(2024)_01.jpg): layered modern station volume and entrance fronts; the mural itself is not reproduced.
+- [Majestic entrance, January 2025](https://commons.wikimedia.org/wiki/File:Nadaprabhu_Kempegowda_Stn.,_Majestic_metro_station_(Jan_%2725).jpg): red entry face, broad threshold and bilingual sign; it does not document every street portal.
+- [Jayadeva Hospital entrance, March 2025](https://commons.wikimedia.org/wiki/File:Jayadeva_Hospital_metro_station_(Mar_%2725).jpg): sandstone-toned cladding, gray fascia and front handrails. The orthogonal Pink/Yellow decks use the distinct mapped track levels, not the entrance photographs.
+- [R.V. Road, Gpkp](https://commons.wikimedia.org/wiki/File:RV_Road_metro,_Bangalore_(2024)_01.jpg), [Peenya entrance B, Sam2905](https://commons.wikimedia.org/wiki/File:Peenya_metro_station.jpg), and [Vidhana Soudha, Sunnya343](https://commons.wikimedia.org/wiki/File:Vidhana_Soudha_metro_station,_June_2016.jpg): station-hall scale and exterior entry precedents.
+
+Route geometry and tags: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. To regenerate, run `python scripts/pack-metro-stations.py /path/to/karnataka.pbf src/ride/metro-stations.json` with `osmium` and `shapely` available. The script verifies the source digest before reading it.

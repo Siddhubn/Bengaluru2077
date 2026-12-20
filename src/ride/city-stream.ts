@@ -12,6 +12,7 @@ import hebbalLand from './hebbal-landmarks.json';
 import {chooseDriveSurface,coveredUnderpass,gradeHits} from './grade-contact';
 import {islandSurface,walkingSurfaceIndex,roadsideApproach,MAX_ROADSIDE_GAP,type GroundRideSurface} from './ride-surfaces';
 import {detailObstacle,nonSurface,type DetailTile,type RoadDetail} from './road-detail';
+import {speedHumpHeight} from './speed-humps';
 
 export type StreetRecord=[number,string,number,-1|0|1,number,string,number,string,string,string,number,number,number,WorldPoint[],number[],{tag:string;motor:boolean}?,number[]?];
 export type StreetTile={id:string;version:string;roads:StreetRecord[];walk:StreetRecord[];signals:[number,number,number][];structures:StreetRecord[];land:['water'|'green',WorldPoint[]][]};
@@ -239,7 +240,10 @@ export async function createCityStream(parent:AbortSignal){
   }
   for(const tile of roads.values())if(boxDistance(x,z,tile.bounds)<32&&tile.form.isMedian(x,z,atRoad?0:.13+shoulder))
    return {kind:'divider',height:.237,curbHeight:.237,grip:.59};
-  if(atRoad)return {...atRoad,kind:'road',curbHeight:0,grip:1};
+  if(atRoad){
+   const hump=!atRoad.grade?speedHumpHeight(x,z,id=>roads.has(id)):0;
+   return {...atRoad,height:atRoad.height+hump,kind:'road',curbHeight:0,grip:1};
+  }
   let foot:GroundRideSurface|undefined;
   for(const id of ids)foot=detailWalk.get(id)?.(x,z,.15+shoulder)??foot;
   if(foot)return foot;
@@ -338,6 +342,12 @@ export const cityLandmarks:RideLandmark[]=SEEDS.map(([id,name,nameKn,lat,lon])=>
  const scale=Math.PI*6371008.8/180;
  return {id,name,nameKn,x:(lon-77.5946)*scale*Math.cos(12.9716*Math.PI/180),z:(12.9716-lat)*scale,heading:0,nodeId:0,wayId:0,road:name,clearRun:0};
 });
+// 15 metres upstream of the first mapped hump on southbound Convent Road.
+cityLandmarks.push({id:'convent-humps',name:'Convent Road · mapped speed humps',nameKn:'ಕಾನ್ವೆಂಟ್ ರಸ್ತೆ',
+ x:866.735,z:281.93,heading:2.7616,nodeId:0,wayId:23029281,road:'Convent Road',clearRun:90});
+// Northbound Dr. Rajkumar Road, approaching the mapped Orion Mall skywalk.
+cityLandmarks.push({id:'orion-skywalk',name:'Rajajinagar · Orion Mall skywalk',nameKn:'ರಾಜಾಜಿನಗರ',
+ x:-4355.54,z:-4261,heading:-.01,nodeId:0,wayId:732012743,road:'Dr. Rajkumar Road',clearRun:70});
 // View along the one-way flow from the upstream mapped road segment toward the Hudson bus platforms.
 export const hudsonBusStop:RideLandmark={id:'hudson-bmtc',name:'Hudson Circle · BMTC stop',nameKn:'ಹಡ್ಸನ್ ವೃತ್ತ',
  x:-334.3634,z:390.8258,heading:-1.68175,nodeId:0,wayId:224618934,road:'Hudson Circle',clearRun:38};

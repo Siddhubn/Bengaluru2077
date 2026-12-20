@@ -36,6 +36,8 @@ function StreetDetails({world,city,close,inspect}:{world:Sector;city:boolean;clo
  return <section className="street-details" aria-label="Street infrastructure">
   <header><h2>Street details</h2><button type="button" onClick={close} aria-label="Close street details">×</button></header>
   <p>{city?'Buildings, surface streets and signals stream around you. Traffic, people and Metro trains are simulated. The game uses mapped Purple, Green and Yellow tracks, not live arrivals. Mapped zebra crossings, footpaths and dividers render where tagged. Selected connected flyovers and underpasses are drivable with illustrative, unsurveyed grades.':'OpenStreetMap locations. Deck heights, depths and signal hardware are visual approximations, not live conditions.'}</p>
+  {city&&<><p>Mapped skywalks cross above the street and are not bike routes. Speed humps use mapped locations and modeled profiles. Metro stations show only the exterior, including street entrances for underground stations.</p>
+   <p><a href="/play?start=orion-skywalk">Orion skywalk</a> · <a href="/play?start=convent-humps">Convent Road humps</a> · <a href="/play?start=indiranagar-metro">Indiranagar Metro</a></p></>}
   <div className="map-key">
    <span><i className="surface-dot"/>Surface roads</span>
    <span><i className="elevated-dot"/>Elevated roads</span>

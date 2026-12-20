@@ -21,10 +21,13 @@ import {buildLandmarkFacade,hasLandmarkFacade,landmarkFronts,landmarkMaterial,op
 import {libraryExteriorDimensions} from './library-facade';
 import {boxDistance,tileBox,tileKey,type CityStream,type BuildingTile,type ContextTile} from './city-stream';
 import {streetDetailGeometry} from './detail-geometry';
+import {speedHumpGeometry,speedHumpsInTile} from './speed-humps';
+import {createSkywalkScenery} from './skywalks';
 import {isHebbalMotorDeck} from './hebbal-geometry';
 import hebbalLand from './hebbal-landmarks.json';
 import {drawMetroViaduct,metroDeckNeighbors,metroTrack} from './metro-viaduct';
 import {metroDeckHeight} from './metro-deck-profile';
+import {metroStationTileGeometry,addMetroStationSigns,metroStationBuildingIds} from './metro-station-exteriors';
 import {createMetroTrainModel} from './metro-train-model';
 import {createMetroTraffic,type MetroTrainPose} from './metro-traffic';
 import {medianFurniture,metroFurniture,type StreetFurniture} from './street-furniture';
@@ -133,6 +136,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  const grid=new Map<string,ExteriorBatch&{x:number,z:number,r:number[],rc:number[],m:number[],trees:Tree[],g?:T.Group}>();
  const infrastructure=addStreetInfrastructure(city?{...world,structures:[],signals:[]}:world,heightAt);scene.add(infrastructure.group);
  const life=city?streetLife(city,heightAt):undefined;if(life)scene.add(life.group);
+ const skywalks=city?createSkywalkScenery(heightAt):undefined;if(skywalks)scene.add(skywalks.group);
  const metroTraffic=city?createMetroTraffic():undefined,metroArt=city?createMetroTrainModel(scene,{maxTrains:5}):undefined;
  const metroPoses:MetroTrainPose[]=[];
  let metroTime=24; // Start the repeatable simulation with a train approaching Indiranagar.
@@ -299,6 +303,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  const shellChunks=new Map<string,ShellChunk[]>(), district=new Map<string,{tile:ContextTile;group:T.Group}>();
  const shellSize=180;
  const metroTiles=new Map<string,Set<number>>(),metroSpans=new Map<string,number>();
+ const stationTiles=new Map<string,{bodies:number;entrances:number}>();
  const roadBentTiles=new Map<string,{bents:number;portals:number;trenchRuns:number}>();
  const detailedTiles=new Map<string,{group:T.Group;counts:Record<string,number>}>();
  type DeckCut={a:Point;b:Point;w:number};
@@ -558,6 +563,18 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   }
   landscape(t.greens,0x526b43,.002,group);
   drawDecks(t,group,line);
+  const humps=speedHumpGeometry(speedHumpsInTile(t.id));
+  const stations=metroStationTileGeometry(t.bounds,(x,z)=>!city||!city.roads.has(tileKey(x,z,600))||city.isDrivable(x,z,-.35)||city.waterAt(x,z)||city.openTrenchAt(x,z));
+  for(const n of stations.positions)line.s.push(n);
+  for(const n of stations.colors)line.sc.push(n);
+  addMetroStationSigns(group,stations.signs);
+  stationTiles.set(t.id,{bodies:stations.bodies,entrances:stations.entrances});
+  if(humps.asphalt.length){
+   const asphalt=new T.Color(0x53534d);
+   for(const v of humps.asphalt)line.r.push(v);
+   roadColour(line.rc,asphalt,humps.asphalt.length/3);
+   for(const v of humps.paint)line.m.push(v);
+  }
   for(const s of t.metro)metroFurniture({positions:line.s,colors:line.sc},s);
   if(line.s.length)group.add(mesh(line.s,concreteMaterial,line.sc));
   if(furniture.positions.length)group.add(mesh(furniture.positions,surfaces,furniture.colors));
@@ -568,7 +585,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  function prepareShells(t:BuildingTile){
   const groups=new Map<string,ShellChunk>();
   for(const b of t.features){
-   if(known.has(b.type+':'+b.id)||!b.rings[0]?.length)continue;
+   if(known.has(b.type+':'+b.id)||!b.rings[0]?.length||(b.type==='way'&&(b.base??0)>=3&&metroStationBuildingIds.has(b.id)))continue;
    const [x,z]=b.rings[0][0];const id=tileKey(x,z,shellSize);let c=groups.get(id);
    if(!c){c={tile:t,bounds:tileBox(id,shellSize),features:[],batch:{b:[],c:[],styles:[]},at:0};groups.set(id,c);}
    c.features.push(b);
@@ -588,7 +605,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  }
  function buildCity(x:number,z:number,range:number){
   if(!city)return;
-  for(const [id,sector] of district)if(!city.roads.has(id)){cleanStreet(sector.group);district.delete(id);cutTiles.delete(id);metroTiles.delete(id);metroSpans.delete(id);roadBentTiles.delete(id);}
+  for(const [id,sector] of district)if(!city.roads.has(id)){cleanStreet(sector.group);district.delete(id);cutTiles.delete(id);metroTiles.delete(id);metroSpans.delete(id);roadBentTiles.delete(id);stationTiles.delete(id);}
   const candidates=[...city.roads.values()].filter(t=>!district.has(t.id)&&boxDistance(x,z,t.bounds)<=range+100).sort((a,b)=>boxDistance(x,z,a.bounds)-boxDistance(x,z,b.bounds));
   if(candidates[0])addDistrict(candidates[0]);
   for(const g of district.values())g.group.visible=boxDistance(x,z,g.tile.bounds)<=range+150;
@@ -601,6 +618,9 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    if(d.group.visible){crossings+=d.counts.zebra??0;footpaths+=d.counts.footpath??0;for(const key of ['kerb','jersey_barrier','guard_rail','bollard','median'])barriers+=d.counts[key]??0;}
   }
   canvas.dataset.cityCrossings=String(crossings);canvas.dataset.cityFootpaths=String(footpaths);canvas.dataset.cityDividers=String(barriers+[...district.values()].reduce((n,d)=>n+d.tile.form.medians.length,0));
+  const activeStations=[...stationTiles].filter(([id])=>district.get(id)?.group.visible).map(([,s])=>s);
+  canvas.dataset.cityMetroStations=String(activeStations.reduce((sum,s)=>sum+s.bodies,0));
+  canvas.dataset.cityMetroEntrances=String(activeStations.reduce((sum,s)=>sum+s.entrances,0));
   canvas.dataset.cityJunctions=String([...district.values()].reduce((n,d)=>n+d.tile.form.junctions.length,0));
   canvas.dataset.metroPiers=String([...district.values()].reduce((n,d)=>n+d.tile.metro.reduce((a,p)=>a+p.columns.length,0),0));
   const supportCounts=[...roadBentTiles].filter(([id])=>district.get(id)?.group.visible).map(([,k])=>k);
@@ -627,6 +647,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   }
   if(canvas.dataset.cityBuildings!==String(rendered))canvas.dataset.cityBuildings=String(rendered);
   if(canvas.dataset.cityRoadTiles!==String(district.size))canvas.dataset.cityRoadTiles=String(district.size);
+  canvas.dataset.citySpeedHumps=String([...district.keys()].reduce((n,id)=>n+speedHumpsInTile(id).length,0));
  }
  function cityMap(x:number,z:number){
   if(!city)return undefined;
@@ -728,6 +749,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   if(ticks++%12===0||snap){
    const fx=lookAtBuilding?.x??p.x,fz=lookAtBuilding?.z??p.z;infrastructure.updateNear(fx,fz,detail);for(const landmark of elevationDetails)landmark.visible=Math.hypot(landmark.position.x-fx,landmark.position.z-fz)<Math.min(detail,360);
    stream?.update(fx,fz,detail+200);
+   canvas.dataset.citySkywalks=String(skywalks?.update(fx,fz,detail)??0);
    const sorted=[...grid.values()].map(c=>[Math.hypot(c.x-fx,c.z-fz),c] as const).sort((a,b)=>a[0]-b[0]);let active=0;
    for(const [dist,c] of sorted){
     const visible=dist<detail, activeNow=visible&&active++<groupLimit;
@@ -813,6 +835,6 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   drawRain(x,y,z,dt,covered);
   renderer.render(scene,camera);
  }
- function dispose(){life?.dispose();metroArt?.dispose();metroSpans.clear();metroTiles.clear();roadBentTiles.clear();city?.dispose();for(const t of district.values())cleanStreet(t.group);district.clear();for(const d of detailedTiles.values())cleanStreet(d.group);detailedTiles.clear();cutTiles.clear();for(const g of waterChunks.values())cleanStreet(g);waterChunks.clear();stream?.dispose();delete canvas.dataset.sceneryTiles;obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();rainGeo.dispose();rainMaterial.dispose();concreteMaterial.dispose();renderer.dispose();}
+ function dispose(){life?.dispose();skywalks?.dispose();delete canvas.dataset.citySkywalks;metroArt?.dispose();metroSpans.clear();metroTiles.clear();stationTiles.clear();roadBentTiles.clear();city?.dispose();for(const t of district.values())cleanStreet(t.group);district.clear();for(const d of detailedTiles.values())cleanStreet(d.group);detailedTiles.clear();cutTiles.clear();for(const g of waterChunks.values())cleanStreet(g);waterChunks.clear();stream?.dispose();delete canvas.dataset.sceneryTiles;obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();rainGeo.dispose();rainMaterial.dispose();concreteMaterial.dispose();renderer.dispose();}
  return {draw,dispose,setQuality,setWeather,setLiveWeather,viewBuilding,sceneryForMap,cityMap,trafficContact:(x:number,z:number,y=0)=>life?.contact(x,z,y)??null,setColor:(color:string)=>bike.paint.color.set(color)};
 }
