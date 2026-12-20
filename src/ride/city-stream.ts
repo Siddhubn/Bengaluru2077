@@ -345,6 +345,9 @@ export const cityLandmarks:RideLandmark[]=SEEDS.map(([id,name,nameKn,lat,lon])=>
 // 15 metres upstream of the first mapped hump on southbound Convent Road.
 cityLandmarks.push({id:'convent-humps',name:'Convent Road · mapped speed humps',nameKn:'ಕಾನ್ವೆಂಟ್ ರಸ್ತೆ',
  x:866.735,z:281.93,heading:2.7616,nodeId:0,wayId:23029281,road:'Convent Road',clearRun:90});
+// Northbound Dr. Rajkumar Road, approaching the mapped Orion Mall skywalk.
+cityLandmarks.push({id:'orion-skywalk',name:'Rajajinagar · Orion Mall skywalk',nameKn:'ರಾಜಾಜಿನಗರ',
+ x:-4355.54,z:-4261,heading:-.01,nodeId:0,wayId:732012743,road:'Dr. Rajkumar Road',clearRun:70});
 // View along the one-way flow from the upstream mapped road segment toward the Hudson bus platforms.
 export const hudsonBusStop:RideLandmark={id:'hudson-bmtc',name:'Hudson Circle · BMTC stop',nameKn:'ಹಡ್ಸನ್ ವೃತ್ತ',
  x:-334.3634,z:390.8258,heading:-1.68175,nodeId:0,wayId:224618934,road:'Hudson Circle',clearRun:38};
