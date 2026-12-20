@@ -33,11 +33,32 @@ test('both traffic models have finite coloured geometry at street level',()=>{
 test('bus variants carry distinct liveries, and door meshes are on the left only',()=>{
  const standard=createTrafficVehicleGeometry('bus'),ac=createTrafficVehicleGeometry('bus-ac');
  assert.notDeepEqual(standard.body.attributes.color.array,ac.body.attributes.color.array);
+ assert.notEqual(standard.body.attributes.position.count,ac.body.attributes.position.count);
+
  for(const a of [standard,ac]){
   assert.ok(a.doors.boundingBox.min.x>1.25);
   assert.ok(a.openDoors.boundingBox.min.x>1.15);
   assert.notDeepEqual(a.doors.attributes.position.array,a.openDoors.attributes.position.array);
   for(const g of Object.values(a).filter(Boolean))g.dispose();
+ }
+});
+test('BMTC families retain real axle spacing, tyres meet the street, and separated wheels are optional',()=>{
+ for(const kind of ['bus','bus-ac']){
+  const all=createTrafficVehicleGeometry(kind,true), animated=createTrafficVehicleGeometry(kind,true,true);
+  const wheels=animated.wheels;
+  assert.equal(wheels.length,4);
+  assert.equal(wheels.filter(w=>w.front).length,2);
+  assert.ok(Math.abs(wheels.find(w=>w.front).z-wheels.find(w=>!w.front).z-6.2)<1e-8);
+  assert.ok(wheels.every(w=>Math.abs(w.geometry.boundingBox.min.y+w.y)<.005));
+  assert.ok(wheels.every(w=>Math.abs(w.x-1.083)<.001||Math.abs(w.x+1.083)<.001));
+  assert.ok(triangleCount(animated.body)<triangleCount(all.body));
+  assert.deepEqual(animated.doors.attributes.position.array,all.doors.attributes.position.array);
+  assert.ok(all.body.boundingBox.max.x-all.body.boundingBox.min.x<3.1, 'mirror envelope only; body within its lane');
+  for(const o of [all,animated])
+   for(const [key,part] of Object.entries(o)) {
+    if(key==='wheels')part?.forEach(w=>w.geometry.dispose());
+    else part?.dispose();
+   }
  }
 });
 test('instancing scales by model, caps each batch and supports braking, doors and reset',()=>{

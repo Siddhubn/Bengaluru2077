@@ -48,3 +48,22 @@ test('shared contact shade fades to fully transparent with no depth write',()=>{
  assert.equal(shadow.material.transparent,true);
  shadow.geometry.dispose();shadow.material.dispose();shadow.texture.dispose();
 });
+
+test('close vehicle wheels rotate and steer in the rendered instance transforms',()=>{
+ const group=new T.Group(),fleet=createVehicleFleet(group,2,false);
+ const matrix=new T.Matrix4();
+ const collect=()=>group.children.filter(x=>x.name.includes('rolling wheel')).map(x=>{
+  const state=[];
+  for(let slot=0;slot<x.count;slot++){x.getMatrixAt(slot,matrix);state.push(matrix.elements.slice());}
+  return state;
+ }).flat();
+ fleet.add('hatchback',0,0,0,.2,false,false,true,true,{wheelAngle:0,steer:0});
+ fleet.flush();const parked=collect();assert.equal(parked.length,4);
+ fleet.reset();fleet.add('hatchback',0,0,0,.2,false,false,true,true,{wheelAngle:1.02,steer:.24});
+ fleet.flush();const rolling=collect();assert.equal(rolling.length,4);
+ for(let i=0;i<4;i++){
+  assert.deepEqual(rolling[i].slice(12,15),parked[i].slice(12,15),'axle centre remains attached');
+  assert.notDeepEqual(rolling[i].slice(0,12),parked[i].slice(0,12),'wheel rotates');
+ }
+ fleet.dispose();
+});
