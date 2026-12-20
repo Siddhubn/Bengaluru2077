@@ -67,7 +67,7 @@ export function decodeStreetTile(raw:StreetTile,id:string,index:Pick<Index,'vers
    structures,index:roadIndex,form,metro};
 }
 export async function createCityStream(parent:AbortSignal){
- const index=await getJson<Index>('/api/ride-city?rev=city-underpasses',parent);
+ const index=await getJson<Index>('/api/ride-city?rev=esteem-corridor-v1',parent);
  if(index.version!=='20261201-v2'||index.tileSize!==600||!Array.isArray(index.tiles)||index.tiles.length>6000||
     !index.tiles.every(t=>typeof t==='string'&&SHAPE.test(t))||index.origin[0]!==12.9716||index.origin[1]!==77.5946)throw Error('Bengaluru road index is unavailable.');
  const roads=new Map<string,ContextTile>(),buildings=new Map<string,BuildingTile>(), roadIds=new Set(index.tiles);
@@ -125,7 +125,7 @@ export async function createCityStream(parent:AbortSignal){
  }
  refreshDetailIndex();
  async function getRoad(id:string,signal:AbortSignal){
-  const raw=await getJson<StreetTile>('/api/ride-city?rev=city-underpasses&tile='+id,signal);
+  const raw=await getJson<StreetTile>('/api/ride-city?rev=esteem-corridor-v1&tile='+id,signal);
   const decoded=decodeStreetTile(raw,id,index);
   if(!signal.aborted&&!closed){roads.set(id,decoded);serial++;}
  }
@@ -349,6 +349,9 @@ cityLandmarks.push({id:'indiranagar-station-front',name:'Indiranagar · Metro st
 // 15 metres upstream of the first mapped hump on southbound Convent Road.
 cityLandmarks.push({id:'convent-humps',name:'Convent Road · mapped speed humps',nameKn:'ಕಾನ್ವೆಂಟ್ ರಸ್ತೆ',
  x:866.735,z:281.93,heading:2.7616,nodeId:0,wayId:23029281,road:'Convent Road',clearRun:90});
+// Existing northbound Bellary Road carriageway beneath the elevated airport corridor.
+cityLandmarks.push({id:'esteem-ground',name:'Esteem Mall · under the flyover',nameKn:'ಎಸ್ಟೀಮ್ ಮಾಲ್',
+ x:-144.40,z:-9536.68,heading:.532,nodeId:308231344,wayId:1233786389,road:'Bellary Road',clearRun:150});
 // Northbound Dr. Rajkumar Road, approaching the mapped Orion Mall skywalk.
 cityLandmarks.push({id:'orion-skywalk',name:'Rajajinagar · Orion Mall skywalk',nameKn:'ರಾಜಾಜಿನಗರ',
  x:-4355.54,z:-4261,heading:-.01,nodeId:0,wayId:732012743,road:'Dr. Rajkumar Road',clearRun:70});
