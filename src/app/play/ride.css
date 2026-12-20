@@ -16,3 +16,5 @@
 
 .sector-link{border:1px solid #748e7592;color:var(--green);background:#111b1be8;border-radius:5px;min-height:34px;padding:.44rem .55rem;text-decoration:none;display:inline-flex;align-items:center;font-size:.82rem}.sector-link:hover,.sector-link:focus-visible{border-color:var(--green);text-decoration:underline}
 @media(max-width:760px){.sector-link{font-size:.68rem;min-height:31px;padding:.3rem .45rem}}
+.ride-crash{pointer-events:auto;z-index:3;display:flex;align-items:center;justify-content:center;gap:.45rem;flex-wrap:wrap;border:1px solid #f2a071;background:#211c1a;color:#ffd6bf}
+.ride-crash button{border:1px solid #ffc6a4;background:#5c3328;color:#fff0e2;border-radius:.32rem;padding:.26rem .5rem;cursor:pointer}

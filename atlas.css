@@ -25,7 +25,7 @@ svg { inline-size: 18px; block-size: 18px; fill: none; stroke: currentColor; str
 .mark { display: grid; place-items: center; width: 43px; height: 43px; flex: none; color: var(--accent); background: #122b29; border: 1px solid #395a52; clip-path: polygon(0 0, 75% 0, 100% 25%, 100% 100%, 0 100%); }
 .mark svg { width: 34px; height: 34px; }
 .wordmark h1 { font-size: clamp(19px, 2.05vw, 30px); line-height: 1.02; letter-spacing: -.067em; white-space: nowrap; }
-.wordmark h1 span { color: var(--accent); font-family: var(--mono); font-size: .83em; margin-left: 5px; letter-spacing: -.075em; }
+.wordmark h1 span { color: var(--accent); font-family: var(--mono); font-size: .83em; letter-spacing: -.075em; }
 .identity-sub { display: flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--quiet); font: 600 10px/1.1 var(--mono); letter-spacing: .13em; }
 .identity-sub span { height: 1px; width: 10px; background: var(--dim); }
 .top-status { display: flex; align-items: baseline; justify-self: center; gap: 9px; min-width: 0; color: var(--quiet); font: 11px/1.45 var(--mono); text-align: center; }

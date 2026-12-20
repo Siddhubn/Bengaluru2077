@@ -31,7 +31,7 @@ export type RidePlace = RideShape & {
 export type RideStructure = {
   id: number; part: number; kind: 'road'|'rail'; className: string; name?: string; nameKn?: string;
   points: WorldPoint[]; nodeIds?: (number|null)[]; width: number; widthBasis: string;
-  level: number; levelRaw?: string; grade: 'bridge'|'flyover'|'tunnel'|'underpass'|'elevated'|'below-grade'|'building-passage';
+  level: number; profile?:number[]; sourceTag?:string; motor?:boolean; oneway?:-1|0|1; lanes?:number; maxSpeedKph?:number; levelRaw?: string; grade: 'bridge'|'flyover'|'tunnel'|'underpass'|'elevated'|'below-grade'|'building-passage';
   height: number; tagBasis: 'bridge'|'tunnel'|'layer'; structureTag?: string; access?: string;
   scope?: 'central'|'nearby'; source?: 'snapshot'|'atlas';
   startPortal?: boolean; endPortal?: boolean;
@@ -42,7 +42,7 @@ export type RideSignal = {
 };
 export type RideLandmark = {
   id: string; name: string; nameKn: string; x: number; z: number; heading: number;
-  nodeId: number; wayId: number; road: string; clearRun: number;
+  nodeId: number; wayId: number; road: string; clearRun: number; gradeLevel?:number;
 };
 export type RideRoute = {
   from: string; to: string; distance: number; points: WorldPoint[];

@@ -13,7 +13,7 @@ export const CHAPTERS=Object.freeze([
  C('Connected Bengaluru','ನಮ್ಮ ಮೆಟ್ರೋ',60,72,'network',12.9280,77.6140,[[820,17800,3100],[270,21000,1680],[-800,23600,650]],[[-170,0,0],[80,0,-100]],53,'Mapped metro • color identifies known corridors. Dashes denote non-passenger Pink Line or construction and proposed alignments.','network'),
  C('Lakes and Green Spaces','ಹಲಸೂರು ಕೆರೆ',72,88,'ulsoor',12.9824,77.6192,[[360,239,-480],[330,156,-375],[285,101,-196],[260,78,38]],[[-65,0,0],[-180,0,55]],53,'Ulsoor Lake • the shoreline follows OpenStreetMap; ripples are generated in real time.','lake'),
  C('Bengaluru Heritage','ವಿಧಾನ ಸೌಧ',88,110,'central',12.979745,77.590617,[[606,241,535],[330,102,300],[199,57,175],[163,52,142],[131,41,122],[109,33,101]],[[0,15,0],[-15,23,-17]],36,'Vidhana Soudha • an original architectural approximation anchored to its mapped footprint.','heritage'),
- C('A City Reconstructed From Data','ಬೆಂಗಳೂರು',110,125,'central',12.979745,77.590617,[[112,36,107],[294,270,290],[780,665,870],[1910,1440,2110]],[[0,24,0],[0,32,0]],46,'Bengaluru 2077 • a city reconstructed from data. Choose a location and keep exploring.','final')
+ C('A City Reconstructed From Data','ಬೆಂಗಳೂರು',110,125,'central',12.979745,77.590617,[[112,36,107],[294,270,290],[780,665,870],[1910,1440,2110]],[[0,24,0],[0,32,0]],46,'namooru-RCB • a city reconstructed from data. Choose a location and keep exploring.','final')
 ]);
 export const DURATION=125;
 const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v));

@@ -166,3 +166,181 @@ test('sideways scrub does not add to wheel roll', () =>
     assert.ok(total-forward>.04);
     assert.ok(Math.abs(roll-forward)<1e-5,[roll,forward]);
   }));
+
+const back={...idle,reverse:1};
+const unwrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+test('dedicated foot-paddling reverses steering and wheel roll; tightly capped, independent of brake',()=>verifying({},bike=>{
+  const brakeOnly=run(bike,2,stop);
+  assert.ok(!brakeOnly.reversing&&brakeOnly.z===0);
+  let prev=bike.getState(),roll=0;
+  for(let i=0;i<240;i++){
+   bike.update(1/120,back);
+   const next=bike.getState();roll+=unwrap(next.wheelAngle-prev.wheelAngle)*.325;prev=next;
+  }
+  assert.ok(prev.reversing&&prev.z>2&&prev.speed>1.55&&prev.speed<1.652);
+  assert.ok(Math.abs(roll+prev.z)<1e-4);
+  const turn=run(bike,1,{...back,steer:.8});assert.ok(turn.reversing&&turn.heading<-.12);
+  assert.ok(!run(bike,1,idle).reversing);
+}));
+test('reverse does not override acceleration or braking; the street boundary and recover remain intact',()=>verifying({isDrivable:(_x,z)=>z<2},bike=>{
+  const forward=run(bike,1,{...accelerate,reverse:1});assert.ok(forward.z<0&&!forward.reversing);
+  const coasting=run(bike,.15,back);assert.ok(coasting.z<forward.z&&!coasting.reversing);
+  bike.recover();
+  const moving=run(bike,.75,back);const brake=run(bike,.75,{...back,brake:1});
+  assert.ok(brake.z>moving.z&&brake.z-moving.z<.45&&!brake.reversing&&brake.speed<.025);
+  const edge=run(bike,3,back);assert.ok(edge.atBoundary&&edge.z<2&&edge.z>1.97&&edge.speed<.03);
+  assert.equal(run(bike,1,back).wheelAngle,edge.wheelAngle);
+  const reset=bike.recover();assert.ok(!reset.reversing&&reset.speed===0&&reset.wheelAngle===0);
+}));
+
+const combo={...idle,brakeThenReverse:true};
+test('held S brakes a rolling bike first and waits at a standstill',()=>verifying({},bike=>{
+ let prior=run(bike,3,accelerate),still=0,sawReverse=false;
+ assert.ok(prior.speed>10);
+ for(let i=0;i<720;i++){
+   bike.update(1/120,combo);
+   const next=bike.getState();
+   if(next.reversing){assert.ok(still>=25 && next.z>prior.z);sawReverse=true;break;}
+   if(next.speed<=.035)still++;
+   else {still=0;assert.ok(next.z<=prior.z+1e-5);}
+   prior=next;
+ }
+ assert.ok(sawReverse);
+ const back=run(bike,1,combo);
+ assert.ok(back.reversing&&back.speed<1.65&&back.z>prior.z);
+ const released=run(bike,1,idle);
+ assert.ok(!released.reversing&&released.speed<.03);
+}));
+test('taps, recovery, input reset and hard brakes cannot inherit a reverse hold',()=>verifying({},bike=>{
+ assert.ok(!run(bike,.1,combo).reversing);
+ run(bike,.01,idle);
+ assert.ok(!run(bike,.14,combo).reversing);
+ bike.clearBrakeReverseHold();
+ assert.ok(!run(bike,.16,combo).reversing);
+ bike.recover();
+ assert.ok(!run(bike,.16,combo).reversing);
+ assert.ok(!run(bike,1,{...combo,brake:1}).reversing);
+ assert.ok(!run(bike,.14,combo).reversing);
+ assert.ok(!run(bike,1,{...combo,throttle:1}).reversing);
+ bike.recover();
+ assert.ok(!run(bike,2,stop).reversing&&bike.getState().z===0);
+ assert.ok(run(bike,.75,{...idle,reverse:1}).reversing);
+}));
+
+test('reports attempted divider contact briefly, then clears while backing away',()=>verifying({
+    movementBlockAt:(_x,z)=>z < -5?'divider':null,
+  },bike=>{
+    const hit=run(bike,3,accelerate);
+    assert.ok(hit.atBoundary&&hit.blockedBy==='divider'&&hit.z> -5);
+    assert.equal(run(bike,.18,stop).blockedBy,'divider');
+    const retreat=run(bike,.8,{...idle,reverse:1});
+    assert.ok(retreat.reversing&&retreat.z>hit.z+.15&&!retreat.blockedBy);
+    assert.equal(bike.recover().blockedBy,null);
+  }));
+test('keeps road edge, true limit, missing tiles, metro and traffic separate',async()=>{
+  for(const reason of ['road-edge','city-limit','loading','unavailable','metro-support','traffic']){
+    let loaded=false;
+    await verifying({movementBlockAt:(_x,z)=>z < -4&&!loaded?reason:null},bike=>{
+      const hit=run(bike,2,accelerate);
+      assert.equal(hit.blockedBy,reason);assert.ok(hit.z> -4);
+      loaded=true;
+      const pass=run(bike,.8,accelerate);
+      assert.ok(pass.z< -4 && pass.blockedBy===null);
+    });
+  }
+});
+
+test('slow mounts climb footpaths and dividers and cap speed',async()=>{
+ for(const kind of ['footpath','divider']){
+  const edge=-1,h=kind==='divider'?.17:.12,max=kind==='divider'?3.8:5.5;
+  await verifying({movementContactAt:(_x,z)=>({blockedBy:null,surface:z<edge?{kind,curbHeight:h}:{kind:'road'}}),heightAt:(_x,z)=>z<edge?h:0},bike=>{
+   const p=run(bike,5,accelerate);assert.ok(p.z<edge-6&&p.rideSurface===kind&&!p.crashed&&p.speed<max+.01);
+   assert.ok(Math.abs(p.y-(.82+h))<.08);
+  });
+ }
+});
+test('fast direct curb impact crashes; a shallow approach mounts and slows',async()=>{
+ const edge=-17;
+ async function runOne(normal){
+  const crosses=(x,z)=>x*normal[0]+(z-edge)*normal[1]<0;let state;
+  await verifying({movementContactAt:(x,z)=>({blockedBy:null,surface:crosses(x,z)?{kind:'footpath',curbHeight:.18}:{kind:'road'}}),heightAt:(x,z)=>crosses(x,z)?.18:0},bike=>{state=run(bike,5,accelerate);});return state;
+ }
+ const direct=await runOne([0,1]),shallow=await runOne([.96,.28]);
+ assert.ok(direct.crashed&&direct.impactSpeed>7&&direct.z>edge&&direct.speed===0);
+ assert.ok(!shallow.crashed&&shallow.z<edge-5&&shallow.rideSurface==='footpath'&&shallow.speed<5.6);
+});
+test('solids crash with explicit recovery only; map limits never crash',async()=>{
+ for(const reason of ['divider','metro-support','traffic','rail-guard','city-limit','unavailable','road-edge','loading']){
+  const solid=['divider','metro-support','traffic','rail-guard'].includes(reason);
+  await verifying({movementContactAt:(_x,z)=>({blockedBy:z<-17?reason:null,normal:[0,1]})},bike=>{
+   const hit=run(bike,4,accelerate);assert.ok(hit.z>-17&&hit.speed===0);assert.equal(hit.crashed,solid,reason);assert.equal(hit.blockedBy,reason);
+   if(solid){assert.ok(hit.impactSpeed>=5.7);assert.deepEqual(run(bike,1,{...idle,reverse:1,steer:1}),hit);
+    const reset=bike.recover();assert.ok(!reset.crashed&&reset.impactSpeed===0&&reset.z===0);assert.ok(run(bike,.8,accelerate).z<-.6);}
+  });
+ }
+});
+
+test('traffic crash uses relative approach speed, not road speed alone',async()=>{
+ for(const speed of [0,9.5]){
+  await verifying({movementContactAt:(_x,z)=>({blockedBy:z<-17?'traffic':null,normal:[0,1],obstacleVelocity:[0,-speed]})},bike=>{
+   // Stop at first impact; a full stop next to a moving car is not a second impact.
+   let hit;
+   for(let i=0;i<480;i++){bike.update(1/120,accelerate);const s=bike.getState();if(s.atBoundary){hit=s;break;}}
+   assert.ok(hit); assert.equal(hit.crashed,speed===0);
+  });
+ }
+});
+
+test('no-crash mode prevents wipeouts at a curb or solid obstacle',async()=>{
+ await verifying({crashes:false,movementContactAt:(_x,z)=>z<-50?{blockedBy:'divider',normal:[0,1]}:
+   {blockedBy:null,surface:z<-16?{kind:'divider',curbHeight:.20,normal:[0,1]}:{kind:'road'}},
+   heightAt:(_x,z)=>z<-16?.20:0},bike=>{
+  const p=run(bike,11,accelerate);
+  assert.equal(p.crashed,false);
+  assert.ok(p.z< -35,'direct impact does not leave the rider stuck or in a crash state');
+  assert.ok(p.z> -50,'solid obstacles still stop the bike');
+ });
+});
+
+test('recovery keeps world position, heading and lower/upper deck reference',async()=>{
+ for(const direction of [-1,1]){
+  await verifying({
+    heightAt:(_x,z,referenceY)=>referenceY===undefined&&z<-2?0:direction*Math.min(4,Math.max(0,-z/6)),
+    movementContactAt:()=>({blockedBy:null,surface:{kind:'road'}}),
+  },bike=>{
+   run(bike,4,accelerate);
+   const before=bike.getState(),after=bike.recoverHere();
+   assert.ok(before.z< -9);
+   assert.equal(after.x,before.x);assert.equal(after.z,before.z);
+   assert.ok(Math.abs(after.heading-before.heading)<1e-8);assert.equal(after.speed,0);
+   assert.ok(Math.abs(after.y-before.y)<.43,'selected surface level survived recovery');
+   assert.equal(bike.recover().z,0,'selecting a start can still reset to the saved spawn');
+  });
+ }
+});
+
+test('full throttle climbs a clear wet ground-to-median seam from walking pace',async()=>{
+ for(const preset of ['balanced','simulation','assisted','arcade']){
+  const edge=-.2,step=z=>z<edge?{height:.237,kind:'divider',curbHeight:.237}:{height:-.12,kind:'ground'};
+  await verifying({crashes:false,preset,
+   movementContactAt:(_x,z)=>({blockedBy:null,surface:step(z)}),
+   heightAt:(_x,z)=>step(z).height,surfaceGripAt:()=>.72},bike=>{
+   bike.setSurfaceGrip(.71);
+   const reached=run(bike,7,accelerate);
+   assert.ok(reached.z<-12,'bike must ride past the climb rather than creeping at near-zero speed');
+   assert.equal(reached.rideSurface,'divider');
+   assert.ok(!reached.crashed);
+  });
+ }
+});
+
+test('no-crash contacts with actual solids skip the expensive impact probes',async()=>{
+ let reads=0;
+ await verifying({crashes:false,movementContactAt:(_x,z)=>{
+  reads++;return {blockedBy:z<-4?'building':null};
+ }},bike=>{
+  const p=run(bike,4,accelerate);
+  assert.ok(p.z>-4&&p.speed<.03&&!p.crashed);
+  assert.ok(reads<1500,'blocked contact does not scan for crash normals each fixed step');
+ });
+});
