@@ -76,8 +76,10 @@ export function streetForm(roads:RideRoad[],drive:(x:number,z:number)=>boolean){
     const normal:P=[v[0]/n,v[1]/n];
     // Do not put the median in a legal connector, driveway or paved centre.
     const center=mid(x,y);const A=along(x,normal,a.road.width/2+.055),B=along(y,normal,-b.road.width/2-.055);
-    const c=mid(A,B);
-    if(drive(...c)||isJunction(...c)||isJunction(...center))return;
+    // Sample across the reservation as well as along it. A connector can
+    // cut one edge of a wide gap while missing its centre.
+    const checks=[.25,.50,.75].map(t=>along(A,delta(A,B),t));
+    if(checks.some(p=>drive(...p)||isJunction(...p))||isJunction(...center))return;
     return [A,B] as [P,P];
    };
    // Small pieces allow openings at real connecting ways; use identical
