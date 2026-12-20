@@ -24,3 +24,9 @@ A deterministic flat-world Rapier test starts from 14.56 m/s (52.4 km/h), then b
 | Dry with 90% right steer | 10.18 m | 14.43 m | 1.80 s |
 
 Distances are accumulated along the simulated path, not straight-line displacement. The smaller wet/dry gap is a consequence of per-axle load allocation and the replacement of a direct wet braking multiplier with a grip ceiling. This is a repeatable behaviour check, not calibration against a road vehicle. Four additional regression tests check brake progression, brake/steering competition, bounded local-grip sampling with weather, and slope-aware recovery.
+
+### Reference roadster drivetrain
+
+The playable roadster uses the [Hunter 350 transmission and suspension specifications](https://www.royalenfield.com/content/dam/open-pdf/royal-enfield-hunter-350-technical-specifications-english.pdf) for ratios and travel, with a game-interpolated torque curve based on the manufacturer's published peak. It models five automatically selected gears, momentary drivetrain unloading during shifts, clutch slip near walking pace, and stronger engine braking in lower gears. It is not a measured dyno simulation. The rear wheel's available grip still caps drive and preserves the existing curb, braking, in-place recovery, and no-crash rules.
+
+Traffic uses a game calibration of the [Intelligent Driver Model](https://mtreiber.de/MicroApplet/IDM.html), with class-specific acceleration, braking and following distances, curved transitions between connected roadway segments, and lean based on speed and turn rate. The curves are limited to mapped road surfaces where they can be fitted safely.

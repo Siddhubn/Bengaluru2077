@@ -181,7 +181,7 @@ export default function RideScreen(){
    let render:ReturnType<typeof createScene>|undefined;
    try{render=createScene(c,city?{...data,bounds:city.bounds}:data,heightAt,city);}catch{throw new Error('WebGL 2 is unavailable. Try a browser with hardware acceleration, or open the atlas or film.');}
    cleanup=()=>render?.dispose();
-   const sim=await createMotorcycle({spawn,crashes:false,
+   const sim=await createMotorcycle({spawn,crashes:false,roadster:true,
     heightAt:(x,z,y)=>city?city.citySurfaceAt(x,z,y,.75)?.height??y??0:heightAt(x,z),
     movementContactAt:(x,z,y)=>{
      if(!city)return {blockedBy:geo.isDrivable(x,z)?null:'road-edge'};

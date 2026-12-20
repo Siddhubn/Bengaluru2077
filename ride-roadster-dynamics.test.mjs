@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {roadsterDrivetrain,roadsterRatio,roadsterTorque,roadsterWheelRpm,targetRoadsterGear} from './src/ride/roadster-dynamics.ts';
+import {createMotorcycle,BIKE_STEP} from './src/ride/physics.ts';
+const throttle={throttle:1,brake:0,steer:0};
+const coast={throttle:0,brake:0,steer:0};
+const run=(b,seconds,input)=>{
+ for(let n=0;n<Math.round(seconds/BIKE_STEP);n++)b.update(BIKE_STEP,input);
+ return b.getState();
+};
+test('reference five-speed factors, torque peak and closed-throttle drag',()=>{
+ assert.ok(roadsterRatio(1)>roadsterRatio(2)&&roadsterRatio(4)>roadsterRatio(5));
+ assert.ok(roadsterWheelRpm(9,1)>roadsterWheelRpm(9,2));
+ assert.equal(roadsterTorque(4000),27);
+ assert.equal(targetRoadsterGear(14,1,1),2);
+ assert.equal(targetRoadsterGear(0,0,2),1);
+ const coast=roadsterDrivetrain(14,0,2,3500,0,false);
+ assert.ok(coast.engineBrake>.2);
+ assert.ok(roadsterDrivetrain(14,1,2,3500,.18,false).acceleration<roadsterDrivetrain(14,1,2,3500,0,false).acceleration*.4);
+});
+test('real ride setup launches, upshifts, coasts and brakes before reverse',async()=>{
+ const b=await createMotorcycle({spawn:{x:0,z:0,heading:0},roadster:true,crashes:false});
+ try{
+  assert.ok(run(b,2,throttle).speed>4.4);
+  const fast=run(b,7,throttle);
+  assert.ok(fast.gear>=2&&fast.gear<=5&&fast.rpm<7000&&fast.z<-55);
+  const off=run(b,1.2,coast);
+  assert.ok(off.speed<fast.speed&&!off.reversing);
+  const stalled=run(b,1.2,{...coast,brakeThenReverse:true});
+  assert.ok(stalled.speed<off.speed&&!stalled.reversing);
+  const back=run(b,6,{...coast,brakeThenReverse:true});
+  assert.ok(back.reversing&&back.speed<1.66&&!back.crashed);
+ }finally{b.dispose();}
+});
+test('real ride setup can still climb a wet map seam from rest',async()=>{
+ const surface=z=>z<-.2?{height:.237,kind:'divider',curbHeight:.237}:{height:-.12,kind:'ground'};
+ const b=await createMotorcycle({spawn:{x:0,z:0,heading:0},roadster:true,crashes:false,
+  movementContactAt:(_x,z)=>({blockedBy:null,surface:surface(z)}),heightAt:(_x,z)=>surface(z).height,surfaceGripAt:()=>.72});
+ try{
+  b.setSurfaceGrip(.71);
+  const p=run(b,7,throttle);
+  assert.ok(p.z<-12&&!p.crashed&&p.rideSurface==='divider',JSON.stringify(p));
+ }finally{b.dispose();}
+});
