@@ -1,3 +1,5 @@
+import {createBmtcShelterLayer,type BmtcShelterSite} from './bmtc-shelters';
+import {fitStopShelter,mappedShelterKind} from './bmtc-stop-placement';
 import * as T from 'three';
 import type {CityStream,ContextTile} from './city-stream';
 import type {WorldPoint,RideRoad,RideSignal,RideStructure} from './world';
@@ -7,7 +9,7 @@ import {stable} from './streetscape';
 import {angleDiff,driverAcceleration,stopSpeed,trafficLean,trafficProfile,trafficTurn,type Turn} from './traffic-motion';
 import {detailedTraffic,type TrafficQuality} from './vehicle-lod';
 type Lane={way:number;a:WorldPoint;b:WorldPoint;n:number;dx:number;dz:number;offset:number;width:number;limit:number;kind:string;y0:number;y1:number;layered:boolean};
-type MappedStop=StopPoint&{bmtc?:boolean;kind?:string};
+type MappedStop=StopPoint&{bmtc?:boolean;kind?:string;nameKn?:string};
 type Actor={lane:Lane;s:number;speed:number;skin:number;breed:number;phase:number;plan?:{next:Lane;turn:Turn};curve?:number;yaw?:number;lean?:number;pitch?:number;steer?:number;wheelAngle?:number;accel?:number;trip?:{berth:BusBerth<Lane>;dwell:number;served:boolean}};
 const sq=(x:number,z:number)=>x*x+z*z;
 const at=(l:Lane,s:number):WorldPoint=>[l.a[0]+l.dx*s+l.dz*l.offset,l.a[1]+l.dz*s-l.dx*l.offset];
@@ -74,31 +76,8 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
  const box=new T.BoxGeometry(1,1,1),human=new T.SphereGeometry(.5,7,5);
  const batch=(n:number,g:T.BufferGeometry=box,m:T.Material=material)=>{const a=new T.InstancedMesh(g,m,n);a.instanceMatrix.setUsage(T.DynamicDrawUsage);a.frustumCulled=false;a.count=0;group.add(a);return a;};
  const fleet=createVehicleFleet(group,32,true);
- const stopPoles=batch(24),stopSigns=batch(24),stopInk=batch(192,box,ink);
+ const shelterLayer=createBmtcShelterLayer(group,{cap:24,labelCap:3,radius:150});
  const limbs=batch(104),heads=batch(26,human),bodies=batch(26),poles=batch(30),signalLenses=batch(90,box,ink);
- const labelCanvas=typeof document==='undefined'?null:document.createElement('canvas');
- if(labelCanvas){labelCanvas.width=512;labelCanvas.height=128;}
- const labelTexture=labelCanvas?new T.CanvasTexture(labelCanvas):null;
- if(labelTexture)labelTexture.colorSpace=T.SRGBColorSpace;
- const labelMesh=labelTexture?new T.Mesh(new T.PlaneGeometry(1.48,.37),new T.MeshBasicMaterial({map:labelTexture})):null;
- if(labelMesh){labelMesh.visible=false;group.add(labelMesh);}
- let labelId='';
- function updateStopLabel(px:number,pz:number){
-  if(!labelMesh||!labelCanvas||!labelTexture)return;
-  const nearest=nearStops.filter(({stop})=>stop.name!=='Mapped bus stop'&&stop.name.length>0)
-   .reduce<(typeof nearStops)[number]|undefined>((best,s)=>!best||sq(s.stop.x-px,s.stop.z-pz)<sq(best.stop.x-px,best.stop.z-pz)?s:best,undefined);
-  labelMesh.visible=!!nearest&&sq(nearest.stop.x-px,nearest.stop.z-pz)<44**2;
-  if(!nearest||!labelMesh.visible)return;
-  const {stop,yaw}=nearest;
-  labelMesh.rotation.y=yaw;
-  labelMesh.position.set(stop.x+Math.sin(yaw)*.06,height(stop.x,stop.z)+1.86,stop.z+Math.cos(yaw)*.06);
-  if(labelId===stop.id)return;
-  const ctx=labelCanvas.getContext('2d');if(!ctx)return;
-  labelId=stop.id;ctx.fillStyle=stop.bmtc?'#174d89':'#304653';ctx.fillRect(0,0,512,128);
-  ctx.fillStyle='#fff';ctx.font='600 40px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
-  ctx.fillText(stop.name,256,65,480);
-  labelTexture.needsUpdate=true;
- }
  const v=new T.Object3D(),color=new T.Color();
  function instance(mesh:T.InstancedMesh,x:number,y:number,z:number,w:number,h:number,d:number,theta:number,c:number,tilt=0){
   if(mesh.count>=mesh.instanceMatrix.count)return;
@@ -117,7 +96,7 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
   return l.layered?levelAt(l,a.s):height(x,z);
  };
  let visible: {x:number;y:number;z:number;dx:number;dz:number;width:number;length:number;speed:number}[]=[];
- let stops:MappedStop[]=[],nearStops:{stop:MappedStop;yaw:number}[]=[],berths:BusBerth<Lane>[]=[],fetchStarted=false,berthsDirty=false;
+ let stops:MappedStop[]=[],shelterSites:BmtcShelterSite[]=[],berths:BusBerth<Lane>[]=[],fetchStarted=false,berthsDirty=false;
  const served=new Map<string,number>(), abort=new AbortController();
  function loadStops(){
   if(fetchStarted)return;
@@ -149,13 +128,17 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
   }
   berthsDirty=false;
   const nearbyStops=stops.filter(p=>sq(p.x-x,p.z-z)<190**2).sort((a,b)=>sq(a.x-x,a.z-z)-sq(b.x-x,b.z-z));
-  nearStops=[];
+  shelterSites=[];
+  // A roof is evidence-based. Missing evidence still permits a stop marker.
+  const grade=(x:number,z:number)=>city.rideSurfaceAt(x,z,0)?.height??height(x,z);
+  const clear=(x:number,z:number)=>!city.isDrivable(x,z,-.10)&&!city.buildingAt(x,z,grade(x,z)+.2)&&!city.waterAt(x,z)&&!city.contactMetro(x,z);
   for(const stop of nearbyStops){
-   if(nearStops.length>=24)break;
-   if(city.isDrivable(stop.x,stop.z,.16)||nearStops.some(p=>sq(p.stop.x-stop.x,p.stop.z-stop.z)<4**2))continue;
+   if(shelterSites.length>=24)break;
+   if(shelterSites.some(p=>sq(p.x-stop.x,p.z-stop.z)<4**2))continue;
    const r=city.nearestRoad(stop.x,stop.z,18);
    if(!r)continue;
-   nearStops.push({stop,yaw:Math.atan2(r.x-stop.x,r.z-stop.z)});
+   const fit=fitStopShelter(stop,r,mappedShelterKind(stop.id),clear,grade);
+   if(fit)shelterSites.push({...fit,id:stop.id,name:stop.name==='Mapped bus stop'?undefined:stop.name,nameKn:stop.nameKn});
   }
   berths=matchBusStops(stops.filter(p=>p.bmtc===true&&sq(p.x-x,p.z-z)<190**2).sort((a,b)=>sq(a.x-x,a.z-z)-sq(b.x-x,b.z-z)).slice(0,32),road,
    (x,z)=>!city.isDrivable(x,z,.20));
@@ -276,13 +259,20 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
  }
  const clothes=[0xe5a05c,0x8f4956,0x6e899a,0xd6cbac,0x4b685a,0x984969];
  let check=0,closeActors=new Set<Actor>();
+ let lastSiteList:typeof shelterSites|undefined, lastShelterX=Infinity,lastShelterZ=Infinity,lastShelterTime=-Infinity;
+ let stopsDrawn={visible:0,shelters:0,poles:0,labels:0};
  function draw(px:number,pz:number,dt:number,quality:number,on:boolean,py=0,modelQuality:TrafficQuality='Auto'){
-  for(const b of [limbs,heads,bodies,poles,signalLenses,stopPoles,stopSigns,stopInk])b.count=0;
+  for(const b of [limbs,heads,bodies,poles,signalLenses])b.count=0;
   enabled=on;fleet.reset();visible=[];
-  if(!on){if(labelMesh)labelMesh.visible=false;closeActors.clear();fleet.flush();return [0,0,0,0,0,0,0] as const;}
   loadStops();
-  clock+=dt;check-=dt;
   if(berthsDirty||city.serial!==generation||sq(px-center[0],pz-center[1])>40**2){generation=city.serial;center=[px,pz];rebuild(px,pz);check=0;}
+  const now=performance.now();
+  if(lastSiteList!==shelterSites||sq(px-lastShelterX,pz-lastShelterZ)>3**2||now-lastShelterTime>600){
+   stopsDrawn=shelterLayer.update(shelterSites,px,pz);
+   lastSiteList=shelterSites;lastShelterX=px;lastShelterZ=pz;lastShelterTime=now;
+  }
+  if(!on){closeActors.clear();fleet.flush();return [0,0,0,0,0,stopsDrawn.visible,0,stopsDrawn.shelters] as const;}
+  clock+=dt;check-=dt;
   if(check<=0){
    check=.83;
    const active=cars.filter(a=>a.trip&&liveCars.has(key(a.lane))&&(()=>{const p=actorAt(a);return sq(p[0]-px,p[1]-pz)<235**2;})()).slice(0,2);
@@ -351,19 +341,6 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
     instance(limbs,x+sx*.24,y+1.08,z+sz*.24,.106,.46,.10,yaw,clothes[a.skin],-swing*side*.7);
    }
   }
-  updateStopLabel(px,pz);
-  for(const {stop,yaw} of nearStops){
-   const {x,z}=stop,y=height(x,z);
-   instance(stopPoles,x,y+1.20,z,.085,2.4,.085,yaw,0x667b82);
-   instance(stopSigns,x,y+2.31,z,.48,.55,.10,yaw,stop.bmtc?0x2763ad:0x405a65);
-   // Small two-sided bus icon on mapped stop markers; no implied shelter or live service.
-   for(const dir of [-1,1]){
-    const cx=x+Math.sin(yaw)*.058*dir,cz=z+Math.cos(yaw)*.058*dir;
-    instance(stopInk,cx,y+2.37,cz,.28,.18,.023,yaw,0xf1fbff);
-    instance(stopInk,cx+Math.sin(yaw)*.016*dir,y+2.40,cz+Math.cos(yaw)*.016*dir,.20,.076,.023,yaw,stop.bmtc?0x2763ad:0x405a65);
-    for(const k of [-1,1])instance(stopInk,cx+Math.cos(yaw)*k*.083,y+2.258,cz-Math.sin(yaw)*k*.083,.05,.05,.023,yaw,0xf1fbff);
-   }
-  }
   for(const s of nearSignals){
    const y=height(s.x,s.z),ph=signalPhase(clock,s.mark.id);
    instance(poles,s.x,y+1.65,s.z,.10,3.3,.10,s.yaw,0x46534f);
@@ -371,8 +348,8 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
    for(const [i,status,onHex,off] of [[0,'red',0xff5140,0x713a35],[1,'amber',0xffcc62,0x715a33],[2,'green',0x5bfa91,0x345e4b]] as const)
     instance(signalLenses,s.x,y+3.63-i*.19,s.z,.185,.144,.19,s.yaw,status===ph?onHex:off);
   }
-  for(const b of [limbs,heads,bodies,poles,signalLenses,stopPoles,stopSigns,stopInk]){b.instanceMatrix.needsUpdate=true;if(b.instanceColor)b.instanceColor.needsUpdate=true;}
-  return [cars.length,walkers,cars.filter(a=>a.lane.layered&&Math.abs(levelAt(a.lane,a.s))>.6).length,dwelling,passengers,nearStops.length,closeActors.size] as const;
+  for(const b of [limbs,heads,bodies,poles,signalLenses]){b.instanceMatrix.needsUpdate=true;if(b.instanceColor)b.instanceColor.needsUpdate=true;}
+  return [cars.length,walkers,cars.filter(a=>a.lane.layered&&Math.abs(levelAt(a.lane,a.s))>.6).length,dwelling,passengers,stopsDrawn.visible,closeActors.size,stopsDrawn.shelters] as const;
  }
  function contact(x:number,z:number,y=0){
   if(!enabled)return null;
@@ -383,6 +360,6 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
   });
   return a?[a.dx*a.speed,a.dz*a.speed] as const:null;
  }
- function dispose(){abort.abort();fleet.dispose();labelTexture?.dispose();labelMesh?.geometry.dispose();labelMesh?.material.dispose();group.removeFromParent();for(const o of [limbs,heads,bodies,poles,signalLenses,stopPoles,stopSigns,stopInk])o.dispose();material.dispose();ink.dispose();box.dispose();human.dispose();}
+ function dispose(){abort.abort();fleet.dispose();shelterLayer.dispose();group.removeFromParent();for(const o of [limbs,heads,bodies,poles,signalLenses])o.dispose();material.dispose();ink.dispose();box.dispose();human.dispose();}
  return {group,draw,contact,dispose};
 }

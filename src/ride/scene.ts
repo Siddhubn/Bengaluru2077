@@ -632,8 +632,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const cx=lookAtBuilding?.x??p.x,cz=lookAtBuilding?.z??p.z;
   if(city){city.update(cx,cz,p.heading,p.speed,snap);buildCity(cx,cz,detail);if(snap||ticks%7===0)buildWater(cx,cz,detail);}
   if(life){
-   const [cars,walkers,deckCars,dwelling,passengers,stops,detailedVehicles]=life.draw(p.x,p.z,playing?dt:0,density,streetActivity&&!lookAtBuilding,p.y-.82,trafficQuality);
-   canvas.dataset.cityVehicleDetail=String(detailedVehicles);canvas.dataset.cityVehicleQuality=trafficQuality;canvas.dataset.cityVehicles=String(cars);canvas.dataset.cityPedestrians=String(walkers);canvas.dataset.cityGradeTraffic=String(deckCars);canvas.dataset.cityBusesDwelling=String(dwelling);canvas.dataset.cityBusPassengers=String(passengers);canvas.dataset.cityBusStops=String(stops);
+   const [cars,walkers,deckCars,dwelling,passengers,stops,detailedVehicles,shelters]=life.draw(p.x,p.z,playing?dt:0,density,streetActivity&&!lookAtBuilding,p.y-.82,trafficQuality);
+   canvas.dataset.cityVehicleDetail=String(detailedVehicles);canvas.dataset.cityVehicleQuality=trafficQuality;canvas.dataset.cityVehicles=String(cars);canvas.dataset.cityPedestrians=String(walkers);canvas.dataset.cityGradeTraffic=String(deckCars);canvas.dataset.cityBusesDwelling=String(dwelling);canvas.dataset.cityBusPassengers=String(passengers);canvas.dataset.cityBusStops=String(stops);canvas.dataset.cityBusShelters=String(shelters);
   }
   buildNearbyTiles(cx,cz,detail);
   const {x,y,z,heading}=p,s=Math.sin(heading),c=Math.cos(heading);if(heritage)heritage.visible=(lookAtBuilding?.x??p.x)<400&&(lookAtBuilding?.z??p.z)< -230;bike.root.position.set(x,y-(p.crashed?.36:0),z);bike.root.rotation.order='YXZ';bike.root.rotation.set(p.pitch,-heading,-p.lean);
