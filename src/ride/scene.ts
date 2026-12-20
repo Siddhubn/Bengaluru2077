@@ -21,6 +21,7 @@ import {buildLandmarkFacade,hasLandmarkFacade,landmarkFronts,landmarkMaterial,op
 import {libraryExteriorDimensions} from './library-facade';
 import {boxDistance,tileBox,tileKey,type CityStream,type BuildingTile,type ContextTile} from './city-stream';
 import {streetDetailGeometry} from './detail-geometry';
+import {speedHumpGeometry,speedHumpsInTile} from './speed-humps';
 import {isHebbalMotorDeck} from './hebbal-geometry';
 import hebbalLand from './hebbal-landmarks.json';
 import {drawMetroViaduct,metroDeckNeighbors,metroTrack} from './metro-viaduct';
@@ -558,6 +559,13 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   }
   landscape(t.greens,0x526b43,.002,group);
   drawDecks(t,group,line);
+  const humps=speedHumpGeometry(speedHumpsInTile(t.id));
+  if(humps.asphalt.length){
+   const asphalt=new T.Color(0x53534d);
+   for(const v of humps.asphalt)line.r.push(v);
+   roadColour(line.rc,asphalt,humps.asphalt.length/3);
+   for(const v of humps.paint)line.m.push(v);
+  }
   for(const s of t.metro)metroFurniture({positions:line.s,colors:line.sc},s);
   if(line.s.length)group.add(mesh(line.s,concreteMaterial,line.sc));
   if(furniture.positions.length)group.add(mesh(furniture.positions,surfaces,furniture.colors));
@@ -627,6 +635,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   }
   if(canvas.dataset.cityBuildings!==String(rendered))canvas.dataset.cityBuildings=String(rendered);
   if(canvas.dataset.cityRoadTiles!==String(district.size))canvas.dataset.cityRoadTiles=String(district.size);
+  canvas.dataset.citySpeedHumps=String([...district.keys()].reduce((n,id)=>n+speedHumpsInTile(id).length,0));
  }
  function cityMap(x:number,z:number){
   if(!city)return undefined;
