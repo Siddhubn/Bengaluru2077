@@ -635,7 +635,8 @@ function twoWheeler(b:Parts,l:Parts,brake:Parts,scooter:boolean,detailed:boolean
   b.ellipsoid(RIM,0,.951,.625,.275,.094,.038,10,5);
   l.ellipsoid(0xf4faf7,0,.955,.646,.249,.077,.028,10,5);
  }else{
-  b.ellipsoid(DARK,0,.853,.642,.158,.141,.075,10,6);
+  if(detailed)b.ellipsoid(DARK,0,.853,.642,.158,.141,.075,10,6);
+  else b.box(DARK,0,.853,.642,.133,.115,.060);
   l.ellipsoid(0xf3f6f1,0,.849,.682,.083,.056,.025,9,5);
   if(detailed){
    b.bar(RIM,[-.144,.760,-.28],[-.108,.446,-.50],.024,7);
