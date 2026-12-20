@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import {roadsterSpec,roadsterDrivetrain,targetRoadsterGear,roadsterResistance,ROADSTER_MAX_SPEED} from './roadster-dynamics';
 
-export type RideBlockReason='city-limit'|'road-edge'|'loading'|'unavailable'|'divider'|'metro-support'|'traffic'|'rail-guard'|'building'|'water';
+export type RideBlockReason='city-limit'|'road-edge'|'loading'|'unavailable'|'divider'|'metro-support'|'road-support'|'traffic'|'rail-guard'|'building'|'water';
 export type BikeSurfaceKind='road'|'footpath'|'divider'|'ground';
 export type BikeMovementContact={blockedBy:RideBlockReason|null;normal?:readonly[number,number];obstacleVelocity?:readonly[number,number];recoveryLayer?:number;surface?:{kind:BikeSurfaceKind;curbHeight?:number;normal?:readonly[number,number]}};
 export type BikePreset = 'arcade' | 'balanced' | 'simulation' | 'assisted';
@@ -49,7 +49,7 @@ const COM_HEIGHT = 0.58;
 const BACKING_LIMIT=1.65, BACKING_START_SPEED=.16, BACKING_ACCELERATION=1.35, BACKING_DECELERATION=3.4;
 const BRAKE_REVERSE_DWELL=.22;
 const SOLID_STRIKE_SPEED=5.7;
-const solidBarrier=(r:RideBlockReason|null)=>r==='divider'||r==='metro-support'||r==='traffic'||r==='rail-guard'||r==='building';
+const solidBarrier=(r:RideBlockReason|null)=>r==='divider'||r==='metro-support'||r==='road-support'||r==='traffic'||r==='rail-guard'||r==='building';
 const surfaceTune={road:{grip:1,limit:Infinity,drag:0},footpath:{grip:.82,limit:5.5,drag:.25},divider:{grip:.64,limit:3.8,drag:.53},ground:{grip:.69,limit:8.4,drag:.46}} as const;
 // Open ground is below the road datum. A legal .237 m median can be a
 // .357 m change wheel-to-wheel, and must not be treated as a steep hill.
@@ -144,7 +144,7 @@ export async function createMotorcycle(options: BikeOptions) {
     // Stay put on a valid surface, including a flyover. If streamed-in
     // scenery now overlaps the rider, find the nearest clear position on
     // this level. Do not jump through missing data, traffic or city limits.
-    if(stuck.blockedBy==='building'||stuck.blockedBy==='metro-support'||stuck.blockedBy==='divider'||stuck.blockedBy==='rail-guard'){
+    if(stuck.blockedBy==='building'||stuck.blockedBy==='metro-support'||stuck.blockedBy==='road-support'||stuck.blockedBy==='divider'||stuck.blockedBy==='rail-guard'){
       for(const r of [.40,.75,1.2,1.8,2.5,3.4,4.5,5.5])for(let i=0;i<16;i++){
         const offset=heading+i*TAU/16, x=p.x+r*Math.sin(offset), z=p.z-r*Math.cos(offset);
         const candidate=contactAt(x,z,y);
