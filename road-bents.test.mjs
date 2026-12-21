@@ -66,3 +66,20 @@ test('only the two mapped Airport Road decks use the corridor-specific pier spac
  assert.equal(flyoverFinish(n).span,29.3);
  assert.equal(flyoverStyle({id:377857854,name:'Bellary Road'}),'concrete');
 });
+
+test('Richmond, Domlur and the mapped Yeshwanthpur Circle use single-pier bents when unobstructed',()=>{
+ const flat={...f,profile:[7,7,7,7],startPortal:false};
+ const y=flyoverStyle({id:378425665,name:'Yeshwantpura Circle Flyover'});
+ assert.equal(y,'yeshwanthpur');
+ assert.equal(flyoverStyle({id:378468045}),y);
+ assert.equal(flyoverStyle({id:1,name:'Yeshwantpura Circle Flyover'}),'concrete');
+ assert.equal(flyoverFinish('richmond').span,20);
+ const widths=['domlur','richmond',y].map(style=>{
+  const solids=planRoadBents(flat,style,()=>true);
+  const shafts=solids.filter(x=>x.type==='shaft');
+  assert.ok(shafts.length>0&&shafts.every(s=>s.center[2]===0));
+  assert.equal(shafts.length,solids.filter(x=>x.type==='cap').length);
+  return shafts[0].dimensions[0];
+ });
+ assert.equal(new Set(widths).size,3);
+});

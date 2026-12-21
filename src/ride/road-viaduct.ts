@@ -26,6 +26,55 @@ export function bridgeSeamNeighbors(road:RideStructure,adjacent:readonly RideStr
   return joins.length?[{other,joins}]:[];
  });
 }
+type DeckPoint=readonly [number,number,number];
+type Interval=[number,number];
+
+// Clip in continuous segment space rather than deciding the entire edge from
+// its midpoint. Long or oblique ramps can enter AND leave the drivable deck
+// within one edge; their far guardrail must not disappear along with the seam.
+export function bridgeParapetRuns(peers:readonly SeamPeer[],a:DeckPoint,b:DeckPoint):Interval[]{
+ if(!peers.length)return [[0,1]];
+ const openings:Interval[]=[];
+ const vx=b[0]-a[0],vz=b[2]-a[2],vv=vx*vx+vz*vz;
+ if(vv<1e-8)return [[0,1]];
+ for(const {other,joins} of peers){
+  const profile=other.profile!,half=other.width*.5-.20;
+  if(half<=0)continue;
+  const near=joins.flatMap(([x,z]):Interval[]=>{
+   const X=a[0]-x,Z=a[2]-z,t=-(X*vx+Z*vz)/vv;
+   const side=(X*vz-Z*vx)**2/vv;
+   if(side>=36**2)return [];
+   const r=Math.sqrt((36**2-side)/vv);
+   return t+r>0&&t-r<1?[[Math.max(0,t-r),Math.min(1,t+r)]]:[];
+  });
+  if(!near.length)continue;
+  for(let i=1;i<other.points.length;i++){
+   const [x,z]=other.points[i-1],p=other.points[i];
+   if(Math.max(a[0],b[0])<Math.min(x,p[0])-half||Math.min(a[0],b[0])>Math.max(x,p[0])+half||
+      Math.max(a[2],b[2])<Math.min(z,p[1])-half||Math.min(a[2],b[2])>Math.max(z,p[1])+half)continue;
+   const dx=p[0]-x,dz=p[1]-z,len=Math.hypot(dx,dz);
+   if(len<.1)continue;
+   const X=a[0]-x,Z=a[2]-z,ux=dx/len,uz=dz/len;
+   const u=(X*ux+Z*uz)/len,du=(vx*ux+vz*uz)/len,dh=profile[i]-profile[i-1];
+   let low=0,high=1;
+   const clip=(offset:number,delta:number,min:number,max:number)=>{
+    if(Math.abs(delta)<1e-10)return offset>min&&offset<max;
+    const t=(min-offset)/delta,r=(max-offset)/delta;
+    low=Math.max(low,Math.min(t,r));high=Math.min(high,Math.max(t,r));
+    return high>low;
+   };
+   if(!clip(u,du,0,1)||!clip(X*uz-Z*ux,vx*uz-vz*ux,-half,half)||
+      !clip(a[1]-profile[i-1]-dh*u,b[1]-a[1]-dh*du,-.48,.48))continue;
+   for(const [s,e] of near)if(Math.min(high,e)>Math.max(low,s))openings.push([Math.max(low,s),Math.min(high,e)]);
+  }
+ }
+ openings.sort((a,b)=>a[0]-b[0]);
+ const keep:Interval[]=[];
+ let end=0;
+ for(const [s,e] of openings){if(s>end+1e-6)keep.push([end,s]);end=Math.max(end,e);}
+ if(end<1-1e-6)keep.push([end,1]);
+ return keep;
+}
 export function onBridgeSeam(peers:readonly SeamPeer[],x:number,z:number,y:number){
  for(const {other,joins} of peers){
   if(!joins.some(p=>Math.hypot(p[0]-x,p[1]-z)<36))continue;
