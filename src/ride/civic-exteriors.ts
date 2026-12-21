@@ -4,7 +4,7 @@ import data from './civic-exteriors.json';
 
 type V=[number,number,number];
 type Footprint={id:number;ring:P[];height:number};
-type Sign={center:V;along:P;face:1|-1;width:number;name:string;kn:string;color:number};
+type Sign={center:V;along:P;face:1|-1;width:number;name:string;kn:string;color:number;ink?:string};
 type Batch={positions:number[];colors:number[];signs:Sign[];roofs:number;shells:number;posts:number};
 type Clear=(x:number,z:number)=>boolean;
 type Local=(u:number,h:number,d?:number)=>V;
@@ -316,7 +316,7 @@ export function addCivicExteriorSigns(group:T.Group,signs:readonly Sign[]){
   const a=c.getContext('2d');if(!a)continue;
   a.fillStyle='#'+s.color.toString(16).padStart(6,'0');a.fillRect(0,0,640,156);
   a.strokeStyle='#dcd3b0';a.lineWidth=5;a.strokeRect(8,8,624,140);
-  a.fillStyle='#fff3d6';a.textAlign='center';a.textBaseline='middle';
+  a.fillStyle=s.ink??'#fff3d6';a.textAlign='center';a.textBaseline='middle';
   a.font='600 43px "Noto Sans Kannada",sans-serif';a.fillText(s.kn,320,49,594);
   a.font='600 38px sans-serif';a.fillText(s.name,320,106,592);
   const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;

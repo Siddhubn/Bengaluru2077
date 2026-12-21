@@ -1,3 +1,4 @@
+import {hebbalCanopy,hebbalFrontages,hebbalIslands,hebbalLakeSource,hebbalShellMaterial,hebbalWaterMaterial} from './hebbal-scenery';
 import {addCivicExteriorSigns,civicExteriorTile,civicRoofReplaced,civicShellMaterial} from './civic-exteriors';
 import {drawKrPuramLandmark,krPuramCableSpan,preserveKrPuramRailClearance,silkBoardCrosshead,silkBoardRoad,silkBoardDisplayHeight,silkBoardHighRamp} from './flyover-landmarks';
 import {bridgeSection,roadBridge,bridgeSeamNeighbors,bridgeParapetRuns} from './road-viaduct';
@@ -121,7 +122,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    `);
  };
  scene.add(new T.Mesh(plane,groundMaterial));
- function landscape(shapes:Sector['greens'],color:number,lift:number, group:T.Group|T.Scene=scene){
+ function landscape(shapes:Sector['greens'],color:number,lift:number, group:T.Group|T.Scene=scene, material?:T.Material){
   if(!shapes.length)return;
   const data:number[]=[];
   for(const shape of shapes){
@@ -130,7 +131,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    const v=r.flat(), asVector=r.map(group=>group.map(p=>new T.Vector2(...p)));
    for(const tri of T.ShapeUtils.triangulateShape(asVector[0],asVector.slice(1)))for(const k of tri){const [x,z]=v[k];data.push(x,heightAt(x,z)+lift,z);}
   }
-  const mat=new T.MeshStandardMaterial({color,side:T.DoubleSide,roughness:lift>.02?.34:.95});
+  const mat=material??new T.MeshStandardMaterial({color,side:T.DoubleSide,roughness:lift>.02?.34:.95});
   group.add(mesh(data,mat));
  }
  if(!city){landscape(world.greens,0x526b43,.001);landscape(world.water,0x376474,.028);}
@@ -239,7 +240,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const c=batch??cell(...(origin??[ctr[0],ctr[1]])), y=heightAt(ctr[0],ctr[1]), h=Math.max(.5,Math.min(dimensions.height,350));
   const floor=y+Math.max(b.part?0:-1,Math.min(dimensions.minHeight??(b.part?0:-1),h-.12));
   const {wall,roof,style}=facade(b);
-  const curated=landmarkMaterial(b.id,b.parentId)??(city&&(b.sourceType??'way')==='way'?civicShellMaterial(b.id):null);
+  const curated=landmarkMaterial(b.id,b.parentId)??(city&&(b.sourceType??'way')==='way'?(civicShellMaterial(b.id)??hebbalShellMaterial(b.id)):null);
   if(curated){wall.setHex(curated.wall);roof.setHex(curated.roof);}
   if(!batch&&!b.part&&hasLandmarkFacade(b.id)){
    const detailMesh=buildLandmarkFacade(b.id,rings[0],ctr[0],y,ctr[1],h);
@@ -587,7 +588,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   cutCount.value=near.length;
   near.forEach(({c},i)=>{cuts[i].set(...c.a,...c.b);cutWidths[i]=c.w;});
  }
- const cleanStreet=(g:T.Group)=>{g.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])if(m!==surfaces&&m!==marking&&m!==concreteMaterial)m.dispose();}});g.removeFromParent();};
+ const cleanStreet=(g:T.Group)=>{g.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();else if(o instanceof T.Mesh){o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])if(m!==surfaces&&m!==marking&&m!==concreteMaterial)m.dispose();}});g.removeFromParent();};
 
  function addDistrict(t:ContextTile){
   const group=new T.Group(),line={r:[] as number[],rc:[] as number[],m:[] as number[],s:[] as number[],sc:[] as number[]};
@@ -639,6 +640,16 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    addCivicExteriorSigns(group,civic.signs);
    group.userData.civic={roofs:civic.roofs,shells:civic.shells};
   }
+  const trees=hebbalCanopy(t.id);
+  addTrees(group,trees);
+  // Validate a platform board against any currently loaded motor/water data.
+  const hebbal=hebbalFrontages(t.id,(x,z)=>t.index.isDrivable(x,z,-1.25)===false&&
+   !t.form.isJunction(x,z)&&!city?.waterAt(x,z));
+  if(hebbal.positions.length){
+   group.add(mesh(hebbal.positions,concreteMaterial,hebbal.colors));
+   addCivicExteriorSigns(group,hebbal.signs);
+  }
+  group.userData.hebbal=hebbal.buildings+hebbal.stationBoards+trees.length+(hebbal.positions.length>0?1:0);
   stationTiles.set(t.id,{bodies:stations.bodies,entrances:stations.entrances});
   if(humps.asphalt.length){
    const asphalt=new T.Color(0x53534d);
@@ -663,6 +674,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   }
   shellChunks.set(t.id,[...groups.values()]);
  }
+ const hebbalWaterClock={value:0};
  const waterChunks=new Map<string,T.Group>();
  function buildWater(x:number,z:number,range:number){
   if(!city)return;
@@ -671,7 +683,15 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    if(!b||boxDistance(x,z,b)>range+230){cleanStreet(group);waterChunks.delete(id);}
   }
   for(const [id,t] of city.waterGroups)if(!waterChunks.has(id)&&boxDistance(x,z,t.bounds)<range+190){
-   const group=new T.Group();landscape(t.shapes,0x376b74,.027,group);scene.add(group);waterChunks.set(id,group);
+   const group=new T.Group(),lake=t.shapes.filter(s=>s.sourceId===hebbalLakeSource);
+   if(lake.length){
+    landscape(t.shapes.filter(s=>s.sourceId!==hebbalLakeSource),0x376b74,.027,group);
+    landscape(lake,0x486970,.027,group,hebbalWaterMaterial(hebbalWaterClock));
+    const islands=hebbalIslands.map((r,id)=>({id,kind:'green',rings:[r]}));
+    landscape(islands,0x48553a,.006,group);
+    group.userData.hebbalLake=true;
+   }else landscape(t.shapes,0x376b74,.027,group);
+   scene.add(group);waterChunks.set(id,group);
   }
  }
  function buildCity(x:number,z:number,range:number){
@@ -692,6 +712,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const activeStations=[...stationTiles].filter(([id])=>district.get(id)?.group.visible).map(([,s])=>s);
   canvas.dataset.cityMetroStations=String(activeStations.reduce((sum,s)=>sum+s.bodies,0));
   const civics=[...district.values()].filter(d=>d.group.visible).map(d=>d.group.userData.civic as {roofs:number;shells:number}|undefined);
+  canvas.dataset.hebbalScenery=String([...district.values()].filter(d=>d.group.visible).reduce((n,d)=>n+(d.group.userData.hebbal??0),0));
+  canvas.dataset.hebbalLakeDetail=String([...waterChunks.values()].some(g=>g.userData.hebbalLake));
   canvas.dataset.cityCivicRoofs=String(civics.reduce((sum,s)=>sum+(s?.roofs??0),0));
   canvas.dataset.cityCivicExteriors=String(civics.reduce((sum,s)=>sum+(s?.shells??0),0));
   canvas.dataset.cityMetroEntrances=String(activeStations.reduce((sum,s)=>sum+s.entrances,0));
@@ -834,6 +856,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    }
   }
   const cx=lookAtBuilding?.x??p.x,cz=lookAtBuilding?.z??p.z;
+  if(city&&playing)hebbalWaterClock.value=(hebbalWaterClock.value+Math.min(.075,dt))%1024;
   if(city){city.update(cx,cz,p.heading,p.speed,snap);buildCity(cx,cz,detail);if(snap||ticks%7===0)buildWater(cx,cz,detail);}
   if(metroTraffic&&metroArt){
    if(playing)metroTime+=Math.min(.075,dt);
