@@ -367,6 +367,16 @@ cityLandmarks.push(
  {id:'hebbal-baptist',name:'Hebbal · Bangalore Baptist Hospital',nameKn:'ಬೆಂಗಳೂರು ಬಾಪ್ಟಿಸ್ಟ್ ಆಸ್ಪತ್ರೆ',
   x:-629.02,z:-7102.70,heading:.383,nodeId:0,wayId:377857856,road:'Bellary Road',clearRun:62},
 );
+// Existing public roads serve these Sahakaranagar viewpoints; the park
+// paths, worship compound and residential driveways are not spawn areas.
+cityLandmarks.push(
+ {id:'sahakaranagar',name:'Sahakaranagar · Balamuri Vinayaka Temple',nameKn:'ಸಹಕಾರನಗರ · ಬಲಮುರಿ ಸಿದ್ಧಿ ವಿನಾಯಕ',
+  x:-1052.14,z:-10181.21,heading:-.94,nodeId:0,wayId:238290246,road:'13th Main Road',clearRun:37},
+ {id:'sahakaranagar-main-park',name:'Sahakaranagar · Main Road walking park',nameKn:'ಸಹಕಾರನಗರ · ಮುಖ್ಯರಸ್ತೆ ಉದ್ಯಾನ',
+  x:-963.38,z:-10115.49,heading:.93,nodeId:0,wayId:238290246,road:'13th Main Road',clearRun:50},
+ {id:'sahakaranagar-cqal',name:'Sahakaranagar · CQAL C Block Park',nameKn:'ಸಹಕಾರನಗರ · ಸಿ ಬ್ಲಾಕ್ ಉದ್ಯಾನ',
+  x:-1343.57,z:-10170.66,heading:-.93,nodeId:0,wayId:200771551,road:'9th Main Road',clearRun:26},
+);
 // Existing northbound Bellary Road carriageway beneath the elevated airport corridor.
 cityLandmarks.push({id:'esteem-ground',name:'Esteem Mall · under the flyover',nameKn:'ಎಸ್ಟೀಮ್ ಮಾಲ್',
  x:-135.316,z:-9655,heading:.01005,nodeId:0,wayId:1233786389,road:'Bellary Road',clearRun:150});
