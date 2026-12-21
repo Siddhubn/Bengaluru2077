@@ -1,6 +1,9 @@
 export type SearchableRideLocation={id:string;name:string;nameKn?:string;road?:string;gradeLevel?:number;wayId?:number};
 type Indexed={item:SearchableRideLocation;name:string;fields:string[];order:number};
 const aliases:Record<string,string[]> = {
+ 'sahakaranagar':['sahakara nagar','sahakar nagar','sahakarnagar','balamuri ganapathy','ganesha temple','siddi vinayaka'],
+ 'sahakaranagar-main-park':['sahakara nagar park','sahakarnagar walking park','main road park'],
+ 'sahakaranagar-cqal':['sahakara nagar c block','cqal layout park','sahakar nagar cqal kids park'],
  'kr-market':['kr market','city market','krishnarajendra market','krishna rajendra market','flower market','market clock'],
  'kr-market-bus':['kr market bus terminal','kr market bus terminus','kalasipalya','kalasipalyam','sjp road'],
  majestic:['majestic','kempegowda bus stand','kbs','bmtc bus stand','ksrtc'],
