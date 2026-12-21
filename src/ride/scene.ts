@@ -1,3 +1,4 @@
+import {drawKrPuramLandmark,krPuramCableSpan,preserveKrPuramRailClearance,silkBoardCrosshead,silkBoardRoad,silkBoardDisplayHeight,silkBoardHighRamp} from './flyover-landmarks';
 import {bridgeSection,roadBridge,bridgeSeamNeighbors,bridgeParapetRuns} from './road-viaduct';
 import {deckEdgeFrames,deckEdgePoint} from './road-deck-ribbon';
 import {flyoverSupportIndex} from './flyover-collision';
@@ -308,7 +309,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  const shellSize=180;
  const metroTiles=new Map<string,Set<number>>(),metroSpans=new Map<string,number>();
  const stationTiles=new Map<string,{bodies:number;entrances:number}>();
- const roadBentTiles=new Map<string,{bents:number;portals:number;trenchRuns:number;contact:ReturnType<typeof flyoverSupportIndex>}>();
+ const roadBentTiles=new Map<string,{bents:number;portals:number;trenchRuns:number;stays:number;silkBents:number;contact:ReturnType<typeof flyoverSupportIndex>}>();
  const detailedTiles=new Map<string,{group:T.Group;counts:Record<string,number>}>();
  type DeckCut={a:Point;b:Point;w:number};
  const cutTiles=new Map<string,DeckCut[]>();
@@ -392,7 +393,16 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    return !gradeHits(localGrades,x,z,r).some(h=>h.road.id!==id&&h.height>.14&&bottom<h.height+4&&top>h.height-.38)&&
     !railwayConflict(x,z,r,bottom,top);
   };
-  let bentsDrawn=0,portalsDrawn=0;
+  const kr=drawKrPuramLandmark(t.id,viaductFace);
+  let bentsDrawn=0,portalsDrawn=0,silkBents=0;
+  const localSilk=t.structures.filter(silkBoardRoad);
+  const silkEnvelope=localSilk.some(silkBoardHighRamp)?nearby.flatMap(q=>q.structures.filter(silkBoardRoad).map(r=>({
+   ...r,profile:r.profile??r.points.map(([x])=>silkBoardDisplayHeight(r,x,r.height)),
+  }))):[];
+  if(localSilk.length)for(const p of t.metro){
+   const cap=silkBoardCrosshead(p,localSilk);
+   if(cap){cast(cap);silkBents++;}
+  }
   const supportSolids:RoadSolid[]=[];
   for(const f of t.structures){
    if(metroTrack(f)){
@@ -402,6 +412,9 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    }
    const br=roadBridge(f);
    const positive=f.height>0,grade=f.profile;
+   const silk=silkBoardRoad(f);
+   const openRoad=positive&&f.kind==='road'&&f.motor===true;
+   const roadColor=openRoad?new T.Color(roadFinish({kind:f.className}).color).lerp(asphalt,.41):asphalt;
    // Keep mapped motor underpasses visible even when source portals do
    // not provide a safe ride profile. The lane remains non-drivable.
    const sceneryUnderpass=!positive&&!grade&&f.motor&&!!f.name&&!!f.sourceTag&&!['layer','culvert','building_passage'].includes(f.sourceTag);
@@ -414,11 +427,17 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
     return {...base,web:f.width*.5*finish.web,bottom:-Math.min(finish.depth,Math.max(0,height)*.90)};
    };
    const width=f.width/2, beginning=br&&portal(f,0), ending=br&&portal(f,-1);
-   const frames=br?deckEdgeFrames(f,localGrades):undefined;
+   const frames=openRoad?deckEdgeFrames(f,localGrades):undefined;
    const seams=br?bridgeSeamNeighbors(f,localGrades):[];
+   if(silkBoardHighRamp(f)){
+    const visuals={...f,profile:f.points.map(([x])=>silkBoardDisplayHeight(f,x,f.height))};
+    const solids=planRoadBents(visuals,'silk-ramp',(x,z,r,lo,hi)=>
+     clearVolume(x,z,r,lo,hi,f.id)&&!gradeHits(silkEnvelope,x,z,r).some(h=>h.road.id!==f.id&&lo<h.height+4.1&&hi>h.height-1.3));
+    for(const s of solids){cast(s);if(s.type==='cap'||s.type==='portal-cap')bentsDrawn++;}
+   }
    if(br){
     const solids=planRoadBents({...f,startPortal:beginning,endPortal:ending},style,
-     (x,z,r,lo,hi)=>clearVolume(x,z,r,lo,hi,f.id),style==='airport'?124:48);
+     (x,z,r,lo,hi)=>preserveKrPuramRailClearance(f.id,x,z)&&clearVolume(x,z,r,lo,hi,f.id),style==='airport'?124:48);
     for(const s of solids){
      cast(s);supportSolids.push(s);
      if(s.type==='cap'||s.type==='portal-cap')bentsDrawn++;
@@ -429,7 +448,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    for(let i=1;i<f.points.length;i++){
     const a=f.points[i-1],b=f.points[i],dx=b[0]-a[0],dz=b[1]-a[1],n=Math.hypot(dx,dz);if(n<.05)continue;
     const fallback=sceneryUnderpass?Math.max(-4.2,f.height):f.height;
-    const ny=grade?.[i-1]??fallback,nz=grade?.[i]??fallback;
+    const ny=grade?.[i-1]??silkBoardDisplayHeight(f,a[0],fallback),nz=grade?.[i]??silkBoardDisplayHeight(f,b[0],fallback);
     const start=distance;distance+=n;
     // Never place a support pillar in a mapped live lane. Steel/concrete
     // dimensions and spacing are visual approximations, not surveyed piers.
@@ -449,7 +468,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
      const A=at(false,k,lift),B=at(true,k,lift);
      return [A[0]+(B[0]-A[0])*u,A[1]+(B[1]-A[1])*u,A[2]+(B[2]-A[2])*u];
     };
-    const deck=f.kind==='rail'?railbed:asphalt;
+    const deck=f.kind==='rail'?railbed:roadColor;
     quad(at(false,-width,.033),at(true,-width,.033),at(true,width,.033),at(false,width,.033),deck,f.kind==='road');
     if(!positive&&(grade||sceneryUnderpass)){
      const roof=underpassHasRoof(f,i);
@@ -502,7 +521,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
      quad(at(false,-from.web,from.bottom),at(true,-to.web,to.bottom),at(true,to.web,to.bottom),at(false,from.web,from.bottom),footingShade);
      // Hairline transverse joints on the deck surface, independent of the
      // modeled stationary bearings. Never add physical bumps or gaps.
-     if(Math.min(ny,nz)>1.1)for(const u of flyoverDetailStations(a,b,finish.span)){
+     if(Math.min(ny,nz)>1.1&&!krPuramCableSpan(f.id,(a[0]+b[0])/2,(a[1]+b[1])/2))for(const u of flyoverDetailStations(a,b,finish.span)){
       const l=Math.max(0,u-.045/n),r=Math.min(1,u+.045/n);
       const pt=(v:number,k:number)=>sample(v,k,.043);
       quad(pt(l,-width+.14),pt(r,-width+.14),pt(r,width-.14),pt(l,width-.14),jointShade);
@@ -513,6 +532,26 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
       const jb=(q:number,k:number)=>sample(q,k,.045);
       quad(jb(u,-width),jb(v,-width),jb(v,width),jb(u,width),jointShade);
      }
+    }else if(openRoad){
+     // Visual-only decks keep their actual packed alignment and independent
+     // level. Structural fascia and edge protection don't open a route.
+     const depth=silk?1.26:f.sourceTag==='viaduct'?1.04:.62;
+     const bottom=silk?width*.56:width*.68;
+     const top=silk?.88:f.width>8?.73:.47;
+     const concrete=silk?0xaaa79e:finish.edge;
+     for(const side of [-1,1]){
+      const k=side*width;
+      viaductFace(at(false,k),at(true,k),at(true,side*bottom,-depth),at(false,side*bottom,-depth),concrete);
+      viaductFace(at(false,k,.033),at(true,k,.033),at(true,k,top),at(false,k,top),silk?0x55504a:finish.edge);
+      viaductFace(at(false,k+side*.19,0),at(true,k+side*.19,0),at(true,k+side*.19,top),at(false,k+side*.19,top),concrete);
+      viaductFace(at(false,k,top),at(true,k,top),at(true,k+side*.19,top),at(false,k+side*.19,top),silk?0xb0ada4:0xb4afa0);
+      if(silk)for(const u of flyoverDetailStations(a,b,1.85)){
+       const l=Math.max(0,u-.32/n),r=Math.min(1,u+.32/n),inset=k-side*.01;
+       if(r-l<.018)continue;
+       viaductFace(sample(l,inset,.09),sample(r,inset,.09),sample(r,inset,top-.12),sample(l,inset,top-.12),0xc39136);
+      }
+     }
+     viaductFace(at(false,-bottom,-depth),at(true,-bottom,-depth),at(true,bottom,-depth),at(false,bottom,-depth),finish.soffit);
     }else{
      const parapet=f.kind==='rail'?.55:grade?.72:.38;
      for(const side of [-width,width]){
@@ -524,7 +563,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
     if(f.kind==='rail')for(const side of [-.69,.69]){
      quad(at(false,side-.05,.08),at(true,side-.05,.08),at(true,side+.05,.08),at(false,side+.05,.08),rails);
     }
-    if(grade&&f.width>=4.7){
+    if((grade||(openRoad&&!!f.lanes))&&f.width>=4.7){
      const mark=(offset:number,from:number,to:number)=>{
       const p=(u:number,o:number)=>sample(u,o,.055);
       const A=p(from,offset-.052),B=p(to,offset-.052),C=p(to,offset+.052),D=p(from,offset+.052);
@@ -539,7 +578,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    }
   }
   metroTiles.set(t.id,metroWays);metroSpans.set(t.id,spanCount);
-  roadBentTiles.set(t.id,{bents:bentsDrawn,portals:portalsDrawn,trenchRuns:detailRuns.length,contact:flyoverSupportIndex(supportSolids)});
+  roadBentTiles.set(t.id,{bents:bentsDrawn,portals:portalsDrawn,trenchRuns:detailRuns.length,stays:kr.stays,silkBents,contact:flyoverSupportIndex(supportSolids)});
   if(detailRuns.length)addUnderpassVisuals(group,detailRuns);
  }
  function applyTerrainCuts(x:number,z:number){
@@ -650,6 +689,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   canvas.dataset.metroPiers=String([...district.values()].reduce((n,d)=>n+d.tile.metro.reduce((a,p)=>a+p.columns.length,0),0));
   const supportCounts=[...roadBentTiles].filter(([id])=>district.get(id)?.group.visible).map(([,k])=>k);
   canvas.dataset.flyoverBents=String(supportCounts.reduce((n,x)=>n+x.bents,0));
+  canvas.dataset.krPuramStays=String(supportCounts.reduce((n,x)=>n+x.stays,0));
+  canvas.dataset.silkBoardSharedBents=String(supportCounts.reduce((n,x)=>n+x.silkBents,0));
   canvas.dataset.flyoverPortalBents=String(supportCounts.reduce((n,x)=>n+x.portals,0));
   canvas.dataset.underpassDetailRuns=String(supportCounts.reduce((n,x)=>n+x.trenchRuns,0));
   canvas.dataset.metroDeckSpans=String([...metroSpans].reduce((n,[id,m])=>n+(district.get(id)?.group.visible?m:0),0));

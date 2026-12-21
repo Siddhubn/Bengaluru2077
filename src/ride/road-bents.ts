@@ -1,5 +1,5 @@
 import type {RideStructure} from './world';
-export type FlyoverStyle='hebbal'|'airport'|'domlur'|'richmond'|'yeshwanthpur'|'concrete';
+export type FlyoverStyle='hebbal'|'airport'|'domlur'|'richmond'|'yeshwanthpur'|'silk-ramp'|'concrete';
 type Point3=[number,number,number];
 export type RoadSolid={type:'shaft'|'cap'|'portal-cap'|'plinth'|'bearing'|'return',center:Point3,dimensions:Point3,yaw:number,color:number,chamfer?:number};
 export type RoadVolumeClear=(x:number,z:number,radius:number,bottom:number,top:number)=>boolean;
@@ -9,6 +9,7 @@ const styles={
  domlur:{span:27,web:.62,depth:.98,pier:0x9a9489,head:0xa8a292,base:0x7d796e,edge:0xb1a899,soffit:0x747069},
  richmond:{span:20,web:.69,depth:.83,pier:0x969085,head:0xa19a89,base:0x807b6a,edge:0xaca38c,soffit:0x777168},
  yeshwanthpur:{span:27,web:.58,depth:1.03,pier:0x939591,head:0xa3a5a0,base:0x757772,edge:0xadaca6,soffit:0x747773},
+ 'silk-ramp':{span:32,web:.56,depth:1.26,pier:0x9b9b95,head:0xadaaa1,base:0x828681,edge:0xaaa79e,soffit:0x75746e},
  concrete:{span:33,web:.65,depth:.86,pier:0x929087,head:0xa3a092,base:0x77776d,edge:0xaaa294,soffit:0x76746b},
 };
 export const flyoverFinish=(variant:FlyoverStyle)=>styles[variant];
@@ -68,7 +69,7 @@ export function planRoadBents(f:RideStructure,variant:FlyoverStyle,clear:RoadVol
    let complete:RoadSolid[]|undefined;
    for(const {offsets,portal} of search){
     const pierWidth=portal?1.05:offsets.length===2?.71:
-     variant==='richmond'?1.20:variant==='yeshwanthpur'?1.48:variant==='domlur'?1.08:.90;
+     variant==='richmond'?1.20:variant==='yeshwanthpur'?1.48:variant==='silk-ramp'?1.50:variant==='domlur'?1.08:.90;
     const footLength=variant==='hebbal'||variant==='airport'?1.46:1.20;
     const footingWidth=pierWidth*1.26;
     const reach=Math.max(...offsets.map(Math.abs))+footingWidth*.5+.10;
