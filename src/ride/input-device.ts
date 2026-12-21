@@ -37,3 +37,16 @@ export function touchDriveInputs(){
   mask(){return bits;},
  };
 }
+
+export function usesLandscapeRide(device:RideDevice){
+ return ['Android','iOS','iPadOS'].includes(device.os)||(device.os==='Unknown'&&device.primaryCoarse&&device.touch);
+}
+
+export function rideNeedsRotation(device:RideDevice,width:number,height:number,orientationType?:string){
+ if(!usesLandscapeRide(device))return false;
+ // ScreenOrientation is preferred, because the virtual keyboard can make
+ // a physically portrait phone report a short landscape-shaped viewport.
+ if(orientationType?.startsWith('portrait'))return true;
+ if(orientationType?.startsWith('landscape'))return width<=height;
+ return width<=height;
+}

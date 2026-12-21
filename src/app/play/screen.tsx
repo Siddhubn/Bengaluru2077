@@ -1,9 +1,9 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {cityRideContact} from '../../ride/city-ride-contact';
 import Link from 'next/link';
 import {createRideSound} from '../../ride/sound';
-import {detectRideDevice,touchDriveInputs,usesTouchControls,type DriveAction,type RideControlMode} from '../../ride/input-device';
+import {detectRideDevice,rideNeedsRotation,usesLandscapeRide,touchDriveInputs,usesTouchControls,type DriveAction,type RideControlMode} from '../../ride/input-device';
 import {getBengaluruClock} from '../../ride/bengaluru-clock';
 import {weatherCellId,type LiveWeather} from '../../ride/live-weather';
 import {isAboveGroundBuilding} from '../../ride/building-location';
@@ -15,6 +15,8 @@ const hebbalGradeIds=new Set(hebbalGrades.map(g=>'grade-'+g.wayId));
 
 import './ride.css';
 import './ride-device.css';
+import './ride-cockpit.css';
+import {RideGlyph,RideLocationPicker} from './location-picker';
 const idle=():BikeInput=>({throttle:0,brake:0,steer:0});
 const defaults={quality:'Auto',weather:'Live',handling:'balanced',paint:'#e8a34d',street:'On',controls:'Auto' as RideControlMode};
 const cameraLabels=['Chase','Rider','Map view'];
@@ -110,12 +112,15 @@ export default function RideScreen(){
  const [pose,setPose]=useState<Display>(initial),[camera,setCamera]=useState(0),[paused,setPaused]=useState(false),[mapShown,showMap]=useState(true);
  const [localWeather,setLocalWeather]=useState<LiveWeather|null>(null);
  const [west,setWest]=useState(false),[cityMode,setCity]=useState(true),[startError,setStartError]=useState('');
- const [toolsShown,showTools]=useState(false);
+ const [toolsShown,showTools]=useState(false),[locationsShown,showLocations]=useState(false);
+ const [rotationRequired,setRotationRequired]=useState(false);
+ const rotation=useRef(false),rotationPrompt=useRef<HTMLElement>(null),placeTrigger=useRef<HTMLButtonElement>(null);
  const [garage,showGarage]=useState(false),[mapDetails,showDetails]=useState(false),[landmarkView,setLandmarkView]=useState(''),[places,setPlaces]=useState<string>(''),[destination,setDestination]=useState(''),[route,setRoute]=useState<string>(''),[prefs,setPrefs]=useState(defaults),[audio,setAudio]=useState(false),[audioUnavailable,setAudioUnavailable]=useState(false);
  const [device,setDevice]=useState(deviceRef.current),[lastTouch,setLastTouch]=useState(false),[,showHeld]=useState(0);
  const touchControls=usesTouchControls(prefs.controls,device,lastTouch);
+ const mobileRide=usesLandscapeRide(device),compact=device.compact||mobileRide;
  useEffect(()=>{
-  const coarse=matchMedia('(pointer: coarse)'),any=matchMedia('(any-pointer: coarse)');
+  const coarse=matchMedia('(pointer: coarse)'),any=matchMedia('(any-pointer: coarse)'),portrait=matchMedia('(orientation: portrait)');
   const nav=navigator as Navigator&{deviceMemory?:number;userAgentData?:{platform:string}};
   const read=()=>{
    const next=detectRideDevice({platform:nav.userAgentData?.platform||nav.platform,userAgent:nav.userAgent,
@@ -123,30 +128,40 @@ export default function RideScreen(){
     cores:nav.hardwareConcurrency,memory:nav.deviceMemory});
    const before=deviceRef.current;deviceRef.current=next;
    if(before.constrained!==next.constrained)cmd.current('responsive-quality');
-   if(before.compact!==next.compact){
-    if(mapChoice.current===null){showMap(!next.compact);cmd.current('map-default',String(!next.compact));}
+   const compactBefore=before.compact||usesLandscapeRide(before),compactAfter=next.compact||usesLandscapeRide(next);
+   if(compactBefore!==compactAfter&&mapChoice.current===null){showMap(!compactAfter);cmd.current('map-default',String(!compactAfter));}
+   const needs=rideNeedsRotation(next,innerWidth,innerHeight,window.screen.orientation?.type);
+   if(needs!==rotation.current){rotation.current=needs;cmd.current('clear-input');setRotationRequired(needs);}
 
-   }
    if(JSON.stringify(before)!==JSON.stringify(next))setDevice(next);
   };
   const touch=(event:PointerEvent)=>{if(event.pointerType==='touch'||event.pointerType==='pen')setLastTouch(true);};
   read();window.addEventListener('resize',read);window.addEventListener('pointerdown',touch,{passive:true,capture:true});
-  for(const query of [coarse,any]){
+  window.screen.orientation?.addEventListener?.('change',read);
+  for(const query of [coarse,any,portrait]){
    if(query.addEventListener)query.addEventListener('change',read);else query.addListener(read);
   }
   return ()=>{window.removeEventListener('resize',read);window.removeEventListener('pointerdown',touch,true);
-   for(const query of [coarse,any]){if(query.removeEventListener)query.removeEventListener('change',read);else query.removeListener(read);}
+   window.screen.orientation?.removeEventListener?.('change',read);
+   for(const query of [coarse,any,portrait]){if(query.removeEventListener)query.removeEventListener('change',read);else query.removeListener(read);}
   };
  },[]);
- const openPanel=(panel:'setup'|'details'|'tools'|null)=>{
+ const openPanel=useCallback((panel:'setup'|'details'|'tools'|'locations'|null)=>{
   menu.current=panel!==null;cmd.current('clear-input');
-  showGarage(panel==='setup');showDetails(panel==='details');showTools(panel==='tools');
- };
+  showGarage(panel==='setup');showDetails(panel==='details');showTools(panel==='tools');showLocations(panel==='locations');
+ },[]);
  useEffect(()=>{cmd.current('clear-input');},[touchControls]);
  useEffect(()=>{
-  if(!device.compact&&toolsShown){menu.current=false;showTools(false);cmd.current('clear-input');}
- },[device.compact,toolsShown]);
+  if(!compact&&toolsShown){menu.current=false;showTools(false);cmd.current('clear-input');}
+ },[compact,toolsShown]);
  const closeTools=()=>{openPanel(null);toolsTrigger.current?.focus({preventScroll:true});};
+ const closePlaces=useCallback(()=>{openPanel(null);placeTrigger.current?.focus({preventScroll:true});},[openPanel]);
+ const choosePlace=useCallback((id:string)=>{
+  if(rotation.current)return;
+  openPanel(null);cmd.current('spawn',id);
+  requestAnimationFrame(()=>{if(!rotation.current)canvas.current?.focus({preventScroll:true});});
+ },[openPanel]);
+ useEffect(()=>{if(rotationRequired)rotationPrompt.current?.focus({preventScroll:true});},[rotationRequired]);
 
  useEffect(()=>{
   let stop=false,frame=0,cleanup=()=>{};const abort=new AbortController();
@@ -196,7 +211,7 @@ export default function RideScreen(){
      const match=geo.nearestRoad(x,z,13);return match?roadFinish(match.road).grip:1;
     }});
    if(stop){sim.dispose();return;}
-   let mode=0,halt=false,site:number|null=null,shown=mapChoice.current??!deviceRef.current.compact,goal:string='',path:Point[]|undefined, routeDistance=0,prev=performance.now(),lastUI=0,snap=true;
+   let mode=0,halt=false,site:number|null=null,shown=mapChoice.current??!(deviceRef.current.compact||usesLandscapeRide(deviceRef.current)),goal:string='',path:Point[]|undefined, routeDistance=0,prev=performance.now(),lastUI=0,snap=true;
    let lastRoute=0,jump=0,loadingStart=false,clockUpdate=0,clock=getBengaluruClock();
    showMap(shown);
    let weatherSample:LiveWeather|undefined,lastCell='',lastWeather=0,weatherRequest=0,weatherCandidate='',candidateAt=0;
@@ -277,6 +292,7 @@ export default function RideScreen(){
    };
    const held=new Set<string>();
    const keydown=(e:KeyboardEvent)=>{
+    if(rotation.current)return;
     if(e.altKey||e.ctrlKey||e.metaKey||!keys.has(e.code)||((e.target instanceof HTMLElement)&&(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.target.isContentEditable||(['BUTTON','A'].includes(e.target.tagName)&&e.code==='Space'))))return;
     if(menu.current&&e.code==='Escape'){e.preventDefault();closeTools();return;}
     if(menu.current)return;
@@ -285,7 +301,12 @@ export default function RideScreen(){
    };
    const focusInput=(e:FocusEvent)=>{if(e.target instanceof HTMLElement&&(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.target.isContentEditable))clear();};
    const keyup=(e:KeyboardEvent)=>{held.delete(e.code);};
-   const visibility=()=>{if(document.hidden)clear();sound.setVisible(!document.hidden);};
+   let visibleAudio=true;
+   const visibility=()=>{
+    const visible=!document.hidden&&!rotation.current;
+    if(!visible)clear();
+    if(visible!==visibleAudio){visibleAudio=visible;sound.setVisible(visible);}
+   };
    const lost=(e:Event)=>{e.preventDefault();clear();cancelAnimationFrame(frame);sound.setVisible(false);setReady(false);setMessage('The graphics context was lost. Restart the ride to recover.');};
    c.addEventListener('webglcontextlost',lost);window.addEventListener('keydown',keydown);window.addEventListener('keyup',keyup);window.addEventListener('blur',clear);window.addEventListener('focusin',focusInput);document.addEventListener('visibilitychange',visibility);
    cleanup=()=>{
@@ -297,7 +318,9 @@ export default function RideScreen(){
     frame=requestAnimationFrame(loop);
     try{
     const dt=Math.min(.083,Math.max(0,(now-prev)/1000));prev=now;
-    if(document.hidden)return;
+    const visible=!document.hidden&&!rotation.current;
+    if(visible!==visibleAudio)visibility();
+    if(!visible)return;
     const input=idle();
     const ridden=!halt&&!loadingStart&&!menu.current;
     if(ridden){
@@ -340,7 +363,7 @@ export default function RideScreen(){
  const syncPressed=(changed:boolean)=>{if(changed)showHeld(buttons.current.mask());};
  const releasePointer=(id:number)=>{capture.current.delete(id);syncPressed(buttons.current.end(id));};
  const touch=(action:DriveAction,label:string,symbol:string,sub?:string)=><button type="button" aria-label={label}
-  data-action={action} data-held={buttons.current.has(action)} disabled={paused||garage||mapDetails||toolsShown||pose.tiles==='spawning'}
+  data-action={action} data-held={buttons.current.has(action)} disabled={paused||garage||mapDetails||toolsShown||locationsShown||rotationRequired||pose.tiles==='spawning'}
   onContextMenu={e=>e.preventDefault()}
   onPointerDown={e=>{
    if(e.pointerType==='mouse'&&e.button!==0)return;
@@ -354,23 +377,35 @@ export default function RideScreen(){
  ><span aria-hidden="true">{symbol}</span>{sub&&<small aria-hidden="true">{sub}</small>}</button>;
  const environmentLabel=prefs.weather==='Live'?(pose.light||'Live Bengaluru time')+(localWeather?' · '+localWeather.condition.replaceAll('-',' ')+' · '+Math.round(localWeather.temperatureC)+'°C'+(localWeather.stale?' (last update)':''):' · weather unavailable'):prefs.weather==='Wet'?'Simulated wet road':prefs.weather==='Night'?'Simulated night':cityMode?'Mapped streets · simulated street life':'OSM roads · interpreted scenery';
  const rideNotice=startError||(pose.tiles==='spawning'?'Loading your start…':pose.blockedBy?boundaryLabels[pose.blockedBy]:'');
- const useTool=(action:'map'|'camera'|'sound')=>{cmd.current(action);if(device.compact&&action!=='sound')closeTools();};
- const pauseButton=<button onClick={()=>{if(toolsShown)closeTools();cmd.current('pause');}} disabled={!ready}>{paused?'Resume':'Pause'}</button>;
- return <div className="ride" data-input={touchControls?"touch":"keyboard"} data-device-os={device.os} data-compact={device.compact} onPointerDown={e=>{if(e.target===canvas.current)canvas.current?.focus();}}>
+ const useTool=(action:'map'|'camera'|'sound')=>{cmd.current(action);if(compact&&action!=='sound')closeTools();};
+ const pauseButton=<button type="button" className="cockpit-pause" title={paused?'Resume':'Pause'} aria-label={paused?'Resume ride':'Pause ride'} onClick={()=>{if(toolsShown)closeTools();cmd.current('pause');}} disabled={!ready} >{mobileRide?<RideGlyph name={paused?'play':'pause'}/>:paused?'Resume':'Pause'}</button>;
+ return <div className="ride" data-input={touchControls?"touch":"keyboard"} data-device-os={device.os} data-compact={compact} data-mobile-ride={mobileRide} data-rotation-required={rotationRequired} data-panel-open={toolsShown||garage||mapDetails||locationsShown} onPointerDown={e=>{if(!rotation.current&&e.target===canvas.current)canvas.current?.focus();}}>
+  <div className="ride-live-content" inert={rotationRequired}>
   <canvas ref={canvas} className="ride-canvas" aria-label="Interactive three-dimensional motorcycle view" tabIndex={0}/>
   <section className="sector-tag"><p className="hud-label"><span className="dot"/> FREE RIDE · {cityMode?'BENGALURU CITY':west?'MAJESTIC EXPANSION':'CENTRAL SECTOR'}</p><h1>{pose.road}</h1>{pose.grade&&<p className="road-nearby">{pose.grade} · estimated grade</p>}{pose.surface!=='road'&&<p className="road-nearby" data-testid="ride-surface">{pose.surface==='divider'?'Raised median · reduced grip':pose.surface==='ground'?'Open ground · reduced grip':'Footpath · reduced grip'}</p>}{pose.roadKn&&<p className="road-nearby" lang="kn">{pose.roadKn}</p>}{pose.nearby&&<p className="road-nearby">Near {pose.nearby}</p>}<small>{environmentLabel}</small></section>
-  <div className="ride-actions">
-   {device.compact&&<><button type="button" ref={toolsTrigger} onClick={()=>toolsShown?closeTools():openPanel('tools')} disabled={!ready} aria-expanded={toolsShown} aria-controls="ride-tools">Ride menu</button>{pauseButton}</>}
-   <div id="ride-tools" className="ride-tools" hidden={device.compact&&!toolsShown} aria-label={device.compact?'Ride options':undefined} role={device.compact?'region':undefined}>
-    {device.compact&&<p className="ride-menu-status"><strong>{pose.road}</strong><small>{environmentLabel}</small></p>}
-    <button onClick={()=>useTool('map')} disabled={!ready} aria-pressed={mapShown}>{device.compact?(mapShown?'Hide map & starts':'Map & starts'):'Map'}</button>
+  <div className="ride-actions" aria-label="Ride controls">
+   <button type="button" className="cockpit-search" ref={placeTrigger} onClick={()=>locationsShown?closePlaces():openPanel('locations')}
+    disabled={!ready||pose.tiles==='spawning'} aria-label="Find a place" title="Find a place" aria-expanded={locationsShown} aria-haspopup="dialog">
+    <RideGlyph name="search"/>{!mobileRide&&<span>Find a place</span>}
+   </button>
+   {mobileRide&&<button className="cockpit-map" type="button" aria-pressed={mapShown} aria-label="Ride map" title="Map" onClick={()=>useTool('map')} disabled={!ready}><RideGlyph name="map"/></button>}
+   {compact&&<><button type="button" className="cockpit-menu" ref={toolsTrigger} onClick={()=>toolsShown?closeTools():openPanel('tools')} disabled={!ready}
+     aria-expanded={toolsShown} aria-label="Ride menu" title="Ride menu" aria-controls="ride-tools">{mobileRide?<RideGlyph name="menu"/>:'Ride menu'}</button>{pauseButton}</>}
+   <div id="ride-tools" className="ride-tools" hidden={compact&&!toolsShown} aria-label={compact?'Ride options':undefined} role={compact?'region':undefined}>
+    {compact&&<p className="ride-menu-status"><strong>{pose.road}</strong><small>{environmentLabel}</small></p>}
+    <button onClick={()=>useTool('map')} disabled={!ready} aria-pressed={mapShown}>{compact?(mapShown?'Hide map & starts':'Map & starts'):'Map'}</button>
     <button onClick={()=>useTool('camera')} disabled={!ready}>Camera: {cameraLabels[camera]}</button>
     <button onClick={()=>openPanel(mapDetails?null:'details')} aria-expanded={mapDetails} disabled={!ready}>Street details</button>
     <button onClick={()=>openPanel(garage?null:'setup')} aria-expanded={garage} disabled={!ready}>Setup</button>
     <button onClick={()=>useTool('sound')} disabled={!ready||audioUnavailable} aria-pressed={audio} aria-label="Ride sound">{audio?'Sound: on':'Sound: off'}</button>
     <a className="sector-link" href={cityMode?'/play?world=west':'/play'}>{cityMode?'Majestic routes':'City free ride'}</a>
-    {!device.compact&&pauseButton}
-    {device.compact&&<button onClick={closeTools} type="button">Close menu</button>}
+    {!compact&&pauseButton}
+    {mobileRide&&<>
+     <button type="button" onClick={()=>{closeTools();cmd.current('reset');}} disabled={!ready}><RideGlyph name="recover"/> Recover here</button>
+     <Link className="sector-link" href="/explore">Explore map</Link><Link className="sector-link" href="/buildings">Buildings</Link>
+     <Link className="sector-link" href="/cinematic">Watch</Link><Link className="sector-link" href="/">Home &amp; install</Link>
+    </>}
+    {compact&&<button onClick={closeTools} type="button">Close menu</button>}
    </div>
   </div>
   {mapDetails&&world&&ready&&<StreetDetails world={world} city={cityMode} close={()=>openPanel(null)} inspect={id=>{openPanel(null);cmd.current('building',String(id));}}/>}
@@ -390,12 +425,24 @@ export default function RideScreen(){
    <div className="instructions"><kbd>W</kbd> accelerate <kbd>S</kbd> brake / hold to reverse <kbd>B</kbd> reverse shortcut <kbd>A</kbd><kbd>D</kbd> steer <kbd>C</kbd> camera <kbd>R</kbd> recover <kbd>Esc</kbd> pause <button onClick={()=>cmd.current('reset')}>Recover here</button></div>
    {touchControls&&<section className="touch" aria-label="Touch driving controls">
     <div className="touch-steer">{touch('left','Steer left','←')}{touch('right','Steer right','→')}</div>
-    <button type="button" className="touch-recover" aria-label="Recover here" onClick={()=>cmd.current('reset')}>↻</button>
+    {!mobileRide&&<button type="button" className="touch-recover" aria-label="Recover here" onClick={()=>cmd.current('reset')}>↻</button>}
     <div className="touch-pedals">{touch('brake-reverse','Brake or hold to reverse','Brake','Hold: reverse')}{touch('go','Accelerate','Go')}</div>
    </section>}
    {rideNotice&&<p className="ride-boundary" role="status">{rideNotice}</p>}</>}
   {message&&<section className="ride-overlay" role="status"><h2>{message.startsWith('Loading')?'Preparing the street':message}</h2>{message.startsWith('Loading')?<p>{message}</p>:<><button className="primary" onClick={()=>retry(a=>a+1)}>Retry</button> <Link href={cityMode?"/play?world=central":"/explore"}>{cityMode?"Try the Central ride":"Open the atlas"}</Link></>}</section>}
   {paused&&ready&&(landmarkView?<section className="building-view-banner" aria-label="Building view"><small>BUILDING VIEW · RIDER PAUSED</small><h2>{landmarkView}</h2><button onClick={()=>cmd.current('pause')}>Back to the ride</button></section>:<div className="pause-tip">Ride paused</div>)}
   <footer className="ride-credit"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · ODbL · {cityMode?'Simulated traffic and pedestrians':'No live traffic'}{prefs.weather==='Live'&&localWeather&&<> · <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo estimate</a></>}</footer>
+  {locationsShown&&!rotationRequired&&world&&ready&&
+   <RideLocationPicker places={world.landmarks} current={places} mobile={mobileRide} onChoose={choosePlace} onClose={closePlaces}/>}
+  </div>
+  {rotationRequired&&<section ref={rotationPrompt} className="ride-rotation-gate" role="dialog" aria-modal="true"
+   aria-labelledby="ride-rotate-heading" tabIndex={-1}>
+   <div className="ride-rotation-card"><div className="ride-rotation-icon"><RideGlyph name="rotate"/></div>
+    <small>NAMOORU-RCB · FREE RIDE</small><h1 id="ride-rotate-heading">Turn your device sideways</h1>
+    <p>Riding on a phone or tablet requires landscape. If your screen doesn’t rotate, turn off rotation lock.</p>
+    <small>Your position stays where you left it.</small>
+    <Link href="/">Back to home</Link>
+   </div>
+  </section>}
  </div>;
 }
