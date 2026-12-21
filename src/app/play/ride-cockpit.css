@@ -115,3 +115,8 @@ body:has(.ride[data-mobile-ride=true])>.top {display:none}
 }
 .ride[data-compact=true][data-mobile-ride=false] .cockpit-search {min-width:44px;justify-content:center}
 .ride[data-compact=true][data-mobile-ride=false] .cockpit-search span {display:none}
+
+/* Keep these two location lines visible in the compact cockpit. */
+.sector-tag .hud-road-name {margin:.12rem 0 .26rem;color:#bef398;font-size:clamp(.75rem,1.25vw,1rem);font-weight:650;line-height:1.2;overflow-wrap:anywhere}
+.ride[data-compact=true] .sector-tag .hud-road-name,
+.ride[data-mobile-ride=true] .sector-tag .hud-road-name {font-size:clamp(.65rem,1.8dvh,.82rem);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
