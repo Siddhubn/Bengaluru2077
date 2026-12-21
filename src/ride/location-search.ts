@@ -1,6 +1,10 @@
 export type SearchableRideLocation={id:string;name:string;nameKn?:string;road?:string;gradeLevel?:number;wayId?:number};
 type Indexed={item:SearchableRideLocation;name:string;fields:string[];order:number};
 const aliases:Record<string,string[]> = {
+ 'kodigehalli-gate':['kodigehalli junction','kodigehally gate','kodigehalli bmtc','bellary road kodigehalli','airport road kodigehalli'],
+ kodigehalli:['kodige halli','kodigehally','kodigehalli main road'],
+ 'kodigehalli-halt':['kdgh','kodigehalli train station','kodigehalli railway station'],
+ 'kodigehalli-underpass':['kodigehalli railway gate','kodigehalli railway underpass','thindlu road underpass'],
  'sahakaranagar':['sahakara nagar','sahakar nagar','sahakarnagar','balamuri ganapathy','ganesha temple','siddi vinayaka'],
  'sahakaranagar-main-park':['sahakara nagar park','sahakarnagar walking park','main road park'],
  'sahakaranagar-cqal':['sahakara nagar c block','cqal layout park','sahakar nagar cqal kids park'],

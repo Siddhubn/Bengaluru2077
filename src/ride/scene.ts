@@ -1,3 +1,4 @@
+import {kodigehalliTile,kodigehalliTiles} from './kodigehalli-scenery';
 import {sahakaranagarTile,sahakaranagarTiles,sahaShell} from './sahakaranagar-scenery';
 import {hebbalCanopy,hebbalFrontages,hebbalIslands,hebbalLakeSource,hebbalShellMaterial,hebbalWaterMaterial} from './hebbal-scenery';
 import {addCivicExteriorSigns,civicExteriorTile,civicRoofReplaced,civicShellMaterial} from './civic-exteriors';
@@ -658,6 +659,15 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    addCivicExteriorSigns(group,local.signs);
    group.userData.sahakaranagar={trees:local.trees.length,temple:local.temple,parks:local.parks,play:local.playgrounds};
   }
+  if(kodigehalliTiles[t.id]){
+   const local=kodigehalliTile(t.id,heightAt,
+    (x,z)=>!t.index.isDrivable(x,z,-.3)&&!city?.waterAt(x,z),
+    (x,z)=>t.index.isDrivable(x,z)&&!city?.waterAt(x,z));
+   addTrees(group,local.trees);
+   if(local.positions.length)group.add(mesh(local.positions,concreteMaterial,local.colors));
+   addCivicExteriorSigns(group,local.signs);
+   group.userData.kodigehalli={platforms:local.platforms,boards:local.signs.length/2,islands:local.islands,crossings:local.crossings,trees:local.trees.length};
+  }
   stationTiles.set(t.id,{bodies:stations.bodies,entrances:stations.entrances});
   if(humps.asphalt.length){
    const asphalt=new T.Color(0x53534d);
@@ -724,6 +734,13 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const activeStations=[...stationTiles].filter(([id])=>district.get(id)?.group.visible).map(([,s])=>s);
   canvas.dataset.cityMetroStations=String(activeStations.reduce((sum,s)=>sum+s.bodies,0));
   const civics=[...district.values()].filter(d=>d.group.visible).map(d=>d.group.userData.civic as {roofs:number;shells:number}|undefined);
+  const kg=Object.keys(kodigehalliTiles).map(id=>district.get(id)?.group)
+   .filter(g=>g?.visible&&g.userData.kodigehalli).map(g=>g!.userData.kodigehalli);
+  canvas.dataset.kodigehalliPlatforms=String(kg.reduce((n,d)=>n+d.platforms,0));
+  canvas.dataset.kodigehalliBoards=String(kg.reduce((n,d)=>n+d.boards,0));
+  canvas.dataset.kodigehalliCrossings=String(kg.reduce((n,d)=>n+d.crossings,0));
+  canvas.dataset.kodigehalliRefuges=String(kg.reduce((n,d)=>n+d.islands,0));
+  canvas.dataset.kodigehalliParkTrees=String(kg.reduce((n,d)=>n+d.trees,0));
   canvas.dataset.hebbalScenery=String([...district.values()].filter(d=>d.group.visible).reduce((n,d)=>n+(d.group.userData.hebbal??0),0));
   canvas.dataset.hebbalLakeDetail=String([...waterChunks.values()].some(g=>g.userData.hebbalLake));
   canvas.dataset.cityCivicRoofs=String(civics.reduce((sum,s)=>sum+(s?.roofs??0),0));

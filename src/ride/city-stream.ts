@@ -377,6 +377,17 @@ cityLandmarks.push(
  {id:'sahakaranagar-cqal',name:'Sahakaranagar · CQAL C Block Park',nameKn:'ಸಹಕಾರನಗರ · ಸಿ ಬ್ಲಾಕ್ ಉದ್ಯಾನ',
   x:-1343.57,z:-10170.66,heading:-.93,nodeId:0,wayId:200771551,road:'9th Main Road',clearRun:26},
 );
+// At-grade starts near local streets, not on platform, island or expressway art.
+cityLandmarks.push(
+ {id:'kodigehalli-gate',name:'Kodigehalli Gate · Ballari Road',nameKn:'ಕೊಡಿಗೇಹಳ್ಳಿ ಗೇಟ್',
+  x:-149.12,z:-9464,heading:.034,nodeId:0,wayId:1275217898,road:'Ballari Road',clearRun:56},
+ {id:'kodigehalli',name:'Kodigehalli · Main Road',nameKn:'ಕೊಡಿಗೇಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',
+  x:-1949.64,z:-9833.53,heading:-.45,nodeId:0,wayId:674699435,road:'Kodigehalli Road',clearRun:30},
+ {id:'kodigehalli-halt',name:'Kodigehalli Halt · railway station',nameKn:'ಕೊಡಿಗೇಹಳ್ಳಿ ರೈಲು ನಿಲ್ದಾಣ',
+  x:-1996.88,z:-10153.76,heading:-.97,nodeId:0,wayId:249189315,road:'Kodigehalli Main Road',clearRun:29},
+ {id:'kodigehalli-underpass',name:'Kodigehalli · Railway underpass approach',nameKn:'ಕೊಡಿಗೇಹಳ್ಳಿ ರೈಲ್ವೆ ಕೆಳಸೇತುವೆ',
+  x:-2249.98,z:-10066.45,heading:.897,nodeId:0,wayId:1461757093,road:'Kodigehalli Road',clearRun:30},
+);
 // Existing northbound Bellary Road carriageway beneath the elevated airport corridor.
 cityLandmarks.push({id:'esteem-ground',name:'Esteem Mall · under the flyover',nameKn:'ಎಸ್ಟೀಮ್ ಮಾಲ್',
  x:-135.316,z:-9655,heading:.01005,nodeId:0,wayId:1233786389,road:'Bellary Road',clearRun:150});
