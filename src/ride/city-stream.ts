@@ -20,7 +20,7 @@ export type StreetTile={id:string;version:string;roads:StreetRecord[];walk:Stree
 export type ContextTile={id:string;bounds:WorldBounds;roads:RideRoad[];walk:RideRoad[];signals:NonNullable<RideWorld['signals']>;structures:NonNullable<RideWorld['structures']>;greens:RideShape[];water:RideShape[];index:ReturnType<typeof createRoadIndex>;form:ReturnType<typeof streetForm>;metro:ReturnType<typeof planMetroSupports>;walkSurface:ReturnType<typeof walkingSurfaceIndex>};
 export type BuildingTile={id:string;bounds:WorldBounds;features:Feature[];collision:ReturnType<typeof obstacleIndex>};
 type GradeStart={x:number;z:number;heading:number;wayId:number;nodeId:number;span:number;level:number;label:string};
-type WaterGroup={bounds:WorldBounds;shapes:RideShape[]};
+type WaterGroup={bounds:WorldBounds;shapes:(RideShape&{sourceId:string})[]};
 type WaterRow={id:string;bbox:WorldBounds;rings:WorldPoint[][]};
 type WaterMask={version:number;origin:WorldPoint;source:{sha256:string;boundaryRelation:number;license:string};polygons:WaterRow[]};
 type Index={gradeStarts?:GradeStart[];version:string;tileSize:number;origin:WorldPoint;bounds:WorldBounds;tiles:string[]};
@@ -94,7 +94,7 @@ export async function createCityStream(parent:AbortSignal){
       m.origin[0]!==index.origin[0]||m.origin[1]!==index.origin[1]||!Array.isArray(m.polygons)||m.polygons.length>4000)throw Error('Water mask provenance mismatch');
    if(closed)return;
    const shapes=m.polygons.map((r,i)=>{
-    const shape:RideShape={id:i,kind:'water',rings:r.rings};
+    const shape={id:i,kind:'water',rings:r.rings,sourceId:r.id};
     const [x,z,u,v]=r.bbox,key=tileKey((x+u)/2,(z+v)/2,600),g=waterGroups.get(key);
     if(g){g.shapes.push(shape);g.bounds=[Math.min(g.bounds[0],x),Math.min(g.bounds[1],z),Math.max(g.bounds[2],u),Math.max(g.bounds[3],v)];}
     else waterGroups.set(key,{bounds:r.bbox.slice() as WorldBounds,shapes:[shape]});
@@ -358,6 +358,15 @@ cityLandmarks.push({id:'indiranagar-station-front',name:'Indiranagar · Metro st
 // 15 metres upstream of the first mapped hump on southbound Convent Road.
 cityLandmarks.push({id:'convent-humps',name:'Convent Road · mapped speed humps',nameKn:'ಕಾನ್ವೆಂಟ್ ರಸ್ತೆ',
  x:866.735,z:281.93,heading:2.7616,nodeId:0,wayId:23029281,road:'Convent Road',clearRun:90});
+// Fixed viewpoints on existing road lines, not on sidewalks or in the lake.
+cityLandmarks.push(
+ {id:'hebbal-lake',name:'Hebbal Lake · Outer Ring Road',nameKn:'ಹೆಬ್ಬಾಳ ಕೆರೆ',
+  x:-825.15,z:-7915.42,heading:-1.398,nodeId:0,wayId:369786367,road:'Outer Ring Road',clearRun:65},
+ {id:'hebbal-kempapura',name:'Hebbal Kempapura · Esteem Mall frontage',nameKn:'ಹೆಬ್ಬಾಳ ಕೆಂಪಾಪುರ',
+  x:-186.99,z:-8643.77,heading:-2.864,nodeId:0,wayId:1275566806,road:'Bellary Road',clearRun:65},
+ {id:'hebbal-baptist',name:'Hebbal · Bangalore Baptist Hospital',nameKn:'ಬೆಂಗಳೂರು ಬಾಪ್ಟಿಸ್ಟ್ ಆಸ್ಪತ್ರೆ',
+  x:-629.02,z:-7102.70,heading:.383,nodeId:0,wayId:377857856,road:'Bellary Road',clearRun:62},
+);
 // Existing northbound Bellary Road carriageway beneath the elevated airport corridor.
 cityLandmarks.push({id:'esteem-ground',name:'Esteem Mall · under the flyover',nameKn:'ಎಸ್ಟೀಮ್ ಮಾಲ್',
  x:-135.316,z:-9655,heading:.01005,nodeId:0,wayId:1233786389,road:'Bellary Road',clearRun:150});
