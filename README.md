@@ -14,7 +14,7 @@
 
 **Citywide building index:** [Explore mapped buildings across Bengaluru](https://namooru-rcb.vercel.app/buildings). Bound to the mapped municipal area; this does not expand the driveable roads. See the [inventory and reproducibility notes](CITY-BUILDINGS.md).
 
-## Motorcycle free ride: Central Bengaluru
+## Motorcycle free ride
 
 The Next.js application adds a guest motorcycle ride while preserving the original Digital Twin Explorer and nine-chapter City Signal film. The [existing GitHub Pages demo](https://siddhubn.github.io/namooru-RCB/) still serves the atlas and film. It does not serve the Next.js rider.
 
@@ -23,13 +23,13 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:3000/play?world=central`. Use **W** to accelerate and **S** to brake (hold after stopping to reverse), **A / D** to steer, **C** to change camera, **R** to recover in place, **M** to toggle the map and **Esc** to pause. Phones and tablets switch to two-thumb touch controls automatically. Hold **Brake / Reverse** after stopping to back up. On hybrid devices, switch inputs yourself in **Ride menu → Setup → Controls** on compact screens, or **Setup → Controls** on desktop. The compact ride starts with the map and secondary controls tucked into **Ride menu**. Use landscape for a wider road view, or play in portrait. You can choose among five central locations and highlight a route to another location. Setup offers four handling presets, three rendering scales, Live Bengaluru time and weather, manual lighting or wet presets, and optional ride sound.
+Open `http://localhost:3000/play` for the city ride, or add `?world=central` for the original central pilot. Use **W** to accelerate and **S** to brake (hold after stopping to reverse), **A / D** to steer, **C** to change camera, **R** to recover in place, **M** to toggle the map and **Esc** to pause. Phones and tablets switch to two-thumb touch controls automatically. Hold **Brake / Reverse** after stopping to back up. On hybrid devices, switch inputs yourself in **Ride menu → Setup → Controls** on compact screens, or **Setup → Controls** on desktop. The compact ride starts with the map and secondary controls tucked into **Ride menu**. On phones and tablets, play in landscape. Rotating to portrait pauses the ride; turn back to resume at the same spot. Use **Find a place**, then press Enter or tap a result to move to an available start. Setup offers four handling presets, three rendering scales, Live Bengaluru time and weather, manual lighting or wet presets, and optional ride sound.
 
 ### Install the web app
 
 Open the [private Vercel app](https://namooru-rcb.vercel.app/play) and use **Install app** (the download icon on a phone). On Android, Chrome also offers **Install app** or **Add to home screen**. On iPhone or iPad, open it in Safari and use **Share → Add to Home Screen → Open as Web App**, where available. Chrome and Edge can also install it on desktop. Launching the app opens the ride directly. Installation does not bypass the passcode or make it playable offline; the game and maps are not cached by the install worker. During an open ride, recently visited areas reuse decoded tiles from memory instead of fetching them again. A reload, closing the app, or going beyond the memory limit can require loading an area again.
 
-The first district uses real OpenStreetMap surface roads and footprints, with game-estimated dimensions where needed. It is not citywide. The ride uses a flat datum and does not simulate live vehicles, real road friction, flyovers or tunnels. No map-provider keys or guest account are required. See [data and coverage](DATA_SOURCES.md), [physics](PHYSICS.md), [architecture](ARCHITECTURE.md), [testing and performance](PERFORMANCE.md), and [remaining work](STATUS.md).
+The default ride streams mapped roads, buildings and selected grade-separated links within Bengaluru. See [city coverage and limitations](CITY-RIDE.md). The original central pilot uses a flat datum; traffic in all modes is simulated, not live. No map-provider keys or guest account are required. See [data and coverage](DATA_SOURCES.md), [physics](PHYSICS.md), [architecture](ARCHITECTURE.md), [testing and performance](PERFORMANCE.md), and [remaining work](STATUS.md).
 
 Run `npm test`, `npm run typecheck` and `npm run build` before deployment. Node.js 24 was used for verification. Vercel tracks `main`: feature branches generate previews and merges to `main` generate production builds. The static demo remains on GitHub Pages.
 
