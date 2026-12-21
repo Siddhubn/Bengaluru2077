@@ -1,4 +1,4 @@
-import {bridgeSection,roadBridge,bridgeSeamNeighbors,onBridgeSeam} from './road-viaduct';
+import {bridgeSection,roadBridge,bridgeSeamNeighbors,bridgeParapetRuns} from './road-viaduct';
 import {deckEdgeFrames,deckEdgePoint} from './road-deck-ribbon';
 import {flyoverSupportIndex} from './flyover-collision';
 import {planRoadBents,flyoverStyle,flyoverFinish,flyoverDetailStations,type RoadSolid} from './road-bents';
@@ -366,7 +366,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    let color=concreteColors.get(value);if(!color){color=new T.Color(value);concreteColors.set(value,color);}
    quad(a,b,c,d,color);
   };
-  const capStone=new T.Color(0xb9b2a7),jointShade=new T.Color(0x535653),scupper=new T.Color(0x55564e),reflector=new T.Color(0xd7b15b);
+  const domlurRail=new T.Color(0x4e666e),capStone=new T.Color(0xb9b2a7),jointShade=new T.Color(0x535653),scupper=new T.Color(0x55564e),reflector=new T.Color(0xd7b15b);
   const localGrades=nearby.flatMap(q=>q.structures.filter(roadBridge));
   const railwayConflict=(x:number,z:number,pad:number,lo:number,hi:number)=>{
    if(hi<2.1)return false;
@@ -463,18 +463,37 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
      for(const side of [-1,1]){
       const k=side*width, aEdge=at(false,k), bEdge=at(true,k);
       quad(aEdge,bEdge,at(true,side*to.web,to.bottom),at(false,side*from.web,from.bottom),fascia);
-      if((from.parapet>.04||to.parapet>.04)&&
-        !onBridgeSeam(seams,(aEdge[0]+bEdge[0])*.5,(aEdge[2]+bEdge[2])*.5,(ny+nz)*.5)){
-       const ja=Math.max(0,from.parapet-.095),jb=Math.max(0,to.parapet-.095);
-       const ka=k+side*.15,kb=k+side*.15;
-       quad(at(false,k,.034),at(true,k,.034),at(true,k,jb+.034),at(false,k,ja+.034),tone);
-       quad(at(false,ka,-.035),at(true,kb,-.035),at(true,kb,to.parapet+.034),at(false,ka,from.parapet+.034),fascia);
-       quad(at(false,k,ja+.034),at(true,k,jb+.034),at(true,k+side*to.cap,to.parapet+.034),at(false,k+side*from.cap,from.parapet+.034),capStone);
-       // Reflective inserts and drain mouths are flush with the inside
-       // parapet. Real road widths and collision are unchanged.
-       if(Math.min(ja,jb)>.46)for(const u of flyoverDetailStations(a,b,7.4)){
-        const l=Math.max(0,u-.116/n),r=Math.min(1,u+.116/n),inner=k-side*.008;
-        if(r-l<.014)continue;
+      if(from.parapet>.04||to.parapet>.04)for(const [begin,end] of bridgeParapetRuns(seams,aEdge,bEdge)){
+       const mix=(a:number,b:number,u:number)=>a+(b-a)*u;
+       const edgeHeight=(u:number)=>mix(from.parapet,to.parapet,u);
+       const wallY=(u:number)=>edgeHeight(u)*(style==='domlur'?.36:1),cap=(u:number)=>mix(from.cap,to.cap,u);
+       const inside=(u:number)=>sample(u,k,Math.max(0,wallY(u)-.095)+.034);
+       const outer=(u:number)=>sample(u,k+side*cap(u),wallY(u)+.034);
+       const base=(u:number)=>sample(u,k+side*cap(u),-.035);
+       quad(sample(begin,k,.034),sample(end,k,.034),inside(end),inside(begin),tone);
+       quad(base(begin),base(end),outer(end),outer(begin),fascia);
+       quad(inside(begin),inside(end),outer(end),outer(begin),capStone);
+       // Close exposed barrier ends where a same-level branch joins.
+       for(const u of [begin,end])if(u>0&&u<1)
+        quad(sample(u,k,.034),base(u),outer(u),inside(u),fascia);
+       if(style==='domlur'){
+        // The Domlur curb carries open metal rails, not a full-height
+        // expressway parapet. Keep rails outside the existing deck width.
+        const railAt=(u:number)=>k+side*cap(u)*.65;
+        for(const height of [.67,1]){
+         const p=(u:number,lift:number)=>sample(u,railAt(u),.034+edgeHeight(u)*height+lift);
+         quad(p(begin,-.026),p(end,-.026),p(end,.026),p(begin,.026),domlurRail);
+        }
+        if(Math.min(edgeHeight(begin),edgeHeight(end))>.4)for(const u of flyoverDetailStations(a,b,2.8)){
+         const l=u-.035/n,r=u+.035/n;
+         if(l<begin||r>end)continue;
+         quad(sample(l,railAt(l),wallY(l)+.034),sample(r,railAt(r),wallY(r)+.034),
+          sample(r,railAt(r),edgeHeight(r)+.06),sample(l,railAt(l),edgeHeight(l)+.06),domlurRail);
+        }
+       }
+       if(Math.min(wallY(begin),wallY(end))>.555)for(const u of flyoverDetailStations(a,b,7.4)){
+        const l=u-.116/n,r=u+.116/n,inner=k-side*.008;
+        if(l<begin||r>end||r-l<.014)continue;
         quad(sample(l,inner,.43),sample(r,inner,.43),sample(r,inner,.49),sample(l,inner,.49),reflector);
         quad(sample(l,inner,.047),sample(r,inner,.047),sample(r,inner,.118),sample(l,inner,.118),scupper);
        }
