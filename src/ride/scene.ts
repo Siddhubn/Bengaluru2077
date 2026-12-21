@@ -1,3 +1,4 @@
+import {addCivicExteriorSigns,civicExteriorTile,civicRoofReplaced,civicShellMaterial} from './civic-exteriors';
 import {drawKrPuramLandmark,krPuramCableSpan,preserveKrPuramRailClearance,silkBoardCrosshead,silkBoardRoad,silkBoardDisplayHeight,silkBoardHighRamp} from './flyover-landmarks';
 import {bridgeSection,roadBridge,bridgeSeamNeighbors,bridgeParapetRuns} from './road-viaduct';
 import {deckEdgeFrames,deckEdgePoint} from './road-deck-ribbon';
@@ -228,7 +229,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  }
  if(!city)addRoads(world.roads,cell);
  function addBuilding(b:Sector['buildings'][number],batch?:ExteriorBatch){
-  if(city&&(b.sourceType??'way')==='way'&&elevatedMetroStationWays.has(b.id))return;
+  if(city&&(b.sourceType??'way')==='way'&&(elevatedMetroStationWays.has(b.id)||civicRoofReplaced(b.id)))return;
   if(b.parentId===5284317&&[5518183,5518184,5519270,371511883].includes(b.id))return;
   const rings=b.rings.filter(r=>r.length>=3).map(closedRing);
   if(!rings.length || (b.kind==='train_station' && coversSurfaceStreet(rings,world.roads)))return;
@@ -238,7 +239,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const c=batch??cell(...(origin??[ctr[0],ctr[1]])), y=heightAt(ctr[0],ctr[1]), h=Math.max(.5,Math.min(dimensions.height,350));
   const floor=y+Math.max(b.part?0:-1,Math.min(dimensions.minHeight??(b.part?0:-1),h-.12));
   const {wall,roof,style}=facade(b);
-  const curated=landmarkMaterial(b.id,b.parentId);
+  const curated=landmarkMaterial(b.id,b.parentId)??(city&&(b.sourceType??'way')==='way'?civicShellMaterial(b.id):null);
   if(curated){wall.setHex(curated.wall);roof.setHex(curated.roof);}
   if(!batch&&!b.part&&hasLandmarkFacade(b.id)){
    const detailMesh=buildLandmarkFacade(b.id,rings[0],ctr[0],y,ctr[1],h);
@@ -632,6 +633,12 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   for(const n of stations.positions)line.s.push(n);
   for(const n of stations.colors)line.sc.push(n);
   addMetroStationSigns(group,stations.signs);
+  const civic=civicExteriorTile(t.id,(x,z)=>city?.groundStatus(x,z)==='loaded'&&!city.isDrivable(x,z,-.64)&&!city.waterAt(x,z));
+  if(civic.positions.length){
+   group.add(mesh(civic.positions,concreteMaterial,civic.colors));
+   addCivicExteriorSigns(group,civic.signs);
+   group.userData.civic={roofs:civic.roofs,shells:civic.shells};
+  }
   stationTiles.set(t.id,{bodies:stations.bodies,entrances:stations.entrances});
   if(humps.asphalt.length){
    const asphalt=new T.Color(0x53534d);
@@ -684,6 +691,9 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   canvas.dataset.cityCrossings=String(crossings);canvas.dataset.cityFootpaths=String(footpaths);canvas.dataset.cityDividers=String(barriers+[...district.values()].reduce((n,d)=>n+d.tile.form.medians.length,0));
   const activeStations=[...stationTiles].filter(([id])=>district.get(id)?.group.visible).map(([,s])=>s);
   canvas.dataset.cityMetroStations=String(activeStations.reduce((sum,s)=>sum+s.bodies,0));
+  const civics=[...district.values()].filter(d=>d.group.visible).map(d=>d.group.userData.civic as {roofs:number;shells:number}|undefined);
+  canvas.dataset.cityCivicRoofs=String(civics.reduce((sum,s)=>sum+(s?.roofs??0),0));
+  canvas.dataset.cityCivicExteriors=String(civics.reduce((sum,s)=>sum+(s?.shells??0),0));
   canvas.dataset.cityMetroEntrances=String(activeStations.reduce((sum,s)=>sum+s.entrances,0));
   canvas.dataset.cityJunctions=String([...district.values()].reduce((n,d)=>n+d.tile.form.junctions.length,0));
   canvas.dataset.metroPiers=String([...district.values()].reduce((n,d)=>n+d.tile.metro.reduce((a,p)=>a+p.columns.length,0),0));

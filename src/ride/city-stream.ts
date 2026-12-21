@@ -343,6 +343,15 @@ export const cityLandmarks:RideLandmark[]=SEEDS.map(([id,name,nameKn,lat,lon])=>
  const scale=Math.PI*6371008.8/180;
  return {id,name,nameKn,x:(lon-77.5946)*scale*Math.cos(12.9716*Math.PI/180),z:(12.9716-lat)*scale,heading:0,nodeId:0,wayId:0,road:name,clearRun:0};
 });
+// Actual surface-road approaches. Do not spawn in platforms or rail yards.
+cityLandmarks.push(
+ {id:'kr-market',name:'KR Market · heritage frontage',nameKn:'ಕೃಷ್ಣರಾಜೇಂದ್ರ ಮಾರುಕಟ್ಟೆ',
+  x:-2040,z:740.88,heading:1.10,nodeId:0,wayId:358326661,road:'City Market frontage',clearRun:32},
+ {id:'kr-market-bus',name:'KR Market · SJP Road bus terminus',nameKn:'ಕೃಷ್ಣರಾಜೇಂದ್ರ ಮಾರುಕಟ್ಟೆ ಬಸ್ ನಿಲ್ದಾಣ',
+  x:-1889,z:798.81,heading:1.81,nodeId:0,wayId:36897684,road:'SJP Road',clearRun:38},
+ {id:'majestic-rail',name:'Majestic · KSR Bengaluru entrance',nameKn:'ಕ್ರಾಂತಿವೀರ ಸಂಗೊಳ್ಳಿ ರಾಯಣ್ಣ ರೈಲ್ವೆ ನಿಲ್ದಾಣ',
+  x:-2577.88,z:-641.4,heading:3.11,nodeId:0,wayId:454013131,road:'Gubbi Thotadappa Road',clearRun:45},
+);
 // Fourth Cross Road approaches the mapped station from its street-facing side.
 cityLandmarks.push({id:'indiranagar-station-front',name:'Indiranagar · Metro station approach',nameKn:'ಇಂದಿರಾನಗರ ಮೆಟ್ರೋ',
  x:4796.70,z:-716,heading:-.04,nodeId:0,wayId:59358759,road:'4th Cross Road',clearRun:25});
