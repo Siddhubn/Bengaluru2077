@@ -1,0 +1,62 @@
+import {createHash,timingSafeEqual} from 'node:crypto';
+export const DAY=86_400_000, MAX_SUBSCRIPTIONS=250;
+export type Subscription={endpoint:string;keys:{p256dh:string;auth:string}};
+export type Entry={subscription:Subscription;consentAt:number;lastVisit:number;lastSent:number;reminders:number};
+export type State=Record<string,Entry>;
+const validKey=(value:unknown,length:number)=>typeof value==='string'&&/^[A-Za-z0-9_-]+$/.test(value)&&Buffer.from(value,'base64url').length===length&&Buffer.from(value,'base64url').toString('base64url')===value;
+const allowedHost=(host:string)=>host==='fcm.googleapis.com'||host==='android.googleapis.com'||host==='updates.push.services.mozilla.com'||host.endsWith('.push.services.mozilla.com')||host==='web.push.apple.com'||host.endsWith('.push.apple.com')||host.endsWith('.notify.windows.com')||host.endsWith('.push.microsoft.com');
+export function parseSubscription(value:unknown):Subscription|null{
+ if(!value||typeof value!=='object')return null;
+ const v=value as Partial<Subscription>;
+ if(typeof v.endpoint!=='string'||v.endpoint.length>2048||!v.keys||!validKey(v.keys.p256dh,65)||!validKey(v.keys.auth,16))return null;
+ try{const u=new URL(v.endpoint);if(u.protocol!=='https:'||u.username||u.password||u.port&&u.port!=='443'||u.hash||!allowedHost(u.hostname)||u.pathname==='/')return null}catch{return null}
+ return {endpoint:v.endpoint,keys:{p256dh:v.keys.p256dh,auth:v.keys.auth}};
+}
+export const subscriptionId=(s:Subscription)=>createHash('sha256').update(s.endpoint).digest('hex');
+const sameKeys=(a:Subscription,b:Subscription)=>a.endpoint===b.endpoint&&a.keys.auth===b.keys.auth&&a.keys.p256dh===b.keys.p256dh;
+export function changeSubscription(state:State,action:string,sub:Subscription,now:number){
+ const id=subscriptionId(sub),old=state[id];
+ if(action==='disable'){
+  if(old&&sameKeys(old.subscription,sub)){delete state[id];return {active:false,changed:true}}
+  return {active:false,changed:false}
+ }
+ if(action==='visit'){
+  if(!old||!sameKeys(old.subscription,sub))return {active:false,changed:false};
+  if(now-old.lastVisit<DAY)return {active:true,changed:false};
+  state[id]={...old,lastVisit:now,reminders:0};return {active:true,changed:true};
+ }
+ if(action!=='enable')throw Error('Invalid action');
+ if(old&&sameKeys(old.subscription,sub))return {active:true,changed:false};
+ // A new explicit consent is the only path that creates a record.
+ if(!old&&Object.keys(state).length>=MAX_SUBSCRIPTIONS)throw Error('Capacity');
+ state[id]={subscription:sub,consentAt:now,lastVisit:now,lastSent:0,reminders:0};
+ return {active:true,changed:true};
+}
+export const due=(e:Entry,now:number)=>now-e.lastVisit>=3*DAY&&now-e.lastVisit<90*DAY&&e.reminders<2&&(!e.lastSent||now-e.lastSent>=7*DAY);
+const ideas=[
+ {body:'Take the lakeside route past Hebbal. Bengaluru is waiting.',url:'/play?start=hebbal-lake'},
+ {body:'Explore the bustling streets around KR Market on your next ride.',url:'/play?start=kr-market'},
+ {body:'A ride through Palace Grounds and its leafy avenues awaits.',url:'/play?start=palace-grounds'},
+ {body:'Cruise past Windsor Bridge and Bangalore Golf Club.',url:'/play?start=golf-club'},
+ {body:'Pick up the city ride near Indiranagar Metro.',url:'/play?start=indiranagar-metro'},
+ {body:'Explore the streets and bus terminals of Majestic.',url:'/play?start=majestic'},
+];
+export function claimDue(state:State,now:number,limit=25){
+ const claimed:{id:string;entry:Entry;payload:{title:string;body:string;url:string;tag:string}}[]=[];
+ let changed=false;
+ for(const [id,e] of Object.entries(state)){
+  if(now-e.lastVisit>=90*DAY){delete state[id];changed=true;continue}
+  if(claimed.length>=limit||!due(e,now))continue;
+  // Reserve before delivery. Concurrent cron invocations or retries never
+  // repeat a notification, even when a provider times out after accepting.
+  const idea=ideas[(parseInt(id.slice(0,4),16)+e.reminders)%ideas.length];
+  state[id]={...e,lastSent:now,reminders:e.reminders+1};changed=true;
+  claimed.push({id,entry:state[id],payload:{title:'namooru-RCB · Your next ride',...idea,tag:'namooru-ride-reminder'}});
+ }
+ return {claimed,changed};
+}
+export function authorizedCron(header:string|null,secret:string|undefined){
+ if(!secret||secret.length<32||!header)return false;
+ const a=Buffer.from(header),b=Buffer.from('Bearer '+secret);
+ return a.length===b.length&&timingSafeEqual(a,b);
+}

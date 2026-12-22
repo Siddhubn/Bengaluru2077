@@ -1,11 +1,14 @@
 import {NextResponse,type NextRequest} from 'next/server';
 import {isPublicInstallFile} from './pwa/public-files';
+import {authorizedCron} from './pwa/push/policy';
 import {accessCookie,accessEnabled,getAccessKeys,privateHeaders,safeAccessNext,verifyAccessSession} from './auth/site-access';
 
 export function proxy(request:NextRequest){
  const path=request.nextUrl.pathname;
  if(path==='/access'||path==='/access/')return NextResponse.next();
  if(isPublicInstallFile(path,request.method))return NextResponse.next();
+ // The exact scheduler route has separate bearer authorization, never a game session bypass.
+ if(path==='/api/game-notifications/cron'&&request.method==='GET'&&authorizedCron(request.headers.get('authorization'),process.env.CRON_SECRET))return NextResponse.next();
  if(!accessEnabled())return NextResponse.next();
  const keys=getAccessKeys();
  const secure=request.nextUrl.protocol==='https:'||process.env.VERCEL==='1';
