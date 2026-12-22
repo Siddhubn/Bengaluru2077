@@ -188,3 +188,5 @@ input[type="range"] { width: 100%; margin: 1px 0; }
 button:disabled, select:disabled, input:disabled{opacity:.5;cursor:not-allowed}
 .mode-legend{font:11px/1.35 var(--mono);color:#a5b9ba;margin:0;padding:1px 12px 10px}
 .measuring .map-pin{pointer-events:none}
+
+.export-status{color:var(--quiet);font:10px/1.35 var(--mono);margin-top:3px;white-space:normal;overflow-wrap:anywhere}

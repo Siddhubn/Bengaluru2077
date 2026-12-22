@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#080c11">
   <meta name="description" content="Explore Bengaluru from above in an interactive 3D atlas built on OpenStreetMap.">
   <title>namooru-RCB · City Signal</title>
-  <link rel="stylesheet" href="./atlas.css">
-  <link rel="stylesheet" href="./signal.css">
+  <link rel="stylesheet" href="./atlas.css?v=export1">
+  <link rel="stylesheet" href="./signal.css?v=export1">
   <link rel="stylesheet" href="./twin.css">
   <meta property="og:title" content="namooru-RCB | City Signal &amp; Interactive Atlas">
   <meta property="og:description" content="A real-time city film and interactive 3D exploration of Bengaluru, grounded in OpenStreetMap.">
@@ -25,11 +25,11 @@
       <span class="mark" aria-hidden="true"><svg viewBox="0 0 36 36"><path d="M9 20 18 14 27 20 18 26zM9 14l9-6 9 6-9 6zM9 26l9 6 9-6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span>
       <div class="wordmark"><h1>namooru<span>-RCB</span></h1><div class="identity-sub">ಬೆಂಗಳೂರು <span></span> CITY ATLAS</div></div>
     </div>
-    <div class="top-status"><span class="status-light" aria-hidden="true"></span><p id="status" role="status">Opening the city atlas…</p></div>
+    <div class="top-status"><span class="status-light" aria-hidden="true"></span><div><p id="status" role="status">Opening the city atlas…</p><p id="postcard-export-status" class="export-status" role="status">Preparing the first rendered image…</p></div></div>
     <div class="top-actions">
       <button id="signal-open" type="button" class="icontext signal-launch">City Signal</button>
       <button id="share" type="button" class="icontext" title="Copy a link to the current view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12h8m-5-4 2-2a4 4 0 0 1 6 6l-2 2m-4 2-2 2a4 4 0 0 1-6-6l2-2"/></svg><span>Share</span></button>
-      <button id="postcard" type="button" class="icontext primary" title="Download an attributed image of this view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Postcard</span></button>
+      <button id="postcard" type="button" disabled aria-describedby="postcard-export-status" class="icontext primary" title="Download an attributed image of this view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Postcard</span></button>
     </div>
   </header>
   <main class="frame">
@@ -52,7 +52,8 @@
         <p class="signal-caption" id="signal-caption">Preparing the selected map sector.</p>
         <div class="signal-console" role="group" aria-label="Film controls">
           <div class="signal-track"><span id="signal-clock">0:00 / 2:05</span><input id="signal-time" type="range" min="0" max="125" step=".05" value="0" aria-label="Film timeline"><span id="signal-state" role="status">Paused</span><button id="signal-retry" type="button" hidden>Retry tile</button></div>
-          <div class="signal-buttons"><button id="signal-play" type="button" aria-pressed="false" class="sig-primary">Play</button><button id="signal-prev" type="button" aria-label="Previous chapter">←</button><button id="signal-next" type="button" aria-label="Next chapter">→</button><button id="signal-replay" type="button">Restart</button><div id="signal-chapters" role="group" aria-label="Jump to a chapter"></div><button id="signal-clear" type="button" aria-pressed="false">Clean FX</button><button id="signal-hud" type="button" aria-pressed="false">HUD</button><button id="signal-frame" type="button" title="Download attributed postcard">Frame</button><button id="signal-fullscreen" type="button" aria-label="Toggle fullscreen">⛶</button><button id="signal-explore" type="button">Explore ↗</button></div>
+          <div class="signal-buttons"><button id="signal-play" type="button" aria-pressed="false" class="sig-primary">Play</button><button id="signal-prev" type="button" aria-label="Previous chapter">←</button><button id="signal-next" type="button" aria-label="Next chapter">→</button><button id="signal-replay" type="button">Restart</button><div id="signal-chapters" role="group" aria-label="Jump to a chapter"></div><button id="signal-clear" type="button" aria-pressed="false">Clean FX</button><button id="signal-hud" type="button" aria-pressed="false">HUD</button><button id="signal-frame" type="button" disabled aria-describedby="signal-export-status" title="Download attributed postcard">Frame</button><button id="signal-fullscreen" type="button" aria-label="Toggle fullscreen">⛶</button><button id="signal-explore" type="button">Explore ↗</button></div>
+          <p id="signal-export-status" class="export-status" role="status">Preparing the first rendered image…</p>
         </div>
       </section>
       <div class="scene-cross" aria-hidden="true"><span></span><span></span></div>
@@ -63,7 +64,7 @@
       </div>
       <section id="fallback" class="fallback panel" hidden aria-labelledby="fallback-title">
         <div class="eyebrow">RENDERER OFFLINE</div><h2 id="fallback-title">The 3D view is unavailable.</h2>
-        <p id="fallback-reason">This atlas needs a browser with WebGL 2.</p>
+        <p id="fallback-reason" role="status">This atlas needs a browser with WebGL 2.</p>
         <p><a href="./signal-clip.mp4">Watch a brief City Signal excerpt ↗</a></p>
         <a href="https://www.openstreetmap.org/#map=13/12.972/77.595" target="_blank" rel="noopener noreferrer">Explore Bengaluru on OpenStreetMap ↗</a>
       </section>
@@ -213,6 +214,6 @@
     <p class="telemetry-note">OSM SNAPSHOT <time id="snapshot-date">2026-12-18</time> <button id="retry" type="button" hidden>Retry map</button></p>
   </footer>
   <noscript><p class="noscript">Enable JavaScript to explore this 3D atlas, or <a href="https://www.openstreetmap.org/#map=13/12.972/77.595">open Bengaluru on OpenStreetMap</a>.</p></noscript>
-  <script type="module" src="./main.js?v=detail3"></script>
+  <script type="module" src="./main.js?v=export1"></script>
 </body>
 </html>

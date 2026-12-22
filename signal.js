@@ -108,7 +108,7 @@ export function createCitySignal({camera,orbit,shared,request,ready,failed,retry
    request(wanted());
    const err=wait&&failed(chapter.tile);
    if(lastWaiting!==wait||err!==networkError){lastWaiting=wait;waiting=wait;networkError=err;playbackState();}
-   if(wait){last=now;return {active,waiting,refresh:false};}
+   if(wait){last=now;return {active,waiting,failed:err,refresh:false};}
    if(playing&&last)time=clamp(time+Math.min(.65,now-last),0,DURATION);
    last=now;
    if(time>=DURATION&&playing){playing=false;playbackState();}
@@ -139,7 +139,11 @@ export function createCitySignal({camera,orbit,shared,request,ready,failed,retry
    timeline.value=time.toFixed(2);timeline.setAttribute('aria-valuetext',timeLabel(time)+' · '+s.title);
    el('signal-clock').textContent=timeLabel(time)+' / '+timeLabel(DURATION);
    root.style.setProperty('--signal-cut',String(quiet?0:transition*.11));
-   return {...state,active,waiting:false,refresh:true};
+   // A playing sequence may cross into the next chapter on this tick. Its
+   // existing playback behavior is unchanged, but do not export before the
+   // chosen chapter's mapped sector is available.
+   const exportWaiting=!ready(s.tile);
+   return {...state,active,waiting:false,exportWaiting,exportFailed:exportWaiting&&failed(s.tile),refresh:true};
  }
  el('signal-watch').onclick=()=>enter(true);
  el('signal-open').onclick=()=>enter(true);
