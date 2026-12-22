@@ -1,5 +1,6 @@
 import { addTwoWheelerFittings, addTwoWheelerWheel, type TwoWheelerStyle } from './traffic-two-wheeler-art';
 import * as T from 'three';
+import {roadsterSpec} from './roadster-dynamics';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 export type VehicleKind='bus'|'bus-ac'|'hatchback'|'suv'|'auto'|'scooter'|'motorcycle';
@@ -787,17 +788,17 @@ export function createVehicleShadow(){
  return {geometry:new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),material,texture};
 }
 
-/** Player bike: Indian compact roadster proportions, original geometry.
+/** Player bike: Hero Xtreme 200R Sports Red reference proportions, original geometry.
  * Front is -Z, matching the existing chase camera and physics coordinates. */
 export function createPlayerMotorcycle(){
  const root=new T.Group(),front=new T.Group(),rear=new T.Group();
- root.name='Bengaluru 350 roadster';front.name='Steering and front suspension';rear.name='Rear suspension';
+ root.name='Hero Xtreme 200R · Sports Red';front.name='Steering and front suspension';rear.name='Rear suspension';
  const finish=new T.MeshStandardMaterial({vertexColors:true,roughness:.71,metalness:.13});
- const paint=new T.MeshPhysicalMaterial({color:'#f0c046',roughness:.33,metalness:.33,clearcoat:.68,clearcoatRoughness:.20});
+ const paint=new T.MeshPhysicalMaterial({color:roadsterSpec.paint,roughness:.33,metalness:.33,clearcoat:.68,clearcoatRoughness:.20,side:T.DoubleSide});
  const metal=new T.MeshStandardMaterial({vertexColors:true,roughness:.38,metalness:.45});
- const lamp=new T.MeshStandardMaterial({color:0xffeeca,emissive:0xffcf95,emissiveIntensity:1.26,roughness:.35});
- const tail=new T.MeshStandardMaterial({color:0xe64828,emissive:0xf32716,emissiveIntensity:.7});
- const body=new Parts(),machined=new Parts(),panels=new Parts(),lens=new Parts(),rearLamp=new Parts(),fork=new Parts(),satellite=new Parts();
+ const lamp=new T.MeshStandardMaterial({color:0xeae6dd,emissive:0xffe3b5,emissiveIntensity:.54,roughness:.35,side:T.DoubleSide});
+ const tail=new T.MeshStandardMaterial({color:0xe64828,emissive:0xf32716,emissiveIntensity:.7,side:T.DoubleSide});
+ const body=new Parts(),machined=new Parts(),panels=new Parts(),lens=new Parts(),rearLamp=new Parts(),fork=new Parts(),frontPaint=new Parts(),satellite=new Parts();
  const allMetal=0x87939a,cast=0x525b62,bikeDark=0x252931;
  // Split finishes on the same batches: anodized controls, satin engine,
  // polished fasteners and painted shell, without adding per-part draw calls.
@@ -812,24 +813,35 @@ export function createPlayerMotorcycle(){
    parts.panel(color,p(-width/2,u),p(-width/2,v),p(width/2,v),p(width/2,u));
   }
  };
- // Original loft from the Hunter reference silhouette. A two-tone side
+ // Original angular tank loft from the Xtreme 200R silhouette. A two-tone side
  // treatment stays visible behind the rider and does not bake a photo.
  const tankSections=[
-  [-.594,.078,.070,.252],[-.526,.157,.138,.259],[-.419,.218,.182,.267],
-  [-.274,.244,.202,.266],[-.119,.222,.179,.252],[.015,.157,.133,.231],[.121,.081,.064,.205],
+  [-.516,.075,.052,.083],[-.456,.157,.112,.102],[-.363,.213,.154,.086],
+  [-.241,.218,.159,.081],[-.100,.190,.136,.055],[.015,.140,.094,.014],[.121,.081,.049,-.012],
  ] as const;
  const tankPoint=(z:number,angle:number,scale=1):P=>{
   let index=tankSections.findIndex(p=>p[0]>=z);if(index<0)index=tankSections.length-1;
   const t=tankSections[Math.max(0,index-1)],u=tankSections[index],q=t[0]===u[0]?0:(z-t[0])/(u[0]-t[0]);
   return [Math.cos(angle)*(t[1]+(u[1]-t[1])*q)*scale,t[3]+(u[3]-t[3])*q+Math.sin(angle)*(t[2]+(u[2]-t[2])*q)*scale,z];
  };
- for(let j=1;j<tankSections.length;j++){
-  const z=tankSections[j-1][0],next=tankSections[j][0];
-  for(let i=0;i<24;i++){
-   const angle=i*Math.PI/12,n=(i+1)*Math.PI/12;
-   panels.panel(0xffffff,tankPoint(z,angle),tankPoint(z,n),tankPoint(next,n),tankPoint(next,angle));
+ // A closed indexed loft shares vertex normals so the paint has a continuous
+ // highlight. Only the smaller graphic panels use faceted surfaces.
+ const loft=(parts:Parts,color:number,sections:readonly (readonly [number,number,number,number])[],segments=24)=>{
+  const vertices:number[]=[],indices:number[]=[];
+  for(const [z,rx,ry,y] of sections)for(let i=0;i<segments;i++){
+   const a=i/segments*Math.PI*2;vertices.push(rx*Math.cos(a),y+ry*Math.sin(a),z);
   }
- }
+  for(let j=1;j<sections.length;j++)for(let i=0;i<segments;i++){
+   const a=(j-1)*segments+i,b=(j-1)*segments+(i+1)%segments,c=j*segments+(i+1)%segments,d=j*segments+i;
+   indices.push(a,b,c,a,c,d);
+  }
+  for(const e of [0,sections.length-1]){
+   const center=vertices.length/3,[z,, ,y]=sections[e];vertices.push(0,y,z);
+   for(let i=0;i<segments;i++){const a=e*segments+i,b=e*segments+(i+1)%segments;indices.push(center,e===0?b:a,e===0?a:b);}
+  }
+  const g=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(vertices,3));g.setIndex(indices);g.computeVertexNormals();parts.add(g,color);
+ };
+ loft(panels,0xffffff,tankSections);
  for(const side of [-1,1]){
   const p=(z:number,v:number,offset=1.06)=>tankPoint(z,side===1?v:Math.PI-v,offset);
   const strip=(z1:number,z2:number,t1:number,t2:number,b1:number,b2:number,c:number,offset=1.06)=>{
@@ -837,58 +849,79 @@ export function createPlayerMotorcycle(){
    if(side===1)body.panel(c,...front);else body.panel(c,front[3],front[2],front[1],front[0]);
   };
   for(let j=1;j<tankSections.length-1;j++){
-   const z=tankSections[j-1][0]+.004,next=tankSections[j][0]+.004;
-   strip(z,next,-.03,-.03,-.79,-.79,0x1b314a,1.036);
+   const z=tankSections[j-1][0]+.005,next=tankSections[j][0]+.005;
+   strip(z,next,.02,.02,-.89,-.89,0x141619,1.04);
   }
-  strip(-.456,-.118,-.33,-.44,-.65,-.72,0xc84a33,1.075);
-  for(let k=0;k<4;k++){
-   const z=-.444+k*.048;
-   strip(z,z+.025,.005,.005,-.27,-.27,0xe2e9e6,1.081);
+  // Bold silver slash above the black knee panel, with tapered rear point.
+  strip(-.453,-.108,.07,.30,-.12,.17,0x9fa5a8,1.075);
+  // Stylised original X-treme lettering follows the curved tank; no texture
+  // or manufacturer logo file is downloaded or embedded.
+  const strokes=[[[0,0,1,1],[0,1,1,0]],[[0,1,1,1],[.5,1,.5,0]],[[0,0,0,1],[0,1,.85,1],[.85,1,.85,.55],[.85,.55,0,.55],[.4,.55,1,0]],[[0,1,0,0],[0,1,1,1],[0,.5,.8,.5],[0,0,1,0]],[[0,0,0,1],[0,1,.5,.43],[.5,.43,1,1],[1,1,1,0]],[[0,1,0,0],[0,1,1,1],[0,.5,.8,.5],[0,0,1,0]]];
+  for(let g=0;g<strokes.length;g++)for(const [x0,y0,x1,y1] of strokes[g]){
+   const label=(x:number,y:number)=>{const z=(g*1.08+x+.23*y)*.047;return p(side===1?-.098-z:-.438+z,-.25+y*.60,1.072);};
+   const A=label(x0,y0),B=label(x1,y1);
+   body.bar(g===0?0xe4e9ea:0x171a1e,A,B,g===0?.007:.004,4);
   }
+  // Angular radiator/tank extensions are part of the naked-bike bodywork.
+  const tri=(parts:Parts,c:number,a:P,b:P,d:P)=>{
+   if(side===1)parts.panel(c,a,b,d,d);else parts.panel(c,d,b,a,a);
+  };
+  tri(panels,0xffffff,[side*.174,.175,-.46],[side*.223,.055,-.27],[side*.124,-.204,-.396]);
+  tri(panels,0xffffff,[side*.124,-.204,-.396],[side*.133,-.142,-.505],[side*.174,.175,-.46]);
+  tri(body,0x16191d,[side*.224,.050,-.264],[side*.181,-.145,-.172],[side*.126,-.205,-.397]);
+  tri(body,0xa4aaa9,[side*.226,.047,-.269],[side*.183,-.096,-.187],[side*.180,-.137,-.175]);
+  // Low black side shrouds and scarlet pointed tail flank.
+  const A:P=[side*.160,.018,.072],B:P=[side*.178,.025,.257],C:P=[side*.147,-.11,.371],D:P=[side*.135,-.157,.153];
+  if(side===1)body.panel(0x161a1e,A,B,C,D);else body.panel(0x161a1e,D,C,B,A);
+  const E:P=[side*.159,.037,.285],F:P=[side*.148,.047,.555],G:P=[side*.095,.024,.785],H:P=[side*.109,-.058,.610];
+  if(side===1)panels.panel(0xffffff,E,F,G,H);else panels.panel(0xffffff,H,G,F,E);
  }
- machined.add(new T.CylinderGeometry(.047,.047,.017,18),0xa2abaf,0,.461,-.245);
- body.add(new T.CylinderGeometry(.035,.035,.019,14),0x464f54,0,.466,-.245);
- body.box(0x9fa7a7,0,.476,-.245,.041,.005,.012);
- panels.bands(0xffffff,[[.057,.314,-.03,.493,.075],[.16,.366,-.075,.465,.087],[.20,.30,-.05,.38,.10]]);
+ machined.add(new T.CylinderGeometry(.047,.047,.017,18),0xa2abaf,0,.242,-.245);
+ body.add(new T.CylinderGeometry(.035,.035,.019,14),0x464f54,0,.247,-.245);
+ body.box(0x9fa7a7,0,.257,-.245,.041,.005,.012);
+ body.bands(0x242629,[[-.075,.260,.075,.740,.068],[.001,.312,.072,.774,.080],[.041,.271,.091,.760,.070]]);
  for(const s of [-1,1]){
-  body.ellipsoid(0x30383c,s*.221,.212,-.099,.045,.174,.351,16,8);
-  body.bar(0xb6afa0,[s*.235,.294,-.284],[s*.248,.278,-.154],.006,5);
-  body.bar(0xb6afa0,[s*.248,.278,-.154],[s*.240,.249,-.057],.006,5);
-  body.ellipsoid(0x111817,s*.203,.082,.355,.039,.121,.239,14,7);
-  body.box(0x8c9187,s*.225,.110,.323,.016,.015,.096,0,s*.03);
+  body.ellipsoid(0x191c20,s*.179,.068,-.099,.038,.113,.246,12,6);
+
+  body.ellipsoid(0x111817,s*.165,-.044,.355,.029,.108,.244,14,7);
+  body.box(0x8c9187,s*.171,-.065,.323,.016,.015,.096,0,s*.03);
   body.bar(bikeDark,[s*.136,.23,-.466],[s*.138,-.365,-.22],.027);
   body.bar(bikeDark,[s*.138,-.365,-.22],[s*.152,-.295,.42],.027);
-  body.bar(cast,[s*.114,-.327,.303],[s*.177,-.34,.657],.038);
-  body.bar(cast,[s*.154,.19,.443],[s*.178,-.33,.638],.031);
-  body.bar(allMetal,[s*.155,-.30,.632],[s*.151,.076,.492],.018);
-  const coil=[];
-  for(let j=0;j<=32;j++){
-   const t=j/32,w=t*2*Math.PI*6;
-   coil.push(new T.Vector3(s*.163+.032*Math.cos(w),.055-.345*t,.497+.139*t+.036*Math.sin(w)));
-  }
-  body.add(new T.TubeGeometry(new T.CatmullRomCurve3(coil),32,.009,5,false),brushed);
-  body.ellipsoid(darkAlloy,s*.166,.066,.497,.081,.037,.086,10,5);
+  body.box(cast,s*.132,-.355,.439,.045,.072,.467,-.07);
+  body.bar(0x333a3d,[s*.132,-.327,.227],[s*.132,-.38,.669],.027);
   body.bar(bikeDark,[s*.160,-.235,.251],[s*.266,-.231,.251],.016);
   body.box(0x888b87,s*.264,-.237,.262,.101,.025,.057);
-  body.bar(0x252929,[s*.11,.20,.48],[s*.152,.183,.735],.019);
+
  }
- // A sprung rear wheel sits beneath a separate tail cowl and mudguard.
- droppedArc(body,.367,.185,-.42,1.02,16,-.50,.67,0x2c3335);
- droppedArc(body,.371,.113,-.40,.95,14,-.50,.67,0x454c4d);
- body.bands(0x2c3031,[[.149,.269,.305,.73,.062],[.188,.351,.199,.712,.084],[.231,.328,.164,.680,.081]]);
- body.ellipsoid(bikeDark,0,.224,.384,.361,.128,.655,16,7);
- for(let j=0;j<8;j++){
-  const z=.184+j*.057,seatsY=.280+.007*Math.sin(j/7*Math.PI);
-  body.ellipsoid(j===4?0x414749:0x343b3e,0,seatsY,z,.274,.009,.021,7,3);
+ // Central monoshock: sprung linkage under the single stepped saddle.
+ body.bar(0x666d70,[0,.005,.274],[0,-.387,.494],.037,12);
+ body.bar(0xa0aaac,[0,-.248,.410],[0,-.410,.504],.020,12);
+ const mono=[];
+ for(let j=0;j<=42;j++){const t=j/42,a=t*Math.PI*14;mono.push(new T.Vector3(.050*Math.cos(a),-.040-.260*t,.303+.151*t+.045*Math.sin(a)));}
+ body.add(new T.TubeGeometry(new T.CatmullRomCurve3(mono),42,.009,6,false),0xb32125);
+ // Rear hugger, raised tail assembly, and textured single-piece stepped seat.
+ droppedArc(body,.337,.146,-.72,.80,16,-.513,.669,0x25292d);
+ body.bands(0x222629,[[-.095,.256,.090,.758,.065],[-.059,.305,.085,.741,.068],[-.031,.251,.125,.710,.065]]);
+ loft(body,0x272b2e,[
+  [.075,.068,.021,-.050],[.139,.125,.037,-.062],[.240,.145,.044,-.069],
+  [.331,.142,.053,-.051],[.455,.131,.075,-.009],[.580,.121,.073,.035],
+  [.699,.100,.046,.063],[.761,.043,.018,.066]
+ ],20);
+ // Tail trim supports the split passenger rails, with no floating pieces.
+ for(const side of [-1,1]){
+  body.bar(0x23262a,[side*.129,.008,.506],[side*.139,.105,.553],.013,7);
+  body.bar(0x23262a,[side*.139,.105,.553],[side*.116,.121,.716],.014,8);
+  body.bar(0x23262a,[side*.116,.121,.716],[side*.109,.041,.751],.012,7);
  }
- body.ellipsoid(cast,0,-.20,-.098,.354,.327,.392,12,6);
- body.ellipsoid(0x303739,0,-.108,-.23,.255,.37,.287,10,5);
+ body.ellipsoid(0x262a2d,0,-.265,-.100,.350,.282,.399,14,7);
+ loft(body,0x262a2d,[[-.335,.052,.025,-.505],[-.270,.126,.077,-.531],[-.025,.153,.083,-.548],[.115,.126,.061,-.531],[.174,.056,.029,-.492]],14);
+ body.ellipsoid(0x242729,0,-.160,-.233,.245,.298,.270,12,6);
  for(let j=0;j<8;j++){
-  body.box(j%2?0x7c898d:0x98a0a1,0,-.235+j*.032,-.224,.301,.010,.244,.07);
+  body.box(j%2?0x3e4649:0x687276,0,-.275+j*.029,-.224,.271,.009,.232,.07);
  }
  for(const sign of [-1,1]){
   body.add(new T.CylinderGeometry(.112,.108,.018,20).rotateZ(Math.PI/2),darkAlloy,sign*.169,-.205,-.084);
-  machined.add(new T.CylinderGeometry(.082,.077,.022,18).rotateZ(Math.PI/2),brushed,sign*.180,-.205,-.084);
+  machined.add(new T.CylinderGeometry(.082,.077,.022,18).rotateZ(Math.PI/2),0x55595c,sign*.180,-.205,-.084);
   for(let j=0;j<5;j++){
    const a=j*2*Math.PI/5;
    machined.add(new T.CylinderGeometry(.009,.009,.011,7).rotateZ(Math.PI/2),0x494f51,sign*.194,-.205+.068*Math.cos(a),-.084+.068*Math.sin(a));
@@ -919,26 +952,27 @@ export function createPlayerMotorcycle(){
   const z=.435+i*.055,t=(z-.385)/.344;
   body.box(0x222a2b,.278+t*.016,-.271+.039*t,z,.009,.017,.030,-.12);
  }
- body.box(bikeDark,0,-.011,.815,.253,.232,.044,-.28);
+ body.box(bikeDark,0,-.066,.818,.218,.163,.044,-.28);
  body.box(0xf0e8ce,0,-.14,.868,.158,.090,.011,-.23);
  body.box(0x324247,-.061,-.14,.876,.023,.075,.005,-.23);
  for(let i=0;i<5;i++){
   body.box(0x444b47,-.031+i*.019,-.126,.875,.012,.003,.002,-.23);
   body.box(0x444b47,-.031+i*.019,-.145,.871,.010,.003,.002,-.23);
  }
- body.box(0x9a4430,0,.030,.844,.193,.026,.021);
- body.box(0x313a42,0,.135,.812,.243,.083,.099);
- body.add(new T.CylinderGeometry(.066,.072,.061,18).rotateX(Math.PI/2),0x252a2b,0,.144,.839);
- machined.add(new T.TorusGeometry(.061,.006,5,18),0x797f7b,0,.144,.870);
- rearLamp.ellipsoid(0xffffff,0,.144,.875,.113,.113,.024,12,5);
- body.bar(0x9b2825,[-.045,.145,.889],[.045,.145,.889],.005,6);
- body.bar(0x2e3637,[-.154,.232,.735],[.154,.232,.735],.011,7);
+ body.bands(0x25292b,[[-.055,.216,.306,.810,.035],[.031,.249,.435,.825,.040],[.080,.219,.580,.803,.037]]);
+ for(const side of [-1,1]){
+  const a:P=[side*.117,.056,.567],b:P=[side*.119,-.022,.455],c:P=[side*.096,.011,.770],d:P=[side*.083,.067,.785];
+  if(side>0)panels.panel(0xffffff,a,b,c,d);else panels.panel(0xffffff,d,c,b,a);
+ }
+ rearLamp.panel(0xffffff,[-.111,.045,.835],[.111,.045,.835],[.104,.089,.797],[-.104,.089,.797]);
+ rearLamp.panel(0xffffff,[-.111,.045,.835],[-.070,.017,.818],[.070,.017,.818],[.111,.045,.835]);
+ body.bar(0x28292c,[-.090,.075,.812],[.090,.075,.812],.003,5);
+
  body.box(0x707874,0,-.097,.872,.161,.009,.022,-.23);
  for(const s of [-1,1]){
-  body.bar(bikeDark,[s*.089,.138,.79],[s*.216,.122,.824],.014);
-  body.ellipsoid(0xe69842,s*.216,.122,.828,.074,.049,.064,8,4);
-  body.add(new T.TorusGeometry(.025,.003,4,12).scale(1,.77,1),0x4b4c3b,s*.216,.122,.851);
-  body.bar(bikeDark,[s*.16,.247,.288],[s*.188,.237,.566],.012);
+  body.bar(bikeDark,[s*.066,-.077,.818],[s*.178,-.07,.852],.014);
+  body.ellipsoid(0xe69842,s*.178,-.07,.856,.068,.041,.060,8,4);
+  body.add(new T.TorusGeometry(.022,.003,4,12).scale(1,.77,1),0x4b4c3b,s*.178,-.07,.879);
   fork.bar(bikeDark,[s*.085,-.004,0],[s*.108,.424,.205],.030,9);
   fork.bar(0xb3c0c8,[s*.105,.201,.10],[s*.139,.829,.246],.021,10);
   fork.bar(0x414c50,[s*.086,.710,.22],[s*.301,.912,.258],.014);
@@ -953,47 +987,57 @@ export function createPlayerMotorcycle(){
   fork.bar(0x2f383b,[s*.126,.440,.184],[s*.092,.641,.196],.006,5);
   for(const dy of [.56,.657])fork.box(0x505858,s*.120,dy,.224,.073,.019,.059,0,0,s*.09);
  }
- fork.add(new T.CylinderGeometry(.116,.111,.108,24).rotateX(Math.PI/2),0x26292b,0,.715,.093);
- fork.add(new T.CylinderGeometry(.100,.100,.024,32).rotateX(Math.PI/2),0x344048,0,.715,.024);
- fork.add(new T.TorusGeometry(.106,.008,7,28),0x677171,0,.715,.014);
- // Round reflector with a thin daytime running ring, not four floating bulbs.
- fork.add(new T.CircleGeometry(.091,24).rotateY(Math.PI),0x526773,0,.715,.006);
- lens.add(new T.TorusGeometry(.084,.004,5,28),0xffffff,0,.715,-.002);
- lens.add(new T.CircleGeometry(.052,18).rotateY(Math.PI).scale(1,.55,1),0xf3e7cc,0,.713,-.006);
- fork.box(0x434b50,0,.716,-.009,.170,.009,.006);
- for(const t of [-.6,-.3,0,.3,.6]){
-  const y=.715+.071*t;
-  fork.bar(0x899197,[-.073*Math.sqrt(1-t*t),y,.001],[.073*Math.sqrt(1-t*t),y,.001],.0016,4);
+ // Xtreme angular halogen reflector with the two separate LED pilot lamps.
+ // Front axis -Z, local axle-relative heights.
+ const shellFront:P[]=[[-.104,.663,-.037],[-.138,.762,.004],[-.092,.826,.061],[.092,.826,.061],[.138,.762,.004],[.104,.663,-.037]];
+ const shellBack:P[]=shellFront.map(([x,y,z])=>[x*.83,y+.003,z+.145]);
+ for(let j=0;j<shellFront.length;j++){
+  const k=(j+1)%shellFront.length;
+  frontPaint.panel(0xffffff,shellFront[j],shellFront[k],shellBack[k],shellBack[j]);
+ }
+ // Black brow, lens and six reflector facets; face normals point forward.
+ const rim:P[]=[[-.094,.674,-.044],[-.118,.753,-.014],[-.073,.790,.016],[.073,.790,.016],[.118,.753,-.014],[.094,.674,-.044]];
+ for(let i=0;i<rim.length;i++){const j=(i+1)%rim.length;fork.panel(0x151b20,shellFront[i],shellFront[j],rim[j],rim[i]);}
+ const focus:P=[0,.736,-.059];
+ fork.panel(0x15191e,[-.092,.826,.061],[-.078,.910,.125],[.078,.910,.125],[.092,.826,.061]);
+ fork.panel(0x283238,[-.078,.910,.125],[-.092,.826,.061],[.092,.826,.061],[.078,.910,.125]);
+ for(let i=0;i<rim.length;i++){
+  const j=(i+1)%rim.length;lens.panel(i%2?0x9dabad:0xc6c8c1,rim[i],rim[j],focus,focus);
+ }
+ lens.ellipsoid(0xffffff,0,.731,-.063,.045,.036,.020,10,5);
+ for(const side of [-1,1]){
+  const a:P=[side*.115,.787,.024],b:P=[side*.061,.811,.044],c:P=[side*.047,.793,.018],d:P=[side*.106,.770,-.004];
+  if(side===1)lens.panel(0xffffff,a,b,c,d);else lens.panel(0xffffff,d,c,b,a);
  }
  // Caliper travels with the steering carrier, not with the spinning rotor.
  fork.box(0x646864,.081,.105,.056,.054,.087,.060,0,0,-.21);
  for(const yy of [.081,.121])disc(fork,.009,.012,.110,yy,.059,0xa0a39b,7);
- fork.add(new T.CylinderGeometry(.069,.064,.042,14),0x28404a,0,.91,.262,.17);
- fork.ellipsoid(0x334853,0,.91,.264,.113,.039,.104,14,8);
- fork.add(new T.CylinderGeometry(.042,.042,.028,18),0x3e494c,.095,.907,.283,.12);
- fork.box(0xadbbc0,-.017,.929,.266,.049,.004,.023);
- fork.box(0x546d72,-.010,.932,.272,.029,.005,.010);
+ fork.add(new T.CylinderGeometry(.066,.064,.033,24),0x22282e,-.045,.832,.245,.22);
+ fork.ellipsoid(0x4b5156,-.045,.850,.248,.107,.027,.100,16,8);
+ fork.box(0x26323a,.055,.840,.253,.098,.026,.078,.22);
+ fork.box(0xc2d4d2,.055,.854,.254,.076,.005,.049,.22);
+ fork.box(0x516b73,.055,.858,.260,.044,.004,.019,.22);
  // Slim curved front mudguard tracks the wheel rather than covering spokes.
  const fender=(x:number,r:number,i:number):P=>{
   const a=-.91+i*(1.68/18);return [x,Math.cos(a)*r,Math.sin(a)*r];
  };
  for(let segment=0;segment<18;segment++){
   for(let strip=0;strip<5;strip++){
-   const x=-.079+strip*.0316,next=x+.0316,r=.354-(Math.abs(strip-2)*.001);
-   fork.panel(strip===2?0x555d60:0x2c373c,
+   const x=-.079+strip*.0316,next=x+.0316,r=.325-(Math.abs(strip-2)*.001);
+   frontPaint.panel(0xffffff,
     fender(x,r,segment),fender(next,r,segment),fender(next,r,segment+1),fender(x,r,segment+1));
   }
  }
  for(const [i,holder] of [front,rear].entries()){
-  const wheel=new Parts(),w=i===0?.100:.136;
+  const wheel=new Parts(),w=i===0?.100:.130,radius=i===0?roadsterSpec.frontRadius:roadsterSpec.rearRadius;
   // Road tyre: pinched bead, flatter running surface and radiused shoulders.
   const tyre=[[.239,-.38],[.251,-.46],[.277,-.50],[.306,-.46],[.322,-.31],[.326,-.12],[.326,.12],[.322,.31],[.306,.46],[.277,.50],[.251,.46],[.239,.38]]
-   .map(([r,x])=>new T.Vector2(r,x*w));
+   .map(([r,x])=>new T.Vector2(r/0.326*radius,x*w));
   wheel.add(new T.LatheGeometry(tyre,28).rotateZ(-Math.PI/2),RUBBER);
   const rimProfile=[[.212,-.023],[.239,-.029],[.247,-.020],[.247,.020],[.239,.029],[.212,.023]]
-   .map(([r,x])=>new T.Vector2(r,x));
-  wheel.add(new T.LatheGeometry(rimProfile,26).rotateZ(-Math.PI/2),0x687982);
-  const tread=(u:number,t:number):P=>[u*w,.3269*Math.cos(t),.3269*Math.sin(t)];
+   .map(([r,x])=>new T.Vector2(r*.216/.247,x));
+  wheel.add(new T.LatheGeometry(rimProfile,26).rotateZ(-Math.PI/2),0x252a2e);
+  const tread=(u:number,t:number):P=>[u*w,(radius+.0009)*Math.cos(t),(radius+.0009)*Math.sin(t)];
   for(let j=0;j<16;j++){
    const t=j*Math.PI/8;
    for(const s of [-1,1]){
@@ -1002,16 +1046,16 @@ export function createPlayerMotorcycle(){
     if(s>0)wheel.panel(shade,A,B,C,D);else wheel.panel(shade,D,C,B,A);
    }
   }
-  wheel.add(new T.CylinderGeometry(.066,.066,w+.027,14).rotateZ(Math.PI/2),0x687581);
+  wheel.add(new T.CylinderGeometry(.066,.066,w+.027,14).rotateZ(Math.PI/2),0x414749);
   for(let j=0;j<5;j++){
    const a=(j*2*Math.PI/5)+.14,m=Math.sin(a),n=Math.cos(a);
-   const p=(r:number,d:number,x:number):P=>[x,m*r+n*d,n*r-m*d];
-   wheel.panel(0x657782,p(.05,-.016,-.007),p(.225,-.012,-.007),p(.223,.008,-.004),p(.075,.014,-.004));
-   wheel.panel(0x7e8c91,p(.075,.014,.009),p(.223,.008,.009),p(.225,-.012,.007),p(.05,-.016,.007));
+   const p=(r:number,d:number,x:number):P=>[x,m*r*.88+n*d,n*r*.88-m*d];
+   wheel.panel(0x34383b,p(.05,-.016,-.007),p(.225,-.012,-.007),p(.223,.008,-.004),p(.075,.014,-.004));
+   wheel.panel(0x50575d,p(.075,.014,.009),p(.223,.008,.009),p(.225,-.012,.007),p(.05,-.016,.007));
    wheel.bar(0x39454a,p(.05,0,0),p(.224,.005,0),.008,5);
   }
   const rotorSide=i===0?.057:.081;
-  wheel.add(new T.RingGeometry(.091,.139,28).rotateY(Math.sign(rotorSide)*Math.PI/2),0xa7ada9,rotorSide);
+  wheel.add(new T.RingGeometry(i===0?.091:.075,i===0?.138:.110,28).rotateY(Math.sign(rotorSide)*Math.PI/2),0x7b8383,rotorSide);
   // Carrier ribs and bolts preserve the gap between the hub and brake track.
   for(let j=0;j<5;j++){
    const a=j*Math.PI*2/5, c=Math.cos(a),d=Math.sin(a),x=rotorSide*.985;
@@ -1020,9 +1064,9 @@ export function createPlayerMotorcycle(){
   }
   for(let j=0;j<9;j++){
    const phase=j*Math.PI*2/9;
-   wheel.add(new T.CircleGeometry(.008,7).rotateY(Math.sign(rotorSide)*Math.PI/2),0x252d31,rotorSide*1.04,Math.cos(phase)*.115,Math.sin(phase)*.115);
+   wheel.add(new T.CircleGeometry(.008,7).rotateY(Math.sign(rotorSide)*Math.PI/2),0x252d31,rotorSide*1.04,Math.cos(phase)*(i===0?.115:.094),Math.sin(phase)*(i===0?.115:.094));
   }
-  wheel.add(new T.TorusGeometry(.249,.003,4,36).rotateY(Math.PI/2),0xb7b08b,Math.sign(rotorSide)*w*.59);
+  wheel.add(new T.TorusGeometry(.217,.0024,4,36).rotateY(Math.PI/2),0x383d40,Math.sign(rotorSide)*w*.59);
   disc(wheel,.075,.013,i===0?.062:.087,0,0,0x454f56,12);
   if(i){
    wheel.add(new T.RingGeometry(.079,.107,26).rotateY(-Math.PI/2),0x747c76,-.080);
@@ -1058,19 +1102,24 @@ export function createPlayerMotorcycle(){
   satellite.ellipsoid(0x879297,s*.147,.992,-.102,.030,.062,.083,10,6);
   satellite.bar(0x232a2d,[s*.177,.205,.284],[s*.222,.098,.29],.076);
  }
+ const riderGeo=satellite.build();riderGeo.translate(0,-.20,-.035);
  const engineTrim=new T.Mesh(machined.build(),metal);
  engineTrim.name='Brushed powertrain, fuel cap and tail bezel';
- root.add(new T.Mesh(body.build(),finish),new T.Mesh(panels.build(),paint),new T.Mesh(satellite.build(),finish),new T.Mesh(rearLamp.build(),tail),engineTrim,front,rear);
- root.userData.detail='roadster-close';
+ root.add(new T.Mesh(body.build(),finish),new T.Mesh(panels.build(),paint),new T.Mesh(riderGeo,finish),new T.Mesh(rearLamp.build(),tail),engineTrim,front,rear);
+ root.userData.detail='xtreme-200r-close';
+ root.userData.model='Hero Xtreme 200R';
 
- front.add(new T.Mesh(fork.build(),finish),new T.Mesh(lens.build(),lamp));
+ front.add(new T.Mesh(fork.build(),finish),new T.Mesh(lens.build(),lamp),new T.Mesh(frontPaint.build(),paint));
+ front.position.set(0,roadsterSpec.frontRadius-.82,-roadsterSpec.wheelbase/2);
+ rear.position.set(0,roadsterSpec.rearRadius-.82,roadsterSpec.wheelbase/2);
  const legs:T.Mesh[]=[];
  for(const s of [-1,1]){
   const leg=new Parts();
   leg.ellipsoid(0x273139,0,0,0,.146,.468,.160,11,7);
   leg.ellipsoid(0x1c242b,0,-.191,-.053,.128,.119,.273,10,6);
-  const mesh=new T.Mesh(leg.build(),finish);mesh.position.set(s*.219,.048,.24);mesh.rotation.x=-.58;
+  const mesh=new T.Mesh(leg.build(),finish);mesh.position.set(s*.219,-.112,.24);mesh.rotation.x=-.58;
   legs.push(mesh);root.add(mesh);
  }
- return {root,front,rear,wheels:[front.children[0],rear.children[0]] as [T.Group,T.Group],paint,tail,legs};
+ const headlightMount=new T.Object3D();headlightMount.position.set(0,.736,-.061);front.add(headlightMount);
+ return {root,front,rear,headlightMount,lamp,wheels:[front.children[0],rear.children[0]] as [T.Group,T.Group],paint,tail,legs};
 }

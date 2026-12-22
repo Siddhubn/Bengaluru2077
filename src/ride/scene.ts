@@ -46,6 +46,7 @@ import {createMetroTraffic,type MetroTrainPose} from './metro-traffic';
 import {medianFurniture,metroFurniture,type StreetFurniture} from './street-furniture';
 import {streetLife} from './street-life';
 import {createPlayerMotorcycle} from './vehicle-models';
+import {roadsterSpec} from './roadster-dynamics';
 import type {TrafficQuality} from './vehicle-lod';
 import type {Feature} from '../app/buildings/city-scene';
 export type Point = WorldPoint;
@@ -975,11 +976,11 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   }
   buildNearbyTiles(cx,cz,detail);
   const {x,y,z,heading}=p,s=Math.sin(heading),c=Math.cos(heading);if(heritage)heritage.visible=(lookAtBuilding?.x??p.x)<400&&(lookAtBuilding?.z??p.z)< -230;bike.root.position.set(x,y-(p.crashed?.36:0),z);bike.root.rotation.order='YXZ';bike.root.rotation.set(p.pitch,-heading,-p.lean);
-  bike.front.position.set(0,-.50+p.frontCompression*.35,-.70);bike.rear.position.set(0,-.50+p.rearCompression*.35,.67);bike.front.rotation.y=-p.steer;
-  for(const w of bike.wheels)w.rotation.x=-p.wheelAngle;
+  bike.front.position.set(0,roadsterSpec.frontRadius-.82+p.frontCompression*.35,-roadsterSpec.wheelbase/2);bike.rear.position.set(0,roadsterSpec.rearRadius-.82+p.rearCompression*.35,roadsterSpec.wheelbase/2);bike.front.rotation.y=-p.steer;
+  bike.wheels[0].rotation.x=-p.frontWheelAngle;bike.wheels[1].rotation.x=-p.wheelAngle;
   bike.legs.forEach((leg,i)=>{
    const stride=p.reversing?Math.sin(p.wheelAngle*2+i*Math.PI):0;
-   leg.position.y=p.reversing?-.25+Math.max(0,stride)*.12:.04;
+   leg.position.y=p.reversing?-.25+Math.max(0,stride)*.12:-.112;
    leg.position.z=.24+stride*.17;
    leg.rotation.x=p.reversing?-.16-stride*.43:-.58;
   });
