@@ -3,6 +3,7 @@ import {createHmac,randomBytes,scrypt,timingSafeEqual} from 'node:crypto';
 const ENABLED_IN_PROD=()=>process.env.NODE_ENV!=='development'||process.env.RIDE_ACCESS_REQUIRED==='1';
 const TTL_SECONDS=8*60*60;
 export const SESSION_TTL=TTL_SECONDS;
+const ENTRY_TTL=60;
 const b64=/^[A-Za-z0-9_-]+$/;
 const opts={N:32768,r:8,p:1,maxmem:96*1024*1024};
 export type AccessKeys={salt:Buffer;verifier:Buffer;signatureKey:Buffer};
@@ -55,7 +56,42 @@ export function safeAccessNext(value:string|null|undefined):string{
 
 export function accessCookie(secure:boolean){return secure?'__Host-namooru_access':'namooru_access_local';}
 export function writeSessionCookie(value:string,secure:boolean){
- return accessCookie(secure)+'='+value+'; Path=/; Max-Age='+SESSION_TTL+'; HttpOnly; SameSite=Lax'+(secure?'; Secure':'');
+ // Session cookie, not a persistent remember-me cookie. The signed expiry
+ // remains enforced server-side even if the browser restores its cookies.
+ return accessCookie(secure)+'='+value+'; Path=/; HttpOnly; SameSite=Lax'+(secure?'; Secure':'');
+}
+
+// A fresh top-level document must follow a successful passcode submission.
+ // Bind the short-lived handoff to both the session and exact redirect target.
+ // It is cleared by the first matching document response, not by asset fetches.
+const entrySignature=(exp:string,session:string,destination:string,key:Buffer)=>
+ createHmac('sha256',key).update('namooru-rcb:entry:v1\0').update(exp+'\0'+session+'\0'+destination).digest();
+export function mintAccessEntry(session:string,destination:string,keys:AccessKeys,now=Date.now()){
+ const exp=String(Math.floor(now/1000)+ENTRY_TTL);
+ return exp+'.'+entrySignature(exp,session,destination,keys.signatureKey).toString('base64url');
+}
+export function verifyAccessEntry(token:string|undefined,session:string,destination:string,keys:AccessKeys,now=Date.now()){
+ if(!token||token.length>80)return false;
+ const [exp,value,...extra]=token.split('.'),mac=readPart(value,32),clock=Math.floor(now/1000);
+ if(extra.length||!/^\d{10,13}$/.test(exp)||!mac||Number(exp)<=clock||Number(exp)-clock>ENTRY_TTL)return false;
+ return timingSafeEqual(mac,entrySignature(exp,session,destination,keys.signatureKey));
+}
+export function entryCookie(secure:boolean){return secure?'__Host-namooru_entry':'namooru_entry_local';}
+export function writeEntryCookie(value:string,secure:boolean){
+ return entryCookie(secure)+'='+value+'; Path=/; Max-Age='+(value?ENTRY_TTL:0)+'; HttpOnly; SameSite=Lax'+(secure?'; Secure':'');
+}
+
+/** Fetch metadata marks a real document navigation, not the live ride's API
+ * requests, Next client routing, or the already-authorized atlas iframe.
+ * Older clients without those headers still gate ordinary page requests. */
+export function isAccessDocumentVisit(path:string,method:string,headers:Headers){
+ if(method!=='GET'||path.startsWith('/api/')||path.startsWith('/_next/'))return false;
+ const dest=headers.get('sec-fetch-dest'),mode=headers.get('sec-fetch-mode');
+ if(dest==='document')return true;
+ if(dest)return false;
+ if(headers.get('rsc')==='1'||headers.has('next-router-prefetch'))return false;
+ if(mode)return mode==='navigate';
+ return path==='/'||['/play','/explore','/buildings','/cinematic'].includes(path.replace(/\/$/,''));
 }
 
 export function privateHeaders(type='text/html; charset=utf-8'){
