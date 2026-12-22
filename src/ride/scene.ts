@@ -50,7 +50,7 @@ import type {TrafficQuality} from './vehicle-lod';
 import type {Feature} from '../app/buildings/city-scene';
 export type Point = WorldPoint;
 export type Sector = RideWorld;
-export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:number,z:number)=>number,city?:CityStream,benchmark?:RideBenchmark){
+export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:number,z:number)=>number,city?:CityStream,benchmark?:RideBenchmark,onAccessExpired?:()=>void){
  const renderer=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
  const scene=new T.Scene();renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;
  const gl=renderer.getContext(), debug=gl.getExtension('WEBGL_debug_renderer_info');
@@ -281,6 +281,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  const manifest=validSceneryManifest(world.scenery)?world.scenery:undefined;
  let count=-1;
  const stream=manifest?createSceneryStream(manifest,{
+  onAccessExpired,
   ready:(tile,data)=>streamed.set(tile.id,{tile,data,i:0,batch:{b:[],c:[],styles:[]}}),
   remove:id=>{
    const v=streamed.get(id);

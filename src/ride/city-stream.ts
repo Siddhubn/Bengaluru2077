@@ -1,4 +1,5 @@
 import type {RideBenchmark} from './ride-benchmark';
+import {AccessExpiredError,checkAccessResponse,isAccessExpired} from '../auth/client-access';
 import {recentTiles} from './recent-tiles';
 import {createRoadIndex,type RideWorld,type RideRoad,type RideShape,type RideLandmark,type RoadMatch,type WorldPoint,type WorldBounds,insideRideBounds} from './world';
 import type {Feature} from '../app/buildings/city-scene';
@@ -46,10 +47,10 @@ function nearby(ids:Set<string>,size:number,x:number,z:number,r:number){
  return out.sort((a,b)=>a.distance-b.distance);
 }
 async function getJson<T>(url:string,signal:AbortSignal,benchmark?:RideBenchmark,kind?:string):Promise<T>{
- if(!benchmark||!kind){const r=await fetch(url,{signal});if(!r.ok)throw Error('City scenery request failed: '+r.status);return r.json();}
+ if(!benchmark||!kind){const r=await fetch(url,{signal});checkAccessResponse(r);if(!r.ok)throw Error('City scenery request failed: '+r.status);return r.json();}
  const started=performance.now();benchmark.count(kind+'.requests');
  try{
-  const r=await fetch(url,{signal});if(!r.ok)throw Error('City scenery request failed: '+r.status);
+  const r=await fetch(url,{signal});checkAccessResponse(r);if(!r.ok)throw Error('City scenery request failed: '+r.status);
   const payload=await r.text();benchmark.sample(kind+'.fetchBody',performance.now()-started);
   return benchmark.measure(kind+'.jsonParse',()=>JSON.parse(payload) as T);
  }catch(error){benchmark.count(kind+(signal.aborted?'.aborted':'.failed'));throw error;}
@@ -72,12 +73,12 @@ export function decodeStreetTile(raw:StreetTile,id:string,index:Pick<Index,'vers
  return {id,bounds:tileBox(id,index.tileSize),roads,walk,walkSurface:walkingSurfaceIndex(roads,walk),signals:raw.signals.map(([id,x,z])=>({id,x,z,kind:'traffic_signals'})),greens:land('green'),water,
    structures,index:roadIndex,form,metro};
 }
-export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchmark){
+export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchmark,onAccessExpired?:()=>void){
  const index=await getJson<Index>('/api/ride-city?rev=grade-corridors-v2',parent,benchmark,'index.street');
  if(index.version!=='20261201-v2'||index.tileSize!==600||!Array.isArray(index.tiles)||index.tiles.length>6000||
     !index.tiles.every(t=>typeof t==='string'&&SHAPE.test(t))||index.origin[0]!==12.9716||index.origin[1]!==77.5946)throw Error('Bengaluru road index is unavailable.');
  const roads=new Map<string,ContextTile>(),buildings=new Map<string,BuildingTile>(), roadIds=new Set(index.tiles);
- const loads=new Map<string,AbortController>(),cooldown=new Map<string,number>();let buildingIds=new Set<string>(),detailIds=new Set<string>(),serial=0,closed=false,nextManifest=0,nextDetail=0,tick=0;
+ const loads=new Map<string,AbortController>(),cooldown=new Map<string,number>();let buildingIds=new Set<string>(),detailIds=new Set<string>(),serial=0,closed=false,accessExpired=false,nextManifest=0,nextDetail=0,tick=0;
  const details=new Map<string,DetailTile>(),detailBlocks=new Map<string,RoadDetail[]>(),detailWalk=new Map<string,ReturnType<typeof walkingSurfaceIndex>>();
  // Keep decoded CPU data for recent returns while the renderer still drops distant GPU meshes.
  // Budgets use conservative relative weights; dense tiles consume more of the retained window.
@@ -91,11 +92,20 @@ export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchma
  const recentDetails=recentTiles<WarmDetail>(24,6_000_000,t=>512+
   t.data.features.reduce((n,f)=>n+240+(f.points?geometryCost(f.points):0)+(f.rings?.reduce((a,r)=>a+geometryCost(r),0)??0),0));
  const shared=new AbortController();
+ function expireAccess(){
+  if(closed||accessExpired)return;
+  accessExpired=true;shared.abort();for(const c of loads.values())c.abort();onAccessExpired?.();
+ }
+ async function streamJson<T>(url:string,signal:AbortSignal,kind:string):Promise<T>{
+  if(accessExpired)throw new AccessExpiredError();
+  try{const data=await getJson<T>(url,signal,benchmark,kind);if(accessExpired)throw new AccessExpiredError();return data;}
+  catch(error){if(isAccessExpired(error))expireAccess();if(accessExpired)throw new AccessExpiredError();throw error;}
+ }
  const waterGroups=new Map<string,WaterGroup>();let waterIndex:ReturnType<typeof obstacleIndex>|undefined,nextWater=0,waterFailed=false;
  function refreshWater(){
-  if(closed||waterIndex||performance.now()<nextWater)return;
+  if(closed||accessExpired||waterIndex||performance.now()<nextWater)return;
   nextWater=performance.now()+7500;
-  void getJson<WaterMask>('/ride/open-water.json',shared.signal,benchmark,'index.water').then(m=>{
+  void streamJson<WaterMask>('/ride/open-water.json',shared.signal,'index.water').then(m=>{
    if(m.version!==1||m.source.boundaryRelation!==7902476||m.source.license!=='ODbL-1.0'||m.source.sha256!=='0213bda88bc54b255f9861ae9201ab83f9d1df337157897fe2c2507f03ca3544'||
       m.origin[0]!==index.origin[0]||m.origin[1]!==index.origin[1]||!Array.isArray(m.polygons)||m.polygons.length>4000)throw Error('Water mask provenance mismatch');
    if(closed)return;
@@ -113,25 +123,25 @@ export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchma
  const dispose=()=>{closed=true;shared.abort();for(const c of loads.values())c.abort();loads.clear();roads.clear();buildings.clear();details.clear();detailBlocks.clear();detailWalk.clear();waterGroups.clear();waterIndex=undefined;recentRoads.clear();recentBuildings.clear();recentDetails.clear();cooldown.clear();parent.removeEventListener('abort',dispose);};
  if(parent.aborted)dispose();else parent.addEventListener('abort',dispose,{once:true});
  function refreshBuildingIndex(){
-  if(closed||buildingIds.size||performance.now()<nextManifest)return;
+  if(closed||accessExpired||buildingIds.size||performance.now()<nextManifest)return;
   nextManifest=performance.now()+8000;
-  void getJson<{origin:WorldPoint;tileSize:number;tiles:{id:string}[]}>('/api/buildings',shared.signal,benchmark,'index.buildings').then(data=>{
+  void streamJson<{origin:WorldPoint;tileSize:number;tiles:{id:string}[]}>('/api/buildings',shared.signal,'index.buildings').then(data=>{
    if(data.tileSize!==1200||data.origin[0]!==index.origin[0]||data.origin[1]!==index.origin[1]||!Array.isArray(data.tiles)||data.tiles.length>1000)throw Error('Incompatible building index');
    buildingIds=new Set(data.tiles.map(t=>t.id).filter(id=>SHAPE.test(id)));
   }).catch(()=>{});
  }
  refreshBuildingIndex();
  function refreshDetailIndex(){
-  if(closed||detailIds.size||performance.now()<nextDetail)return;
+  if(closed||accessExpired||detailIds.size||performance.now()<nextDetail)return;
   nextDetail=performance.now()+8000;
-  void getJson<{origin:WorldPoint;tileSize:number;version:number;tiles:string[]}>('/api/ride-street-detail',shared.signal,benchmark,'index.detail').then(d=>{
+  void streamJson<{origin:WorldPoint;tileSize:number;version:number;tiles:string[]}>('/api/ride-street-detail',shared.signal,'index.detail').then(d=>{
    if(d.version!==1||d.tileSize!==600||d.origin[0]!==index.origin[0]||d.origin[1]!==index.origin[1]||!Array.isArray(d.tiles)||d.tiles.length>3500)throw Error('Incompatible street detail index');
    detailIds=new Set(d.tiles.filter(id=>SHAPE.test(id)));
   }).catch(()=>{});
  }
  refreshDetailIndex();
  async function getRoad(id:string,signal:AbortSignal){
-  const raw=await getJson<StreetTile>('/api/ride-city?rev=grade-corridors-v2&tile='+id,signal,benchmark,'street');
+  const raw=await streamJson<StreetTile>('/api/ride-city?rev=grade-corridors-v2&tile='+id,signal,'street');
   const decoded=benchmark?benchmark.measure('street.decodeIndex',()=>decodeStreetTile(raw,id,index)):decodeStreetTile(raw,id,index);
   if(!signal.aborted&&!closed){roads.set(id,decoded);serial++;}
  }
@@ -151,14 +161,16 @@ export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchma
   if(cached){details.set(id,cached.data);detailBlocks.set(id,cached.blocks);detailWalk.set(id,cached.walk);benchmark?.count('detail.warmHits');}
  }
  async function prime(x:number,z:number){
+  if(accessExpired)throw new AccessExpiredError();
   if(closed)return;
   nearby(roadIds,600,x,z,630).forEach(({id})=>restoreRoad(id));
   nearby(buildingIds,1200,x,z,620).forEach(({id})=>restoreBuilding(id));
   nearby(detailIds,600,x,z,465).forEach(({id})=>restoreDetail(id));
-  await Promise.all(nearby(roadIds,600,x,z,150).map(async ({id})=>{if(!roads.has(id))await getRoad(id,shared.signal);}));
+  try{await Promise.all(nearby(roadIds,600,x,z,150).map(async ({id})=>{if(!roads.has(id))await getRoad(id,shared.signal);}));}catch(error){if(accessExpired)throw new AccessExpiredError();throw error;}
+  if(accessExpired)throw new AccessExpiredError();
  }
  function update(x:number,z:number,heading:number,speed:number,force=false){
-  if(closed)return;
+  if(closed||accessExpired)return;
   refreshBuildingIndex();refreshDetailIndex();refreshWater();
   const now=performance.now();if(!force&&now-tick<160)return;tick=now;
   const anticipation=Math.min(230,Math.max(50,speed*6)),ax=x+Math.sin(heading)*anticipation,az=z-Math.cos(heading)*anticipation;
@@ -181,11 +193,11 @@ export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchma
    const key=kind+id;if(loads.has(key)||cooldown.has(key)||(kind==='r'?roads.has(id):kind==='b'?buildings.has(id):details.has(id)))return;
    const own=new AbortController();loads.set(key,own);
    const timer=setTimeout(()=>own.abort('timeout'),12000);
-   const p=kind==='r'?getRoad(id,own.signal):kind==='d'?getJson<DetailTile>('/api/ride-street-detail?tile='+id,own.signal,benchmark,'detail').then(r=>{
+   const p=kind==='r'?getRoad(id,own.signal):kind==='d'?streamJson<DetailTile>('/api/ride-street-detail?tile='+id,own.signal,'detail').then(r=>{
     const started=benchmark?performance.now():0;
     if(r.version!==1||r.id!==id||!Array.isArray(r.features)||r.features.length>20000)throw Error('Invalid street detail tile');
     if(!own.signal.aborted&&!closed){details.set(id,r);detailBlocks.set(id,r.features.filter(f=>['median','guard_rail','jersey_barrier','bollard'].includes(f.kind)));detailWalk.set(id,walkingSurfaceIndex([],[],r.features));benchmark?.sample('detail.decodeIndex',performance.now()-started);}
-   }):getJson<{id:string;buildings:Feature[]}>('/api/buildings?tile='+id,own.signal,benchmark,'buildings').then(r=>{
+   }):streamJson<{id:string;buildings:Feature[]}>('/api/buildings?tile='+id,own.signal,'buildings').then(r=>{
     const started=benchmark?performance.now():0;
     if(r.id!==id||!Array.isArray(r.buildings)||r.buildings.length>25000)throw Error('Invalid building tile');
     if(!own.signal.aborted&&!closed){
@@ -193,7 +205,7 @@ export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchma
      buildings.set(id,{id,bounds:tileBox(id,1200),features,collision:obstacleIndex(features.map(rideMetroBuildingCollider))});benchmark?.sample('buildings.decodeIndex',performance.now()-started);
     }
    });
-   void p.catch(()=>{if(!closed&&(!own.signal.aborted||own.signal.reason==='timeout'))cooldown.set(key,performance.now()+3800);}).finally(()=>{clearTimeout(timer);loads.delete(key);});
+   void p.catch(()=>{if(!closed&&!accessExpired&&(!own.signal.aborted||own.signal.reason==='timeout'))cooldown.set(key,performance.now()+3800);}).finally(()=>{clearTimeout(timer);loads.delete(key);});
   };
   for(const {id} of wantRoad){if([...loads.keys()].filter(k=>k[0]==='r').length>=3)break;load('r',id);}
   for(const {id} of wantBuilding){if([...loads.keys()].filter(k=>k[0]==='b').length>=2)break;load('b',id);}
@@ -326,7 +338,7 @@ export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchma
   const ids=nearby(roadIds,600,x,z,65);
   return ids.some(({id})=>!roads.has(id))?(ids.some(({id})=>cooldown.has('r'+id))?'retry':'loading'):'loaded';
  }
- return {bounds:index.bounds,roads,buildings,details,prime,update,dispose,nearestRoad,isDrivable,sampleSurface,rideSurfaceAt,citySurfaceAt,buildingAt,buildingCoverage,waterAt,waterGroups,waterCoverage,openTrenchAt,nearbyDetails,contactDetail,contactMetro,groundStatus,boundaryStatus,insideCity:insideCityLimit,gradeStarts:index.gradeStarts??[],get serial(){return serial;},get buildingsReady(){return buildingIds.size>0;}};
+ return {bounds:index.bounds,roads,buildings,details,prime,update,dispose,expireAccess,get accessExpired(){return accessExpired;},nearestRoad,isDrivable,sampleSurface,rideSurfaceAt,citySurfaceAt,buildingAt,buildingCoverage,waterAt,waterGroups,waterCoverage,openTrenchAt,nearbyDetails,contactDetail,contactMetro,groundStatus,boundaryStatus,insideCity:insideCityLimit,gradeStarts:index.gradeStarts??[],get serial(){return serial;},get buildingsReady(){return buildingIds.size>0;}};
 }
 export type CityStream=Awaited<ReturnType<typeof createCityStream>>;
 const SEEDS:[string,string,string,number,number][]=[

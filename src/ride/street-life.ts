@@ -1,6 +1,7 @@
 import {createBmtcShelterLayer,type BmtcShelterSite} from './bmtc-shelters';
 import {fitStopShelter,mappedShelterKind} from './bmtc-stop-placement';
 import * as T from 'three';
+import {checkAccessResponse,isAccessExpired} from '../auth/client-access';
 import type {CityStream,ContextTile} from './city-stream';
 import type {WorldPoint,RideRoad,RideSignal,RideStructure} from './world';
 import {createVehicleFleet,vehicleFootprint,type VehicleKind} from './vehicle-models';
@@ -101,11 +102,11 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
  function loadStops(){
   if(fetchStarted)return;
   fetchStarted=true;
-  void fetch('/ride/bmtc.json',{signal:abort.signal}).then(r=>r.ok?r.json():null).then(data=>{
+  void fetch('/ride/bmtc.json',{signal:abort.signal}).then(r=>{checkAccessResponse(r);return r.ok?r.json():null}).then(data=>{
    if(!Array.isArray(data?.stops))return;
    stops=data.stops.filter((q:MappedStop)=>(q.kind==='platform'||q.kind==='bus_stop')&&Number.isFinite(q.x)&&Number.isFinite(q.z));
    berthsDirty=true;
-  }).catch(()=>{}); // Ambient street life continues if the optional asset fails.
+  }).catch(error=>{if(isAccessExpired(error))city.expireAccess();}); // Ordinary optional asset failure leaves ambient street life running.
  }
  const selected=new Map<string,{roads:Lane[];walk:Lane[]}>();
  const linked=(lanes:Lane[])=>{const out=new Map<string,Lane[]>();for(const a of lanes){const k=coord(a.a),set=out.get(k);if(set)set.push(a);else out.set(k,[a]);}return out;};

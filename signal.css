@@ -72,3 +72,9 @@ body[data-signal-chapter=network][data-signal-hud]:not([data-signal-hud=hidden])
 @media(max-width:650px){.signal-transit{bottom:187px}}
 /* Film is edge-to-edge; don't inherit the atlas mobile scene's grid-gutter offset. */
 body:is([data-signal=ready],[data-signal=active]) .scene{margin:0;inline-size:100%;max-inline-size:100%}
+
+.signal-console .export-status{color:#c9b7a9;font:10px/1.25 ui-monospace,monospace;margin-top:5px}
+.signal-caption{bottom:127px}
+.signal-transit{bottom:184px}
+@media(max-width:650px){.signal-caption{bottom:150px}.signal-transit{bottom:201px}}
+@media(max-width:400px){.signal-caption{bottom:147px}}

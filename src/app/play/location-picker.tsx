@@ -18,7 +18,7 @@ export function RideGlyph({name}:{name:RideIcon}){
 }
 function kind(entry:SearchableRideLocation){
  if((entry.gradeLevel??0)<0)return 'Underpass';
- if((entry.gradeLevel??0)>0)return 'Flyover';
+ if((entry.gradeLevel??0)>0)return /bridge/i.test(entry.name)?'Bridge':'Flyover';
  return 'Street start';
 }
 
@@ -52,7 +52,7 @@ export const RideLocationPicker=memo(function RideLocationPicker({places,current
     <input id={listId+'-query'} ref={input} type="search" enterKeyHint="go" role="combobox"
       autoComplete="off" aria-autocomplete="list" aria-expanded={results.length>0}
       aria-controls={listId} aria-activedescendant={item?listId+'-'+active:undefined}
-      placeholder="e.g. KR Market, Hebbal, Majestic"
+      placeholder="e.g. KR Market, Hebbal, Jakkur Bridge"
       value={query} onChange={e=>{setActive(0);setQuery(e.target.value);}}
       onKeyDown={e=>{
        if(e.nativeEvent.isComposing||e.keyCode===229)return;
@@ -64,7 +64,7 @@ export const RideLocationPicker=memo(function RideLocationPicker({places,current
    </div>
   </form>
   <p className="ride-location-help" role="status">
-   {!results.length?'No matching ride start. Try a neighborhood or flyover name.':query.trim()?'Enter goes to the highlighted result.':'Pick a mapped ride start, or search by name.'}
+   {!results.length?'No matching ride start. Try a neighborhood, bridge or underpass name.':query.trim()?'Enter goes to the highlighted result.':'Pick a mapped ride start, or search by name.'}
   </p>
   <ul role="listbox" id={listId} aria-label="Matching ride locations" className="ride-location-list" hidden={!results.length}>
    {results.map((entry,i)=><li role="option" id={listId+'-'+i} key={entry.id} aria-selected={i===active}
