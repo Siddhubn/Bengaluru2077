@@ -2,12 +2,13 @@
 import {useEffect,useRef,useState} from 'react';
 import {usePathname} from 'next/navigation';
 
-type InstallPrompt=Event&{prompt:()=>Promise<void>;userChoice:Promise<{outcome:'accepted'|'dismissed'}>};
+import {observeInstallEvidence,type InstallPrompt} from './install-evidence';
 type Platform='ios'|'android'|'mac'|'desktop';
 const INSTALLED='namooru-game-installed-v1', DISMISS='namooru-install-dismissed-v1', NOTIFY_DISMISS='namooru-notify-dismissed-v1', HEARTBEAT='namooru-push-heartbeat-v1';
 const DAY=86400000;
 const read=(key:string)=>{try{return localStorage.getItem(key)}catch{return null}};
 const write=(key:string,value:string)=>{try{localStorage.setItem(key,value)}catch{}};
+const forget=(key:string)=>{try{localStorage.removeItem(key)}catch{}};
 const later=(key:string,days:number)=>Date.now()-Number(read(key)||0)<days*DAY;
 function installationPlatform():Platform{
  const ua=navigator.userAgent;
@@ -37,17 +38,24 @@ export default function InstallApp(){
  const [permission,setPermission]=useState<NotificationPermission>('default');
  const [message,setMessage]=useState(''),[busy,setBusy]=useState(false);
  const deferred=useRef<InstallPrompt|null>(null),help=useRef<HTMLDialogElement>(null),notify=useRef<HTMLDialogElement>(null);
+ const installEvidence=useRef<ReturnType<typeof observeInstallEvidence>|null>(null);
  useEffect(()=>{
   const modes=['standalone','minimal-ui','window-controls-overlay'].map(mode=>matchMedia(`(display-mode: ${mode})`));
-  const sync=()=>{if(installedMode()){write(INSTALLED,'1');setInstalled(true)}else setInstalled(read(INSTALLED)==='1')};
-  const collect=(event:Event)=>{event.preventDefault();deferred.current=event as InstallPrompt};
-  const complete=()=>{deferred.current=null;write(INSTALLED,'1');setInstalled(true);setOffer(false)};
-  setPlatform(installationPlatform());sync();setReady(true);
-  modes.forEach(mode=>mode.addEventListener('change',sync));
-  window.addEventListener('beforeinstallprompt',collect);window.addEventListener('appinstalled',complete);
   const nav=navigator as Navigator&{getInstalledRelatedApps?:()=>Promise<{id?:string;platform?:string}[]>};
-  void nav.getInstalledRelatedApps?.().then(apps=>{if(apps.some(a=>a.platform==='webapp'))complete()}).catch(()=>{});
-  return()=>{modes.forEach(mode=>mode.removeEventListener('change',sync));window.removeEventListener('beforeinstallprompt',collect);window.removeEventListener('appinstalled',complete)};
+  // Track beforeinstallprompt and appinstalled in one observer, so a fresh
+  // browser eligibility event can recover a stale persisted install marker.
+  const evidence=observeInstallEvidence({
+   target:window,installedMode,remembered:()=>read(INSTALLED)==='1',
+   remember:value=>value?write(INSTALLED,'1'):forget(INSTALLED),
+   setInstalled:value=>{setInstalled(value);if(value)setOffer(false)},
+   setPrompt:event=>{deferred.current=event},
+   relatedApps:nav.getInstalledRelatedApps?()=>nav.getInstalledRelatedApps!():undefined,
+  });
+  installEvidence.current=evidence;
+  setPlatform(installationPlatform());setReady(true);
+  modes.forEach(mode=>mode.addEventListener('change',evidence.sync));
+  return()=>{modes.forEach(mode=>mode.removeEventListener('change',evidence.sync));evidence.dispose();installEvidence.current=null};
+
  },[]);
  useEffect(()=>{
   if(!ready||!game||installed)return;
@@ -94,7 +102,7 @@ export default function InstallApp(){
   dismissInstall();
   const event=deferred.current;
   if(event){deferred.current=null;
-   try{await event.prompt();if((await event.userChoice).outcome==='accepted'){write(INSTALLED,'1');setInstalled(true)}return}catch{}
+   try{await event.prompt();if((await event.userChoice).outcome==='accepted')installEvidence.current?.complete();return}catch{}
   }
   if(!help.current?.open)help.current?.showModal();
  }
