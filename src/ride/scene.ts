@@ -428,11 +428,12 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    const sceneryUnderpass=!positive&&!grade&&f.motor&&!!f.name&&!!f.sourceTag&&!['layer','culvert','building_passage'].includes(f.sourceTag);
    if(!grade&&!positive&&!sceneryUnderpass)continue;
    const patterned=underpassRuns(f,trenchNeighbors);detailRuns.push(...patterned);
-   const section=isHebbalMotorDeck(f), style=flyoverStyle(f,section),finish=flyoverFinish(style);
+   const section=isHebbalMotorDeck(f), style=silk?'silk-ramp':flyoverStyle(f,section),finish=flyoverFinish(style);
    const fascia=new T.Color(finish.edge),footingShade=new T.Color(finish.soffit);
    const brSection=(height:number)=>{
     const base=bridgeSection(f.width*.5,height,section);
-    return {...base,web:f.width*.5*finish.web,bottom:-Math.min(finish.depth,Math.max(0,height)*.90)};
+    const depth=(f.id===188340332||f.id===148319046)?.62:finish.depth;
+    return {...base,web:f.width*.5*finish.web,bottom:-Math.min(depth,Math.max(0,height)*.90)};
    };
    const width=f.width/2, beginning=br&&portal(f,0), ending=br&&portal(f,-1);
    const frames=openRoad?deckEdgeFrames(f,localGrades):undefined;
@@ -443,7 +444,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
      clearVolume(x,z,r,lo,hi,f.id)&&!gradeHits(silkEnvelope,x,z,r).some(h=>h.road.id!==f.id&&lo<h.height+4.1&&hi>h.height-1.3));
     for(const s of solids){cast(s);if(s.type==='cap'||s.type==='portal-cap')bentsDrawn++;}
    }
-   if(br){
+   if(br&&f.id!==188340332&&f.id!==148319046){
     const solids=planRoadBents({...f,startPortal:beginning,endPortal:ending},style,
      (x,z,r,lo,hi)=>preserveKrPuramRailClearance(f.id,x,z)&&clearVolume(x,z,r,lo,hi,f.id),style==='airport'?124:48);
     for(const s of solids){
@@ -497,12 +498,18 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
        const inside=(u:number)=>sample(u,k,Math.max(0,wallY(u)-.095)+.034);
        const outer=(u:number)=>sample(u,k+side*cap(u),wallY(u)+.034);
        const base=(u:number)=>sample(u,k+side*cap(u),-.035);
-       quad(sample(begin,k,.034),sample(end,k,.034),inside(end),inside(begin),tone);
+       quad(sample(begin,k,.034),sample(end,k,.034),inside(end),inside(begin),silk?new T.Color(0x55504a):tone);
        quad(base(begin),base(end),outer(end),outer(begin),fascia);
        quad(inside(begin),inside(end),outer(end),outer(begin),capStone);
        // Close exposed barrier ends where a same-level branch joins.
        for(const u of [begin,end])if(u>0&&u<1)
         quad(sample(u,k,.034),base(u),outer(u),inside(u),fascia);
+       if(silk&&Math.min(wallY(begin),wallY(end))>.4)for(const u of flyoverDetailStations(a,b,1.85)){
+        const l=Math.max(begin,u-.32/n),r=Math.min(end,u+.32/n);
+        if(r-l<.018)continue;
+        const inset=k-side*.012;
+        viaductFace(sample(l,inset,.09),sample(r,inset,.09),sample(r,inset,wallY(r)-.12),sample(l,inset,wallY(l)-.12),0xc39136);
+       }
        if(style==='domlur'){
         // The Domlur curb carries open metal rails, not a full-height
         // expressway parapet. Keep rails outside the existing deck width.

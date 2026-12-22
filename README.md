@@ -4,11 +4,13 @@
 
 **[Watch City Signal live](https://namooru-rcb.vercel.app/cinematic)** · **[Open the interactive atlas](https://namooru-rcb.vercel.app/explore)**
 
-**Bengaluru city free ride:** [Play](https://namooru-rcb.vercel.app/play) with streamed mapped buildings, rideable open ground, local-time lighting, simulated traffic, flyovers and 55 underpass starting points. See [coverage and limitations](CITY-RIDE.md).
+**Bengaluru city free ride:** [Play](https://namooru-rcb.vercel.app/play) with streamed mapped buildings, rideable open ground, local-time lighting, simulated traffic, flyovers and 65 underpass starting points. See [coverage and limitations](CITY-RIDE.md).
 
 **BMTC street scene:** [Start near the mapped Hudson Circle stop](https://namooru-rcb.vercel.app/play?start=hudson-bmtc) with **Street life** enabled. Bus stops use OpenStreetMap coordinates. Near compatible curbs, simulated buses open their left doors and people get on and off. This is not a live BMTC schedule. See the [data coverage](BMTC-DATA.md) and [vehicle references](VEHICLE-ART.md).
 
 **Street infrastructure:** Ride past the [Orion Mall skywalk](https://namooru-rcb.vercel.app/play?start=orion-skywalk), over [mapped humps on Convent Road](https://namooru-rcb.vercel.app/play?start=convent-humps), or beside [Indiranagar Metro](https://namooru-rcb.vercel.app/play?start=indiranagar-metro). See the evidence and limits for [skywalks](SKYWALK-SOURCES.md), [speed humps](SPEED-HUMPS.md), and [station exteriors](METRO-STATION-EXTERIORS.md).
+
+**New grade connections:** [Silk Board ramp D](https://namooru-rcb.vercel.app/play?start=grade-1254771465), [Windsor Manor Bridge ramp](https://namooru-rcb.vercel.app/play?start=grade-148319052) and [Jayadeva underpass](https://namooru-rcb.vercel.app/play?start=grade-40692574). See the [Silk Board corridor](docs/SILK-BOARD-RIDE-CORRIDOR.md), [Windsor reconstruction](docs/WINDSOR-BRIDGE.md) and [underpass gap review](docs/UNDERPASS-GAP-REVIEW.md) for source evidence, tested routes and remaining limits.
 
 **Western ride pilot:** [Ride toward Majestic](https://namooru-rcb.vercel.app/play?world=west) or choose **Majestic routes** in the controls. See the [coverage, routing rules and limits](WEST-RIDE.md).
 

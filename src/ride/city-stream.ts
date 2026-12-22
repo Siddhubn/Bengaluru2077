@@ -67,7 +67,7 @@ export function decodeStreetTile(raw:StreetTile,id:string,index:Pick<Index,'vers
    structures,index:roadIndex,form,metro};
 }
 export async function createCityStream(parent:AbortSignal){
- const index=await getJson<Index>('/api/ride-city?rev=esteem-corridor-v1',parent);
+ const index=await getJson<Index>('/api/ride-city?rev=grade-corridors-v2',parent);
  if(index.version!=='20261201-v2'||index.tileSize!==600||!Array.isArray(index.tiles)||index.tiles.length>6000||
     !index.tiles.every(t=>typeof t==='string'&&SHAPE.test(t))||index.origin[0]!==12.9716||index.origin[1]!==77.5946)throw Error('Bengaluru road index is unavailable.');
  const roads=new Map<string,ContextTile>(),buildings=new Map<string,BuildingTile>(), roadIds=new Set(index.tiles);
@@ -125,7 +125,7 @@ export async function createCityStream(parent:AbortSignal){
  }
  refreshDetailIndex();
  async function getRoad(id:string,signal:AbortSignal){
-  const raw=await getJson<StreetTile>('/api/ride-city?rev=esteem-corridor-v1&tile='+id,signal);
+  const raw=await getJson<StreetTile>('/api/ride-city?rev=grade-corridors-v2&tile='+id,signal);
   const decoded=decodeStreetTile(raw,id,index);
   if(!signal.aborted&&!closed){roads.set(id,decoded);serial++;}
  }

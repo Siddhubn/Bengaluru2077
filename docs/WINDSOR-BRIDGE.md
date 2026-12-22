@@ -1,6 +1,6 @@
 # ITC Windsor and Windsor Manor Bridge
 
-This is original, visual-only local art around Sankey Road / T. Chowdiah Road, the hotel bridge, and Kumara Krupa Road. It does not add a new ride grade or change how the established street graph works.
+The original local scenery around Sankey Road / T. Chowdiah Road, the hotel bridge, and Kumara Krupa Road is preserved. Issue #37 adds a source-verified public motor-road U-turn profile without changing the lower Sankey carriageways.
 
 ## Evidence
 
@@ -10,9 +10,21 @@ This is original, visual-only local art around Sankey Road / T. Chowdiah Road, t
 
 ## Reconstruction
 
-The bridge's independent mapped footprint is used for a continuous beam underside, fascia, edge caps and limited rails; the existing 5.6 m display datum is unchanged. The road below stays open; end abutments are drawn only where existing lane/junction clearance permits. The bridge itself has no packed ride-grade profile, so its deck is still scenery-only, not newly accessible. The hotel keeps its mapped footprint and existing estimated 10 m shell, with original architectural relief, glazing, balcony trim and roof cornices. Individual architectural dimensions and exact tree positions are illustrative. New trees are confined to mapped green space while excluding road, path, water, building and earlier Palace Grounds/Guttahalli placements. No physics, collisions, route geometry, traffic, controls, location processing or passcode logic is altered. OSM attribution (ODbL) remains intact.
+The bridge's independent mapped footprint is used for a continuous beam underside, fascia, edge caps and limited rails; the deck and soffit now match the modeled 5.12 m profile described below. The road below stays open; end abutments are drawn only where existing lane/junction clearance permits. The base packed source remains unchanged; the verified compact overlay makes the U-turn and approaches rideable. The hotel keeps its mapped footprint and existing estimated 10 m shell, with original architectural relief, glazing, balcony trim and roof cornices. Individual architectural dimensions and exact tree positions are illustrative. New trees are confined to mapped green space while excluding road, path, water, building and earlier Palace Grounds/Guttahalli placements. The road overlay changes only the local source-backed grade and matching deck geometry. Physics, traffic, controls, location processing and passcode logic are unchanged. OSM attribution (ODbL) remains intact.
+
+## Verified road profile (#37)
+
+The [BBMP subarterial road list, S-92](https://site.bbmp.gov.in/departmentwebsites/Eng/pdf/ofc/LIST%20OF%20285%20SUB%20-%20ARTERIAL%20ROADS%20%20APPROXIMATE%20TOTAL%20LENGTH%3D1017.00KM.pdf#page=5) and [BDA DPR §4.3.3](https://images.assettype.com/barandbench/import/2016/11/WP-No.-53613-of-2016-NBF-Part-1.pdf#page=61) establish mapped motor-road/ramp context. The pinned December 2026 OSM source identifies the bridge as a one-way tertiary motor road, exact approach-way nodes and a 4.5 m height-limit tag on the lower approach roads. The public 325 m modeled U-turn preserves the actual one-way topology; the attached 51.8 m frontage spur connects at its actual shared node, not at a guessed crossing. The deck top is modeled at 5.12 m (4.5 m clearance plus 0.62 m visual fascia), not a surveyed elevation. The upper grade varies smoothly through the mapped approaches, and ground carriageways are preserved. Actual operating restrictions and engineering dimensions may differ.
+
+Reproduce the pinned source overlay:
+
+```sh
+python scripts/pack-windsor-corridor.py . /path/to/karnataka.pbf data/ride-city/windsor-corridor.json
+node --import tsx --test ride-windsor-corridor.test.mjs
+```
 
 ## Ride
+- [Windsor Manor Bridge ramp](https://namooru-rcb.vercel.app/play?start=grade-148319052) — mapped upper U-turn entry.
 
 - `/play?start=windsor-bridge` — north approach toward Windsor Bridge.
 - `/play?start=windsor-underpass` — south approach through Sankey Road.
