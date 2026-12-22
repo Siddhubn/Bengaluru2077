@@ -13,3 +13,7 @@ python scripts/test-underpass-pack.py path/to/old/ride-city /tmp/underpasses
 ```
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL.
+
+## Supplemental approach review
+
+[Issue #38's source-verified audit](docs/UNDERPASS-GAP-REVIEW.md) adds ten more directed starts (both directions at Jayadeva Hospital, Star Circle, Rajajinagar Entrance, Kogilu Main Road and Tagore Circle) through a compact tile overlay. The original 55 base-manifest entries and source shards remain unchanged. The served index adds these ten entries for a total of 65 below-grade starts from these two passes. Exact source IDs and the 23 still-unresolved candidate reasons are preserved in the overlay's audit.
