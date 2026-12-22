@@ -47,6 +47,7 @@ import {medianFurniture,metroFurniture,type StreetFurniture} from './street-furn
 import {streetLife} from './street-life';
 import {createPlayerMotorcycle} from './vehicle-models';
 import {roadsterSpec} from './roadster-dynamics';
+import {HEADLIGHT,headlightAim,headlightIntensity} from './headlight';
 import type {TrafficQuality} from './vehicle-lod';
 import type {Feature} from '../app/buildings/city-scene';
 export type Point = WorldPoint;
@@ -58,7 +59,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  const software=!!debug&&/swiftshader|llvmpipe|software/i.test(String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)));
  const camera=new T.PerspectiveCamera(61,1,.06,1050);const fog=new T.FogExp2(0x99aba0,.0021);scene.fog=fog;
  const sun=new T.DirectionalLight(0xffe9b2,3.0);sun.position.set(-190,150,-110);scene.add(sun);
- const headlight=new T.SpotLight(0xffe5b2,0,44,Math.PI*.17,.64,1.65);scene.add(headlight,headlight.target);
+ const headlight=new T.SpotLight(0xffebd0,0,HEADLIGHT.range,HEADLIGHT.angle,HEADLIGHT.penumbra,HEADLIGHT.decay);scene.add(headlight,headlight.target);
  const tunnelFill=new T.PointLight(0xe6b971,0,20,1.45);scene.add(tunnelFill);
 
  const ambient=new T.HemisphereLight(0xc9e3d4,0x726657,2.15);scene.add(ambient);
@@ -1004,9 +1005,11 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   tunnelMix+=((covered?1:under?.24:0)-tunnelMix)*(snap?1:1-Math.exp(-Math.min(.1,dt)*3.4));
   sun.intensity=(.025+(lighting.wet?1.2:2.8)*lighting.directSun)*(1-.91*tunnelMix)*(1-cloudDensity*.79);
   ambient.intensity=(.74+(lighting.wet?.91:1.31)*lighting.daylight)*(1-.58*tunnelMix);
-  headlight.intensity=(1-lighting.daylight*.96)*12+15*tunnelMix;
-  headlight.position.set(x+s*.74,y+.24,z-c*.74);
-  headlight.target.position.set(x+s*21,y-.83,z-c*21);
+  headlight.intensity=headlightIntensity(lighting.daylight,tunnelMix,lighting.wet);
+  bike.lamp.emissiveIntensity=.54+(1-lighting.daylight)*1.1+tunnelMix*.55;
+  bike.headlightMount.getWorldPosition(headlight.position);
+  const beam=headlightAim(heading,p.steer,p.pitch);
+  headlight.target.position.set(headlight.position.x+beam.x,headlight.position.y+beam.y,headlight.position.z+beam.z);
   tunnelFill.intensity=covered?7:0;tunnelFill.position.set(x,y+1.95,z);
   canvas.dataset.tunnelLighting=covered?'covered':under?'open':'outside';canvas.dataset.openWaterReady=String(city?.waterCoverage()==='loaded');
   const terrain=under
