@@ -1,6 +1,11 @@
 export type SearchableRideLocation={id:string;name:string;nameKn?:string;road?:string;gradeLevel?:number;wayId?:number};
 type Indexed={item:SearchableRideLocation;name:string;fields:string[];order:number};
 const aliases:Record<string,string[]> = {
+ 'palace-grounds':['palace grounds','palace ground','grand castle','royal senate','gate 6'],
+ 'palace-grounds-gate4':['gayatri vihar','sagar','gate 4','palace grounds gate 4'],
+ 'palace-cross':['palace cross road','vasanth nagar palace'],
+ 'palace-exterior':['bangalore palace','bengaluru palace','palace fort','palace exterior'],
+ 'palace-jayamahal':['jayamahal','fun world','palace grounds east'],
  'kodigehalli-gate':['kodigehalli junction','kodigehally gate','kodigehalli bmtc','bellary road kodigehalli','airport road kodigehalli'],
  kodigehalli:['kodige halli','kodigehally','kodigehalli main road'],
  'kodigehalli-halt':['kdgh','kodigehalli train station','kodigehalli railway station'],
