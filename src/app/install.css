@@ -8,3 +8,14 @@
 .app-install-help form{display:flex;justify-content:flex-end;margin-top:1rem}
 @media(max-width:570px){.top{gap:.4rem}.top nav{gap:clamp(.33rem,2vw,.75rem);font-size:.76rem}.app-install-trigger{width:44px;height:44px;padding:0}.app-install-trigger span{display:none}}
 @media(max-width:375px){.top .brand span{display:none}.top .brand b{font-size:.75rem}.top nav{gap:.37rem;font-size:.7rem}}
+
+/* Non-modal, temporary offers sit by the install/notification action, not over
+   the steering or throttle controls. Only on the authenticated ride screen. */
+.app-install{position:relative}
+.game-app-offer{position:absolute;top:calc(100% + .7rem);right:0;z-index:55;width:min(18rem,calc(100vw - 2rem));background:#172623f5;color:var(--white);border:1px solid #58715e;border-radius:.8rem;box-shadow:0 .65rem 1.8rem #02080790;padding:.85rem;line-height:1.35;font-size:.8rem}
+.game-app-offer strong{color:var(--green);font-size:.95rem}
+.game-app-offer p{margin:.35rem 0 .7rem}
+.game-app-offer div{display:flex;gap:.4rem;flex-wrap:wrap}
+.game-app-offer button,.app-install-help button{cursor:pointer;border-radius:.4rem;padding:.52rem .65rem}
+.game-app-offer button:not(.primary){border:1px solid #52665e;color:var(--white);background:transparent}
+@media(max-height:480px){.game-app-offer{width:min(14.5rem,calc(100vw - 2rem));padding:.55rem;font-size:.72rem}.game-app-offer p{margin:.2rem 0 .4rem}.game-app-offer strong{font-size:.84rem}}
