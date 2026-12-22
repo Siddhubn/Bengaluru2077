@@ -61,3 +61,21 @@ On actual phone/tablet hardware, open the authenticated game with `benchmark=1` 
 ## Acceptance
 
 Collect paired Low/High desktop and physical-mobile readings on representative GPU/CPU hardware, run at least a sustained 45-second drive in all three locations, and compare cold/revisit behavior. Use the report to set device-appropriate budgets before making performance claims or changing geometry. A cloud/software pass cannot close the real-hardware benchmark requirement of [issue #39](https://github.com/Siddhubn/namooru-RCB/issues/39).
+
+## Cloud smoke baseline (2026-12-22)
+
+This is a **headless software stress observation while the shared cloud CPU was busy with other development/test jobs**. Chromium 158.0.8127.0 reported ANGLE Vulkan SwiftShader (Subzero); Linux x86-64, browser-reported 9 logical cores and 8 GB device memory. This is neither a desktop GPU benchmark nor a physical phone result. The requested throttle interval was 8 seconds, with 3 seconds of scene settling after each start. Browser scheduling delays sometimes extended the observed interval.
+
+The desktop Low case completed all three location phases and four Find-a-place jumps with no HTTP or page errors. Cold navigation at Majestic observed the first renderer submission at 43.506 s (Playwright observed 44.616 s; 742 × 380 render canvas, 1280 × 720 viewport). Only five road tiles and no completed building mesh were visible at the first cold snapshot, so it was not a fully loaded scenery time.
+
+| Location (desktop Low/software) | Frame samples | Frame p50 (ms) | Frame p95 (ms) | Wall time (s) | Displacement (m) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Majestic | 18 | 366.6 | 5,366.5 | 19.71 | 0.04 |
+| Silk Board / existing Hosur flyover | 3 | 783.3 | 1,316.6 | 8.39 | 0.00 |
+| Indiranagar Metro | 8 | 183.3 | 3,016.5 | 8.30 | 0.32 |
+
+These are **stationary or nearly stationary stress samples**, not verified sustained riding. In particular, software frame intervals and the existing fixed-step catch-up cap limit simulation advancement under the observed extreme CPU stalls. Do not extrapolate these percentiles (especially the three-frame sample) into an FPS or gameplay claim.
+
+Both distant returns to Majestic did restore **9 street / 5 building / 6 detail decoded tiles**, without new requests for those tile kinds during either revisit phase. The two UI-driven returns took approximately 34.243 s and 7.813 s respectively; cache reuse is demonstrated, but a speedup cannot be inferred from these noisy times. Street district mesh CPU p95 varied from about 143 ms to 1,494 ms across jump phases. The largest measured transfer/body-read p95 was about 4,066 ms (includes browser scheduling wait). The reported JavaScript heap rounded to 123 MB during these short drive samples; it does not establish a memory bound.
+
+**Next step:** use a controlled desktop GPU and physical landscape-phone run to determine whether the synchronous street mesh work and frame spikes reproduce, then profile and incrementally schedule any verified bottleneck. No renderer detail, map coverage, or physics was removed to improve a software-only measurement.
