@@ -1,3 +1,4 @@
+import {golfClubTiles,golfClubShell,golfClubScenery,addGolfClubSigns} from './golf-club-scenery';
 import {windsorShell,windsorTrees,windsorScenery,windsorDetailTile,addWindsorBridgeSigns} from './windsor-scenery';
 import {guttahalliTile,guttahalliTiles} from './guttahalli-scenery';
 import {palaceGroundTile,palaceGroundTiles,palaceShell} from './palace-grounds-scenery';
@@ -245,7 +246,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const c=batch??cell(...(origin??[ctr[0],ctr[1]])), y=heightAt(ctr[0],ctr[1]), h=Math.max(.5,Math.min(dimensions.height,350));
   const floor=y+Math.max(b.part?0:-1,Math.min(dimensions.minHeight??(b.part?0:-1),h-.12));
   const {wall,roof,style}=facade(b);
-  const curated=landmarkMaterial(b.id,b.parentId)??(city&&(b.sourceType??'way')==='way'?(civicShellMaterial(b.id)??hebbalShellMaterial(b.id)??sahaShell(b.id)??palaceShell(b.id)??windsorShell(b.id)):null);
+  const curated=landmarkMaterial(b.id,b.parentId)??(city&&(b.sourceType??'way')==='way'?(civicShellMaterial(b.id)??hebbalShellMaterial(b.id)??sahaShell(b.id)??palaceShell(b.id)??windsorShell(b.id)??golfClubShell(b.id)):null);
   if(curated){wall.setHex(curated.wall);roof.setHex(curated.roof);}
   if(!batch&&!b.part&&hasLandmarkFacade(b.id)){
    const detailMesh=buildLandmarkFacade(b.id,rings[0],ctr[0],y,ctr[1],h);
@@ -692,6 +693,14 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    addWindsorBridgeSigns(group,local.signs);
    group.userData.windsor={trees:local.trees.length,hotel:local.hotel,bridge:local.bridge,abutments:local.abutments,lion:local.lion};
   }
+  if(golfClubTiles[t.id]){
+   const local=golfClubScenery(t.id,heightAt,(x,z)=>!t.index.isDrivable(x,z,-.45)&&!t.form.isJunction(x,z)&&!city?.waterAt(x,z));
+   if(local.ground.length)group.add(mesh(local.ground,surfaces,local.groundColors));
+   if(local.positions.length)group.add(mesh(local.positions,concreteMaterial,local.colors));
+   addTrees(group,local.trees);
+   addGolfClubSigns(group,local.signs);
+   group.userData.golfClub={areas:local.areas,flags:local.flags,edges:local.edges,trees:local.trees.length,shells:local.shells,boards:local.boards};
+  }
   stationTiles.set(t.id,{bodies:stations.bodies,entrances:stations.entrances});
   if(humps.asphalt.length){
    const asphalt=new T.Color(0x53534d);
@@ -762,6 +771,9 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const windsor=[...district.values()].filter(d=>d.group.visible&&d.group.userData.windsor).map(d=>d.group.userData.windsor);
   for(const name of ['trees','hotel','bridge','abutments','lion'] as const)
    canvas.dataset['windsor'+name[0].toUpperCase()+name.slice(1)]=String(windsor.reduce((n,d)=>n+d[name],0));
+  const golf=[...district.values()].filter(d=>d.group.visible&&d.group.userData.golfClub).map(d=>d.group.userData.golfClub);
+  for(const name of ['areas','flags','edges','trees','shells','boards'] as const)
+   canvas.dataset['golfClub'+name[0].toUpperCase()+name.slice(1)]=String(golf.reduce((n,d)=>n+d[name],0));
   const saha=[...district.values()].filter(d=>d.group.visible&&d.group.userData.sahakaranagar).map(d=>d.group.userData.sahakaranagar);
   canvas.dataset.sahakaranagarTrees=String(saha.reduce((n,d)=>n+d.trees,0));
   canvas.dataset.sahakaranagarTemple=String(saha.reduce((n,d)=>n+d.temple,0));
