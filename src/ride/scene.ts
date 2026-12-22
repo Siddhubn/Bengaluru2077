@@ -1,3 +1,4 @@
+import type {RideBenchmark} from './ride-benchmark';
 import {golfClubTiles,golfClubShell,golfClubScenery,addGolfClubSigns} from './golf-club-scenery';
 import {windsorShell,windsorTrees,windsorScenery,windsorDetailTile,addWindsorBridgeSigns} from './windsor-scenery';
 import {guttahalliTile,guttahalliTiles} from './guttahalli-scenery';
@@ -49,7 +50,7 @@ import type {TrafficQuality} from './vehicle-lod';
 import type {Feature} from '../app/buildings/city-scene';
 export type Point = WorldPoint;
 export type Sector = RideWorld;
-export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:number,z:number)=>number,city?:CityStream){
+export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:number,z:number)=>number,city?:CityStream,benchmark?:RideBenchmark){
  const renderer=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
  const scene=new T.Scene();renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;
  const gl=renderer.getContext(), debug=gl.getExtension('WEBGL_debug_renderer_info');
@@ -756,11 +757,11 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   if(!city)return;
   for(const [id,sector] of district)if(!city.roads.has(id)){cleanStreet(sector.group);district.delete(id);cutTiles.delete(id);metroTiles.delete(id);metroSpans.delete(id);roadBentTiles.delete(id);stationTiles.delete(id);}
   const candidates=[...city.roads.values()].filter(t=>!district.has(t.id)&&boxDistance(x,z,t.bounds)<=range+100).sort((a,b)=>boxDistance(x,z,a.bounds)-boxDistance(x,z,b.bounds));
-  if(candidates[0])addDistrict(candidates[0]);
+  if(candidates[0]){if(benchmark)benchmark.measure('street.mesh',()=>addDistrict(candidates[0]));else addDistrict(candidates[0]);}
   for(const g of district.values())g.group.visible=boxDistance(x,z,g.tile.bounds)<=range+150;
   for(const [id,d] of detailedTiles)if(!city.details.has(id)){cleanStreet(d.group);detailedTiles.delete(id);}
   const pendingDetails=[...city.details.keys()].filter(id=>!detailedTiles.has(id)&&boxDistance(x,z,tileBox(id,600))<range+60&&[...district.values()].some(d=>boxDistance(x,z,d.tile.bounds)<range)).sort((a,b)=>boxDistance(x,z,tileBox(a,600))-boxDistance(x,z,tileBox(b,600)));
-  if(pendingDetails[0])detailMeshes(pendingDetails[0]);
+  if(pendingDetails[0]){if(benchmark)benchmark.measure('detail.mesh',()=>detailMeshes(pendingDetails[0]));else detailMeshes(pendingDetails[0]);}
   let crossings=0,footpaths=0,barriers=0;
   for(const [id,d] of detailedTiles){
    d.group.visible=boxDistance(x,z,tileBox(id,600))<=range+48;
@@ -812,9 +813,9 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   canvas.dataset.mappedMetroPiers=String([...district.values()].reduce((n,d)=>n+d.tile.metro.filter(p=>p.source==='mapped-pier').length,0));
   applyTerrainCuts(x,z);
   for(const [id,chunks] of shellChunks)if(!city.buildings.has(id)){for(const c of chunks){c.m?.geometry.dispose();c.m?.removeFromParent();}shellChunks.delete(id);}
-  for(const t of city.buildings.values())if(!shellChunks.has(t.id)){prepareShells(t);break;}
+  for(const t of city.buildings.values())if(!shellChunks.has(t.id)){if(benchmark)benchmark.measure('buildings.prepareMesh',()=>prepareShells(t));else prepareShells(t);break;}
   const chunks=[...shellChunks.values()].flat().map(c=>({c,d:boxDistance(x,z,c.bounds)})).sort((a,b)=>a.d-b.d);
-  const deadline=performance.now()+3.2;let work=0,rendered=0;
+  const deadline=performance.now()+3.2,meshStarted=benchmark?performance.now():0;let work=0,rendered=0;
   for(const {c,d} of chunks){
    if(c.m){if(d>range+315){c.m.removeFromParent();c.m.geometry.dispose();c.m=undefined;c.at=0;}else{c.m.visible=d<=range;if(c.m.visible)rendered+=c.features.length;}continue;}
    if(d>range+30||work>=100||performance.now()>deadline)continue;
@@ -826,6 +827,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    }
    if(c.at===c.features.length){c.m=mesh(c.batch.b,buildings,c.batch.c,c.batch.styles);c.batch={b:[],c:[],styles:[]};scene.add(c.m);c.m.visible=d<=range;if(c.m.visible)rendered+=c.features.length;}
   }
+  if(benchmark&&work){benchmark.sample('buildings.meshBatch',performance.now()-meshStarted);benchmark.count('buildings.meshedFeatures',work);}
   if(canvas.dataset.cityBuildings!==String(rendered))canvas.dataset.cityBuildings=String(rendered);
   if(canvas.dataset.cityRoadTiles!==String(district.size))canvas.dataset.cityRoadTiles=String(district.size);
   canvas.dataset.citySpeedHumps=String([...district.keys()].reduce((n,id)=>n+speedHumpsInTile(id).length,0));
@@ -1015,7 +1017,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   if(snap||prevMode!==mode)camGoal.copy(desired);else camGoal.lerp(desired,1-Math.exp(-Math.min(dt,.08)*(mode===1?16:7)));
   camera.position.copy(camGoal);camera.lookAt(look);prevMode=mode;
   drawRain(x,y,z,dt,covered);
-  renderer.render(scene,camera);
+  if(benchmark){benchmark.measure('render.submit',()=>renderer.render(scene,camera));benchmark.gauge('render.drawCalls',renderer.info.render.calls);benchmark.gauge('render.triangles',renderer.info.render.triangles);benchmark.gauge('render.geometries',renderer.info.memory.geometries);benchmark.gauge('render.textures',renderer.info.memory.textures);}
+  else renderer.render(scene,camera);
  }
  function dispose(){life?.dispose();skywalks?.dispose();delete canvas.dataset.citySkywalks;metroArt?.dispose();metroSpans.clear();metroTiles.clear();stationTiles.clear();roadBentTiles.clear();city?.dispose();for(const t of district.values())cleanStreet(t.group);district.clear();for(const d of detailedTiles.values())cleanStreet(d.group);detailedTiles.clear();cutTiles.clear();for(const g of waterChunks.values())cleanStreet(g);waterChunks.clear();stream?.dispose();delete canvas.dataset.sceneryTiles;obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();rainGeo.dispose();rainMaterial.dispose();concreteMaterial.dispose();renderer.dispose();}
  return {draw,dispose,setQuality,setWeather,setLiveWeather,viewBuilding,sceneryForMap,cityMap,trafficContact:(x:number,z:number,y=0)=>life?.contact(x,z,y)??null,

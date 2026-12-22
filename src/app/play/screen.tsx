@@ -1,5 +1,6 @@
 'use client';
 import {useCallback,useEffect,useRef,useState} from 'react';
+import {createRideBenchmark,type RideBenchmark} from '../../ride/ride-benchmark';
 import {cityRideContact} from '../../ride/city-ride-contact';
 import Link from 'next/link';
 import {createRideSound} from '../../ride/sound';
@@ -165,9 +166,11 @@ export default function RideScreen(){
  useEffect(()=>{if(rotationRequired)rotationPrompt.current?.focus({preventScroll:true});},[rotationRequired]);
 
  useEffect(()=>{
-  let stop=false,frame=0,cleanup=()=>{};const abort=new AbortController();
+  let stop=false,frame=0,cleanup=()=>{};const abort=new AbortController();let benchmark:RideBenchmark|undefined;
   const read=async()=>{
    const params=new URLSearchParams(window.location.search),westMode=params.get('world')==='west',citywide=!westMode&&params.get('world')!=='central',full=params.get('scenery')==='full';
+   benchmark=citywide&&params.get('benchmark')==='1'?createRideBenchmark():undefined;
+   if(benchmark)window.__namooruRideBenchmark={snapshot:benchmark.snapshot,reset:benchmark.reset};
    setWest(westMode);setCity(citywide);setStartError('');
    const worldPath=westMode?(full?'/ride/world-west.json':'/ride/world-west-stream.json'):'/ride/world.json';
    let res=await fetch(worldPath,{signal:abort.signal});
@@ -179,7 +182,7 @@ export default function RideScreen(){
    if(data.buildingParts)data.buildingParts=data.buildingParts.filter(isAboveGroundBuilding);
    const [{createScene},{createMotorcycle},{createRoadIndex,createRideNavigator,heightAt},{roadFinish},{createCityStream,cityLandmarks,curbPractice,hudsonBusStop,eglBusStop,readySpawn}]=await Promise.all([import('../../ride/scene'),import('../../ride/physics'), import('../../ride/world'),import('../../ride/streetscape'),import('../../ride/city-stream')]);
    if(stop||!canvas.current)return;
-   const c=canvas.current, city=citywide?await createCityStream(abort.signal):undefined;
+   const c=canvas.current, city=citywide?await createCityStream(abort.signal,benchmark):undefined;
    if(city){cleanup=()=>city.dispose();const starts=city.gradeStarts.filter(s=>s.level!==0&&Number.isFinite(s.span));
     const matching=['Richmond Circle Flyover','Vanivilas Flyover','Silk Board Flyover','Magadi Underpass road','Madiwala Underpass'];
     const chosen=params.get('start');
@@ -198,9 +201,10 @@ export default function RideScreen(){
    const navigatorGraph=city?null:createRideNavigator(data);
    let spawn=data.landmarks.find(s=>s.id===(params.get('start')??data.defaultSpawn))??data.landmarks[0];
    if(city)spawn=await readySpawn(city,spawn);
+   benchmark?.sample('launch.spawnReady',performance.now());
    if(stop)return;
    let render:ReturnType<typeof createScene>|undefined;
-   try{render=createScene(c,city?{...data,bounds:city.bounds}:data,heightAt,city);}catch{throw new Error('WebGL 2 is unavailable. Try a browser with hardware acceleration, or open the atlas or film.');}
+   try{render=createScene(c,city?{...data,bounds:city.bounds}:data,heightAt,city,benchmark);}catch{throw new Error('WebGL 2 is unavailable. Try a browser with hardware acceleration, or open the atlas or film.');}
    cleanup=()=>render?.dispose();
    const sim=await createMotorcycle({spawn,crashes:false,roadster:true,
     heightAt:(x,z,y)=>city?city.citySurfaceAt(x,z,y,.75)?.height??y??0:heightAt(x,z),
@@ -315,6 +319,7 @@ export default function RideScreen(){
     const active=render;render=undefined;active?.dispose();sim.dispose();sound.dispose();
     c.removeEventListener('webglcontextlost',lost);window.removeEventListener('keydown',keydown);window.removeEventListener('keyup',keyup);window.removeEventListener('blur',clear);window.removeEventListener('focusin',focusInput);document.removeEventListener('visibilitychange',visibility);cmd.current=()=>{};clear();
    };
+   let benchmarkPrevious:number|undefined,benchmarkFirst=true;
    function loop(now:number){
     if(stop||!render)return;
     frame=requestAnimationFrame(loop);
@@ -322,7 +327,10 @@ export default function RideScreen(){
     const dt=Math.min(.083,Math.max(0,(now-prev)/1000));prev=now;
     const visible=!document.hidden&&!rotation.current;
     if(visible!==visibleAudio)visibility();
-    if(!visible)return;
+    if(!visible){benchmarkPrevious=undefined;return;}
+    const benchmarkStart=benchmark?performance.now():0;
+    if(benchmark&&benchmarkPrevious!==undefined)benchmark.sample('frame.interval',now-benchmarkPrevious);
+    if(benchmark)benchmarkPrevious=now;
     const input=idle();
     const ridden=!halt&&!loadingStart&&!menu.current;
     if(ridden){
@@ -337,12 +345,14 @@ export default function RideScreen(){
      input.reverse=held.has('KeyB')?1:pad?.buttons[2]?.pressed?1:0;
     }
     const p=ridden?sim.update(dt,input):sim.getState();
+    if(benchmark)benchmark.gauge('ride.speedKph',Math.abs(p.speed)*3.6);
     weatherUpdates(p.x,p.z,now);
     const environment=settings.current.weather;
     const rain=environment==='Wet'?.6:environment==='Live'&&weatherSample?.isWet
       ?Math.max(.24,Math.min(1,(weatherSample.rainMm||weatherSample.precipitationMm)/2)):0;
     sound.update(now,p,input.throttle,rain,c.dataset.tunnelLighting==='covered',settings.current.street==='On',!ridden);
     render.draw(p,dt,mode,snap,input.brake>0||p.brakePressure>.08,ridden,settings.current.street==='On');snap=false;
+    if(benchmark&&benchmarkFirst){benchmark.sample('launch.firstRender',performance.now());benchmarkFirst=false;}
     if(now-lastUI>125){
       lastUI=now;if(now-clockUpdate>3500){clock=getBengaluruClock();clockUpdate=now;}if(goal&&now-lastRoute>800){lastRoute=now;updateRoute();}const activeDeck=city?.sampleSurface(p.x,p.z,p.y-.82)?.grade;
       const road=rideRoadLabel(p.rideSurface,activeDeck,activeDeck||p.rideSurface==='ground'?null:geo.nearestRoad(p.x,p.z,32));
@@ -351,6 +361,7 @@ export default function RideScreen(){
       setPose({speed:Math.round(p.speed*3.6),gear:p.gear,rpm:p.rpm,blockedBy:p.blockedBy,area:areaTracker.read(p.x,p.z),...road,nearby:nearby?.name??'',progress:dest?Math.hypot(dest.x-p.x,dest.z-p.z):0,tiles:loadingStart?'spawning':'loaded',reversing:p.reversing,surface:p.rideSurface,light:clock.timeLabel+' · '+(clock.phase==='twilight'?'Twilight':clock.phase==='night'?'Night':'Daylight'),grade:activeDeck&&Math.abs(activeDeck.height)>.3?(activeDeck.height>0?'Flyover':'Underpass'):''});
       if(map.current&&shown){const cityMap=render.cityMap(p.x,p.z);fill(map.current,data,p,path,cityMap?.outlines??render.sceneryForMap(p.x,p.z),cityMap);}
     }
+    if(benchmark)benchmark.sample('frame.cpuWork',performance.now()-benchmarkStart);
     }catch{cancelAnimationFrame(frame);sound.setVisible(false);setReady(false);setMessage('The ride stopped unexpectedly. Reload the sector to recover.');}
    }
    setWorld(data);setReady(true);setMessage('');setPlaces(spawn.id);
@@ -360,7 +371,7 @@ export default function RideScreen(){
   };
   setWorld(null);setReady(false);setPaused(false);setLandmarkView('');setCamera(0);showMap(true);setDestination('');setRoute('');setAudio(false);setAudioUnavailable(false);setMessage('Loading world and physics…');
   read().catch(e=>{if(!stop){cleanup();setMessage(e instanceof Error?e.message:'Could not start the ride.');}});
-  return ()=>{stop=true;abort.abort();cancelAnimationFrame(frame);cleanup();};
+  return ()=>{stop=true;abort.abort();cancelAnimationFrame(frame);cleanup();if(benchmark)delete window.__namooruRideBenchmark;};
  },[attempt]);
  const syncPressed=(changed:boolean)=>{if(changed)showHeld(buttons.current.mask());};
  const releasePointer=(id:number)=>{capture.current.delete(id);syncPressed(buttons.current.end(id));};
