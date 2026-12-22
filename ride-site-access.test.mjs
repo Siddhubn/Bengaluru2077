@@ -92,6 +92,7 @@ test('fresh visits and reloads require passcode; login redirect, client routes, 
   assert.equal(redirect.headers.get('x-middleware-next'),'1');
   assert.match(redirect.headers.get('set-cookie'),/__Host-namooru_entry=; Path=\/; Max-Age=0/);
   assert.equal(proxy(new NextRequest(base+target,{headers:{...nav,cookie:session}})).status,307);
+  assert.equal(proxy(new NextRequest(base+target,{headers:{'sec-fetch-dest':'empty','sec-fetch-mode':'same-origin',cookie:session}})).status,307);
   assert.equal(proxy(new NextRequest(base+target,{headers:{...nav,cookie:handoff}})).status,307);
   for(const [path,headers] of [
    ['/api/ride-city',{'sec-fetch-mode':'cors','sec-fetch-dest':'empty'}],

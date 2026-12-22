@@ -88,10 +88,12 @@ export function isAccessDocumentVisit(path:string,method:string,headers:Headers)
  if(method!=='GET'||path.startsWith('/api/')||path.startsWith('/_next/'))return false;
  const dest=headers.get('sec-fetch-dest'),mode=headers.get('sec-fetch-mode');
  if(dest==='document')return true;
- if(dest)return false;
+ // The network-only PWA worker can forward a navigation as a fetch with
+ // different Fetch Metadata. Page routes are documents by default, unless
+ // Next is explicitly requesting a React Server Component payload.
  if(headers.get('rsc')==='1'||headers.has('next-router-prefetch'))return false;
- if(mode)return mode==='navigate';
- return path==='/'||['/play','/explore','/buildings','/cinematic'].includes(path.replace(/\/$/,''));
+ if(path==='/'||['/play','/explore','/buildings','/cinematic'].includes(path.replace(/\/$/,'')))return true;
+ return !dest&&mode==='navigate';
 }
 
 export function privateHeaders(type='text/html; charset=utf-8'){

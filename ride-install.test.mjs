@@ -33,11 +33,11 @@ test('installation metadata does not make pages, maps, other assets or POST publ
 });
 test('worker passes origin navigation through and provides a generic offline screen, never caches a protected response',async()=>{
  const handlers={};
- let respond,network=async()=>new Response(null,{status:307,headers:{Location:'/access?next=/play'}});
+ let respond,cachePolicy,network=async()=>new Response(null,{status:307,headers:{Location:'/access?next=/play'}});
  const origin='https://namooru-rcb.example';
  vm.runInNewContext(file('./public/pwa-sw.js').toString(),{
   self:{location:{origin},addEventListener:(name,fn)=>handlers[name]=fn},
-  fetch:r=>network(r),Response,URL,
+  fetch:(r,o)=>{cachePolicy=o?.cache;return network(r)},Response,URL,
  });
  const dispatch=(url,method='GET',mode='navigate')=>{
   respond=null;
@@ -46,6 +46,7 @@ test('worker passes origin navigation through and provides a generic offline scr
  };
  const protectedPage=await dispatch(origin+'/play');
  assert.equal(protectedPage.status,307);
+ assert.equal(cachePolicy,'no-store');
  assert.match(protectedPage.headers.get('Location'),/^\/access/);
  assert.equal(dispatch(origin+'/access','POST'),null);
  assert.equal(dispatch(origin+'/api/ride-city','GET','same-origin'),null);
