@@ -416,6 +416,18 @@ cityLandmarks.push(
  {id:'guttahalli-vyalikaval',name:'Guttahalli · Vyalikaval Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ವ್ಯಾಲಿಕಾವಲ್ ಮುಖ್ಯರಸ್ತೆ',
   x:-1764.47,z:-3239.28,heading:2.9414,nodeId:0,wayId:1104576977,road:'Vyalikaval Main Road',clearRun:20},
 );
+// Windsor Manor viewpoints on the existing legal surface streets; the
+// short elevated hotel bridge remains scenery-only (no invented grade).
+cityLandmarks.push(
+ {id:'windsor-bridge',name:'ITC Windsor Bridge · Sankey Road north approach',nameKn:'ಐಟಿಸಿ ವಿಂಡ್ಸರ್ ಸೇತುವೆ · ಸಾಂಕಿ ರಸ್ತೆ',
+  x:-1050.25,z:-2675.6,heading:2.940, nodeId:0,wayId:1306480003,road:'Sankey Road Underpass',clearRun:30},
+ {id:'windsor-underpass',name:'Windsor Manor · Sankey Road south approach',nameKn:'ವಿಂಡ್ಸರ್ ಮ್ಯಾನರ್ · ಸಾಂಕಿ ರಸ್ತೆ',
+  x:-1039.04,z:-2562.3,heading:-.187,nodeId:0,wayId:1285088631,road:'Sankey Road Underpass',clearRun:36},
+ {id:'windsor-hotel',name:'ITC Windsor · Sankey Road hotel frontage',nameKn:'ಐಟಿಸಿ ವಿಂಡ್ಸರ್ · ಸಾಂಕಿ ರಸ್ತೆ',
+  x:-1020.15,z:-2510.8,heading:2.99,nodeId:0,wayId:1285088630,road:'Sankey Road Underpass',clearRun:25},
+ {id:'windsor-kumara-krupa',name:'Windsor Manor Circle · Kumara Krupa Road',nameKn:'ವಿಂಡ್ಸರ್ ಮ್ಯಾನರ್ ವೃತ್ತ · ಕುಮಾರಕೃಪ ರಸ್ತೆ',
+  x:-1171.24,z:-2385.44,heading:.583,nodeId:0,wayId:130302884,road:'Kumara Krupa Road',clearRun:32},
+);
 // Existing northbound Bellary Road carriageway beneath the elevated airport corridor.
 cityLandmarks.push({id:'esteem-ground',name:'Esteem Mall · under the flyover',nameKn:'ಎಸ್ಟೀಮ್ ಮಾಲ್',
  x:-135.316,z:-9655,heading:.01005,nodeId:0,wayId:1233786389,road:'Bellary Road',clearRun:150});
