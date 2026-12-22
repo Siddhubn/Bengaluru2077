@@ -8,6 +8,8 @@ The updated extract has **145** modeled rideable grade components, **13** of the
 
 Of 1,719 candidates, 1,362 simple components are too short for modeled ramps; 202 lack complete portals (nine of those branched); seven have insufficient branch ramp room, two have ambiguous branch/surface joins, and one fails direction continuity. Above-grade spans under 25 m account for 994 short components. Many are short tagged bridges, not named flyovers. Source roads tagged under construction, non-motor or restricted are not made rideable by the grade pass.
 
+Later compact, source-verified overlays add the [Windsor U-turn](docs/WINDSOR-BRIDGE.md), [Ragigudda–Silk Board road deck and ramps](docs/SILK-BOARD-RIDE-CORRIDOR.md), and [ten additional underpass directions with an explicit residual-gap audit](docs/UNDERPASS-GAP-REVIEW.md). The older coverage totals above describe the earlier packing pass; the overlays retain the pinned base archive.
+
 Rebuild from the project-pinned Karnataka extract (requires Python `osmium` and `shapely`):
 ```sh
 python scripts/test-ride-grade-profiles.py
