@@ -403,6 +403,19 @@ cityLandmarks.push(
  {id:'palace-jayamahal',name:'Palace Grounds · Jayamahal Road',nameKn:'ಅರಮನೆ ಮೈದಾನ · ಜಯಮಹಲ್ ರಸ್ತೆ',
   x:-263.51,z:-4015.22,heading:.5592,nodeId:0,wayId:1322898455,road:'Jayamahal Road',clearRun:65},
 );
+// Existing at-grade streets in Guttahalli and the adjoining orchard locality.
+cityLandmarks.push(
+ {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',
+  x:-1632.19,z:-3058.69,heading:-1.6336,nodeId:0,wayId:503306670,road:'Palace Guttahalli Main Road',clearRun:22},
+ {id:'guttahalli-vinayaka',name:'Guttahalli · Vinayaka Circle approach',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ವಿನಾಯಕ ವೃತ್ತ',
+  x:-1849.88,z:-3062.61,heading:1.8617,nodeId:0,wayId:323658586,road:'Palace Guttahalli Main Road',clearRun:26},
+ {id:'guttahalli-dattatreya',name:'Guttahalli · Dattatreya Temple approach',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ದತ್ತಾತ್ರೇಯ ದೇವಸ್ಥಾನ',
+  x:-2260,z:-3039.31,heading:1.572,nodeId:0,wayId:36771116,road:'Palace Guttahalli Main Road',clearRun:30},
+ {id:'guttahalli-orchards',name:'Lower Palace Orchards · Sankey Road',nameKn:'ಲೋಅರ್ ಪ್ಯಾಲೆಸ್ ಒರ್ಚಾರ್ಡ್ · ಸಾಂಕಿ ಕೆರೆ ರಸ್ತೆ',
+  x:-1654.92,z:-3844.14,heading:1.027,nodeId:0,wayId:1278975053,road:'Sankey Road',clearRun:25},
+ {id:'guttahalli-vyalikaval',name:'Guttahalli · Vyalikaval Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ವ್ಯಾಲಿಕಾವಲ್ ಮುಖ್ಯರಸ್ತೆ',
+  x:-1764.47,z:-3239.28,heading:2.9414,nodeId:0,wayId:1104576977,road:'Vyalikaval Main Road',clearRun:20},
+);
 // Existing northbound Bellary Road carriageway beneath the elevated airport corridor.
 cityLandmarks.push({id:'esteem-ground',name:'Esteem Mall · under the flyover',nameKn:'ಎಸ್ಟೀಮ್ ಮಾಲ್',
  x:-135.316,z:-9655,heading:.01005,nodeId:0,wayId:1233786389,road:'Bellary Road',clearRun:150});

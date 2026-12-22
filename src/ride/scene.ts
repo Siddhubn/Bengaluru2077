@@ -1,3 +1,4 @@
+import {guttahalliTile,guttahalliTiles} from './guttahalli-scenery';
 import {palaceGroundTile,palaceGroundTiles,palaceShell} from './palace-grounds-scenery';
 import {kodigehalliTile,kodigehalliTiles} from './kodigehalli-scenery';
 import {sahakaranagarTile,sahakaranagarTiles,sahaShell} from './sahakaranagar-scenery';
@@ -676,6 +677,13 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    addCivicExteriorSigns(group,local.signs);
    group.userData.palaceGrounds={palace:local.palace,trees:local.trees.length,walls:local.walls,gates:local.gates};
   }
+  if(guttahalliTiles[t.id]){
+   const local=guttahalliTile(t.id,heightAt,(x,z)=>!t.index.isDrivable(x,z,-.3)&&!t.form.isJunction(x,z)&&!city?.waterAt(x,z));
+   addTrees(group,local.trees);
+   if(local.positions.length)group.add(mesh(local.positions,concreteMaterial,local.colors));
+   addCivicExteriorSigns(group,local.signs);
+   group.userData.guttahalli={parks:local.parks+local.playgrounds,trees:local.trees.length,frontages:local.frontages,benches:local.benches,railSections:local.railSections,banyan:local.banyan};
+  }
   stationTiles.set(t.id,{bodies:stations.bodies,entrances:stations.entrances});
   if(humps.asphalt.length){
    const asphalt=new T.Color(0x53534d);
@@ -740,6 +748,9 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   canvas.dataset.palaceGroundTrees=String(palace.reduce((n,d)=>n+d.trees,0));
   canvas.dataset.palaceGroundGates=String(palace.reduce((n,d)=>n+d.gates,0));
   canvas.dataset.palaceGroundWallSegments=String(palace.reduce((n,d)=>n+d.walls,0));
+  const gutta=[...district.values()].filter(d=>d.group.visible&&d.group.userData.guttahalli).map(d=>d.group.userData.guttahalli);
+  for(const name of ['parks','trees','frontages','benches','railSections','banyan'] as const)
+   canvas.dataset['guttahalli'+name[0].toUpperCase()+name.slice(1)]=String(gutta.reduce((n,d)=>n+d[name],0));
   const saha=[...district.values()].filter(d=>d.group.visible&&d.group.userData.sahakaranagar).map(d=>d.group.userData.sahakaranagar);
   canvas.dataset.sahakaranagarTrees=String(saha.reduce((n,d)=>n+d.trees,0));
   canvas.dataset.sahakaranagarTemple=String(saha.reduce((n,d)=>n+d.temple,0));
