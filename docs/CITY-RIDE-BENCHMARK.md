@@ -61,4 +61,3 @@ On actual phone/tablet hardware, open the authenticated game with `benchmark=1` 
 ## Acceptance
 
 Collect paired Low/High desktop and physical-mobile readings on representative GPU/CPU hardware, run at least a sustained 45-second drive in all three locations, and compare cold/revisit behavior. Use the report to set device-appropriate budgets before making performance claims or changing geometry. A cloud/software pass cannot close the real-hardware benchmark requirement of [issue #39](https://github.com/Siddhubn/namooru-RCB/issues/39).
-

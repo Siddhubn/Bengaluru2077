@@ -111,23 +111,32 @@ def jump(page, target, timeout):
     }""",arg=before,polling=250,timeout=timeout)
     return {'target':target,'selected':selected,'spawnWallMs':round((time.perf_counter()-started)*1000)}
 
-def run_case(browser, args, profile, quality, first):
-    case={'profile':profile,'quality':quality,'coldStart':first,'drives':[],'jumps':[]}
+def run_case(browser, args, profile, quality, first, progress):
+    case={'profile':profile,'quality':quality,'coldStart':first,'status':'running','drives':[],'jumps':[]}
+    progress(case)
     context=browser.new_context(**PROFILES[profile])
     page=context.new_page()
     page.set_default_timeout(args.timeout * 1000)
     errors=[]; status_errors=[]
-    page.on('pageerror',lambda error:errors.append(str(error)[:300]))
+    fixture=os.environ.get('RIDE_BENCHMARK_PASSCODE')
+    phase='local session preparation'
+    def page_error(error):
+        message=str(error)
+        if fixture:message=message.replace(fixture,'[redacted]')
+        errors.append(message[:300])
+    page.on('pageerror',page_error)
     page.on('response',lambda response:status_errors.append({'path':urlsplit(response.url).path,'status':response.status})
             if response.status>=400 and urlsplit(response.url).netloc==urlsplit(args.base).netloc else None)
     try:
-        context_auth(context,args.base,os.environ.get('RIDE_BENCHMARK_PASSCODE'))
+        context_auth(context,args.base,fixture)
+        phase='cold navigation'
         prefs=json.dumps({'quality':quality,'weather':'Day','street':'On','controls':'Auto'})
         context.add_init_script(f"localStorage.setItem('blr-ride-prefs-2', {json.dumps(prefs)})")
         started=time.perf_counter()
         response=page.goto(args.base+'/play?benchmark=1&start='+first,wait_until='domcontentloaded',timeout=args.timeout*1000)
         if not response or not response.ok or '/access' in page.url:
             raise RuntimeError('Game navigation failed or requires RIDE_BENCHMARK_PASSCODE')
+        phase='first frame'
         wait_scene(page,args.timeout*1000)
         case['coldFirstFrameObservedMs']=round((time.perf_counter()-started)*1000)
         case['device']=device_data(page)
@@ -135,24 +144,34 @@ def run_case(browser, args, profile, quality, first):
             raise RuntimeError('Landscape profile did not enter the ride')
         settle(page,args.settle_seconds)
         case['cold']=snapshot(page)
+        progress(case); print(f"  Cold frame observed: {case['coldFirstFrameObservedMs']} ms",flush=True)
+        phase='drive '+first
         case['drives'].append({'start':first,**drive(page,context,profile,args.ride_seconds,args.timeout*1000)})
+        progress(case); print(f"  Drive {first}: {case['drives'][-1]['displacementMetres']} m",flush=True)
         remaining=[place for place in STARTS if place!=first]
         # Real UI spawn requests inside the same session exercise eviction and
         # decoded-tile reuse. A revisit after far-away trips can exceed budgets.
         for target in [remaining[0],first,remaining[1],first]:
+            phase='jump '+target
             info=jump(page,target,args.timeout*1000)
             settle(page,args.settle_seconds)
             case['jumps'].append({**info,**snapshot(page)})
+            progress(case); print(f"  Jump {target}: {info['spawnWallMs']} ms",flush=True)
             if target!=first:
+                phase='drive '+target
                 case['drives'].append({'start':target,**drive(page,context,profile,args.ride_seconds,args.timeout*1000)})
+                progress(case); print(f"  Drive {target}: {case['drives'][-1]['displacementMetres']} m",flush=True)
         case['status']='completed'
     except (BrowserError, RuntimeError) as exc:
         case['status']='incomplete'
-        case['error']=str(exc)[:500]
+        # Playwright request diagnostics can contain private HTTP headers. Do
+        # not copy them into the shareable benchmark artifact.
+        case['error']=f'{phase}: {type(exc).__name__}' if isinstance(exc,BrowserError) else str(exc)[:500]
     finally:
         case['pageErrors']=errors
         case['httpErrors']=status_errors
         context.close()
+        progress(case)
     return case
 
 def main():
@@ -171,6 +190,8 @@ def main():
     parser.add_argument('--output',type=pathlib.Path,default=pathlib.Path('/tmp/namooru-city-benchmark.json'))
     args=parser.parse_args()
     args.base=args.base.rstrip('/')
+    origin=urlsplit(args.base)
+    if origin.scheme not in ('http','https') or not origin.netloc or origin.username or origin.password or origin.path or origin.query or origin.fragment:parser.error('--base must be an HTTP(S) origin without credentials/path/query')
     if min(args.ride_seconds,args.settle_seconds,args.timeout)<=0:parser.error('Durations must be positive')
     launch_args=['--no-sandbox']
     if args.software:launch_args+=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']
@@ -186,9 +207,16 @@ def main():
                 for quality in args.qualities:
                     for first in args.cold_starts:
                         print(f'Benchmark {profile}/{quality}/{first}',flush=True)
-                        case=run_case(browser,args,profile,quality,first)
-                        report['cases'].append(case)
-                        args.output.write_text(json.dumps(report,indent=2)+'\n')
+                        # Keep completed phase evidence even if a later
+                        # long-running hardware case is interrupted.
+                        position=len(report['cases'])
+                        def save_partial(case):
+                            if len(report['cases'])==position:report['cases'].append(case)
+                            else:report['cases'][position]=case
+                            temp=args.output.with_suffix(args.output.suffix+'.tmp')
+                            temp.write_text(json.dumps(report,indent=2)+'\n')
+                            temp.replace(args.output)
+                        case=run_case(browser,args,profile,quality,first,save_partial)
                         print(f"{case['status']} drives={len(case['drives'])} jumps={len(case['jumps'])}",flush=True)
         finally: browser.close()
     print(f'Report: {args.output}',flush=True)
