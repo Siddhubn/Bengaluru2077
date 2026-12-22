@@ -22,7 +22,7 @@ import './ride-device.css';
 import './ride-cockpit.css';
 import {RideGlyph,RideLocationPicker} from './location-picker';
 const idle=():BikeInput=>({throttle:0,brake:0,steer:0});
-const defaults={quality:'Auto',weather:'Live',handling:'balanced',paint:'#e8a34d',street:'On',controls:'Auto' as RideControlMode};
+const defaults={quality:'Auto',weather:'Live',handling:'balanced',paint:'#c51d2b',street:'On',controls:'Auto' as RideControlMode};
 const cameraLabels=['Chase','Rider','Map view'];
 const keys=new Set(['KeyW','ArrowUp','KeyS','ArrowDown','Space','KeyA','ArrowLeft','KeyD','ArrowRight','KeyC','KeyR','KeyB','KeyM','Escape']);
 type Command=(action:string,value?:string)=>void;
@@ -259,9 +259,9 @@ export default function RideScreen(){
    };
    const sound=createRideSound(setAudio,()=>setAudioUnavailable(true));
    let storage:Storage|undefined;
-   try{storage=window.localStorage;const savedV2=storage.getItem('blr-ride-prefs-2'),raw=savedV2??storage.getItem('blr-ride-prefs-1');if(raw){
+   try{storage=window.localStorage;const savedV3=storage.getItem('blr-ride-prefs-3'),savedV2=storage.getItem('blr-ride-prefs-2'),raw=savedV3??savedV2??storage.getItem('blr-ride-prefs-1');if(raw){
     const saved=JSON.parse(raw),opt=(v:unknown,p:string[],fallback:string)=>p.includes(String(v))?String(v):fallback;
-    settings.current={quality:opt(saved.quality,['Low','Auto','High'],'Auto'),weather:opt(!savedV2&&saved.weather==='Day'?'Live':saved.weather,['Live','Day','Wet','Night'],'Live'),controls:opt(saved.controls,['Auto','Touch','Keyboard'],'Auto') as RideControlMode,handling:opt(saved.handling,['balanced','arcade','assisted','simulation'],'balanced'),street:opt(saved.street,['On','Off'],'On'),paint:typeof saved.paint==='string'&&/^#[0-9a-f]{6}$/i.test(saved.paint)?saved.paint:defaults.paint};
+    settings.current={quality:opt(saved.quality,['Low','Auto','High'],'Auto'),weather:opt(!savedV3&&!savedV2&&saved.weather==='Day'?'Live':saved.weather,['Live','Day','Wet','Night'],'Live'),controls:opt(saved.controls,['Auto','Touch','Keyboard'],'Auto') as RideControlMode,handling:opt(saved.handling,['balanced','arcade','assisted','simulation'],'balanced'),street:opt(saved.street,['On','Off'],'On'),paint:savedV3&&typeof saved.paint==='string'&&/^#[0-9a-f]{6}$/i.test(saved.paint)?saved.paint:defaults.paint};
    }}catch{}
    const clear=()=>{
     held.clear();if(buttons.current.clear())showHeld(0);
@@ -310,7 +310,7 @@ export default function RideScreen(){
     }
     if(action==='goal'){goal=value??'';setDestination(goal);setPose(p=>({...p,progress:Infinity}));updateRoute();c.focus({preventScroll:true});}
     if(value&&['quality','weather','handling','paint','street','controls'].includes(action)){
-     settings.current={...settings.current,[action]:value};apply();try{storage?.setItem('blr-ride-prefs-2',JSON.stringify(settings.current));}catch{}
+     settings.current={...settings.current,[action]:value};apply();try{storage?.setItem('blr-ride-prefs-3',JSON.stringify(settings.current));}catch{}
     }
    };
    const held=new Set<string>();
