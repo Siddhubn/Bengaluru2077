@@ -388,6 +388,21 @@ cityLandmarks.push(
  {id:'kodigehalli-underpass',name:'Kodigehalli · Railway underpass approach',nameKn:'ಕೊಡಿಗೇಹಳ್ಳಿ ರೈಲ್ವೆ ಕೆಳಸೇತುವೆ',
   x:-2249.98,z:-10066.45,heading:.897,nodeId:0,wayId:1461757093,road:'Kodigehalli Road',clearRun:30},
 );
+// Palace Grounds viewpoints use existing mapped carriageways, outside the
+// private event halls and palace building. The exterior approach is an
+// already mapped service way, not a newly opened entrance.
+cityLandmarks.push(
+ {id:'palace-grounds',name:'Palace Grounds · Bellary Road / Gate 6',nameKn:'ಅರಮನೆ ಮೈದಾನ · ಗೇಟ್ ೬',
+  x:-1150.39,z:-4023,heading:.053,nodeId:0,wayId:71523633,road:'Bellary Road',clearRun:80},
+ {id:'palace-grounds-gate4',name:'Palace Grounds · Gayatri Vihar Gate 4',nameKn:'ಅರಮನೆ ಮೈದಾನ · ಗೇಟ್ ೪',
+  x:-1156.22,z:-4160,heading:.04,nodeId:0,wayId:71523633,road:'Bellary Road',clearRun:65},
+ {id:'palace-cross',name:'Bangalore Palace · Palace Cross Road',nameKn:'ಬೆಂಗಳೂರು ಅರಮನೆ · ಅರಮನೆ ಅಡ್ಡ ರಸ್ತೆ',
+  x:-620.15,z:-2721.70,heading:1.1095,nodeId:0,wayId:257625424,road:'Palace Cross Road',clearRun:40},
+ {id:'palace-exterior',name:'Bangalore Palace · exterior approach',nameKn:'ಬೆಂಗಳೂರು ಅರಮನೆ · ಹೊರಾಂಗಣ',
+  x:-339.14,z:-2902.14,heading:2.36,nodeId:0,wayId:400436786,road:'Bangalore Palace approach',clearRun:22},
+ {id:'palace-jayamahal',name:'Palace Grounds · Jayamahal Road',nameKn:'ಅರಮನೆ ಮೈದಾನ · ಜಯಮಹಲ್ ರಸ್ತೆ',
+  x:-263.51,z:-4015.22,heading:.5592,nodeId:0,wayId:1322898455,road:'Jayamahal Road',clearRun:65},
+);
 // Existing northbound Bellary Road carriageway beneath the elevated airport corridor.
 cityLandmarks.push({id:'esteem-ground',name:'Esteem Mall · under the flyover',nameKn:'ಎಸ್ಟೀಮ್ ಮಾಲ್',
  x:-135.316,z:-9655,heading:.01005,nodeId:0,wayId:1233786389,road:'Bellary Road',clearRun:150});

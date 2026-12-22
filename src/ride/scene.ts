@@ -1,3 +1,4 @@
+import {palaceGroundTile,palaceGroundTiles,palaceShell} from './palace-grounds-scenery';
 import {kodigehalliTile,kodigehalliTiles} from './kodigehalli-scenery';
 import {sahakaranagarTile,sahakaranagarTiles,sahaShell} from './sahakaranagar-scenery';
 import {hebbalCanopy,hebbalFrontages,hebbalIslands,hebbalLakeSource,hebbalShellMaterial,hebbalWaterMaterial} from './hebbal-scenery';
@@ -242,7 +243,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const c=batch??cell(...(origin??[ctr[0],ctr[1]])), y=heightAt(ctr[0],ctr[1]), h=Math.max(.5,Math.min(dimensions.height,350));
   const floor=y+Math.max(b.part?0:-1,Math.min(dimensions.minHeight??(b.part?0:-1),h-.12));
   const {wall,roof,style}=facade(b);
-  const curated=landmarkMaterial(b.id,b.parentId)??(city&&(b.sourceType??'way')==='way'?(civicShellMaterial(b.id)??hebbalShellMaterial(b.id)??sahaShell(b.id)):null);
+  const curated=landmarkMaterial(b.id,b.parentId)??(city&&(b.sourceType??'way')==='way'?(civicShellMaterial(b.id)??hebbalShellMaterial(b.id)??sahaShell(b.id)??palaceShell(b.id)):null);
   if(curated){wall.setHex(curated.wall);roof.setHex(curated.roof);}
   if(!batch&&!b.part&&hasLandmarkFacade(b.id)){
    const detailMesh=buildLandmarkFacade(b.id,rings[0],ctr[0],y,ctr[1],h);
@@ -668,6 +669,13 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    addCivicExteriorSigns(group,local.signs);
    group.userData.kodigehalli={platforms:local.platforms,boards:local.signs.length/2,islands:local.islands,crossings:local.crossings,trees:local.trees.length};
   }
+  if(palaceGroundTiles[t.id]||t.id==='-1_-5'){
+   const local=palaceGroundTile(t.id,heightAt,(x,z)=>!t.index.isDrivable(x,z,-.3)&&!t.form.isJunction(x,z)&&!city?.waterAt(x,z));
+   addTrees(group,local.trees);
+   if(local.positions.length)group.add(mesh(local.positions,concreteMaterial,local.colors));
+   addCivicExteriorSigns(group,local.signs);
+   group.userData.palaceGrounds={palace:local.palace,trees:local.trees.length,walls:local.walls,gates:local.gates};
+  }
   stationTiles.set(t.id,{bodies:stations.bodies,entrances:stations.entrances});
   if(humps.asphalt.length){
    const asphalt=new T.Color(0x53534d);
@@ -727,6 +735,11 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    if(d.group.visible){crossings+=d.counts.zebra??0;footpaths+=d.counts.footpath??0;for(const key of ['kerb','jersey_barrier','guard_rail','bollard','median'])barriers+=d.counts[key]??0;}
   }
   canvas.dataset.cityCrossings=String(crossings);canvas.dataset.cityFootpaths=String(footpaths);canvas.dataset.cityDividers=String(barriers+[...district.values()].reduce((n,d)=>n+d.tile.form.medians.length,0));
+  const palace=[...district.values()].filter(d=>d.group.visible&&d.group.userData.palaceGrounds).map(d=>d.group.userData.palaceGrounds);
+  canvas.dataset.palaceExterior=String(palace.reduce((n,d)=>n+d.palace,0));
+  canvas.dataset.palaceGroundTrees=String(palace.reduce((n,d)=>n+d.trees,0));
+  canvas.dataset.palaceGroundGates=String(palace.reduce((n,d)=>n+d.gates,0));
+  canvas.dataset.palaceGroundWallSegments=String(palace.reduce((n,d)=>n+d.walls,0));
   const saha=[...district.values()].filter(d=>d.group.visible&&d.group.userData.sahakaranagar).map(d=>d.group.userData.sahakaranagar);
   canvas.dataset.sahakaranagarTrees=String(saha.reduce((n,d)=>n+d.trees,0));
   canvas.dataset.sahakaranagarTemple=String(saha.reduce((n,d)=>n+d.temple,0));
