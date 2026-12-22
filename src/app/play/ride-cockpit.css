@@ -120,3 +120,10 @@ body:has(.ride[data-mobile-ride=true])>.top {display:none}
 .sector-tag .hud-road-name {margin:.12rem 0 .26rem;color:#bef398;font-size:clamp(.75rem,1.25vw,1rem);font-weight:650;line-height:1.2;overflow-wrap:anywhere}
 .ride[data-compact=true] .sector-tag .hud-road-name,
 .ride[data-mobile-ride=true] .sector-tag .hud-road-name {font-size:clamp(.65rem,1.8dvh,.82rem);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Only the explicit diagnostic setup grows; gameplay has no benchmark overlay. */
+.ride-setup:has(.ride-benchmark-tools){max-height:calc(100% - 102px);overflow:auto}
+.ride-benchmark-tools{min-width:0;display:grid;gap:7px;border:1px solid #91aa9755;border-radius:6px;padding:8px}
+.ride-benchmark-tools legend{color:var(--green);font-size:.75rem;font-weight:700}
+.ride-benchmark-tools p,.ride-benchmark-tools small{font-size:.72rem;line-height:1.4;margin:0;overflow-wrap:anywhere}
+.ride-benchmark-tools button{min-height:44px;font-size:.75rem;white-space:normal}
