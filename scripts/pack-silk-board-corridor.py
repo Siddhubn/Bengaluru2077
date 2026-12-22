@@ -32,7 +32,7 @@ WAYS = {
     1458899349: (8239947056, 8239947052, 1),
 }
 ENTRY = {
-    8239947075: (1422513622, 1458899351, 'Ragigudda–Silk Board · eastbound'),
+    8239947075: (1422513622, 1458899351, 'Ragigudda–Silk Board Flyover · eastbound'),
     12041127738: (1301808820, 1299932382, 'Silk Board · BTM entry ramp'),
     12969313170: (1411430413, 1254771465, 'Silk Board Ramp D · HSR to Ragigudda'),
 }

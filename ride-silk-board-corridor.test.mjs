@@ -53,7 +53,7 @@ test('Silk Board source overlay exposes only profiled motor ways with independen
  assert.equal(ids.size,15);assert.equal(Object.keys(overlay.tiles).length,9);
  const r=await GET(request());assert.equal(r.status,200);
  const {gradeStarts}=await r.json();
- for(const start of overlay.starts)assert.ok(gradeStarts.some(v=>JSON.stringify(v)===JSON.stringify(start)));
+ for(const start of overlay.starts){assert.ok(gradeStarts.some(v=>JSON.stringify(v)===JSON.stringify(start)));assert.match(start.label,/Flyover|Underpass|Fly-over|Viaduct|Elevated|Ramp|Interchange/i,'each start must be listed even when not opened by direct URL');}
  for(const {id,data,etag} of await loaded){
   if(!(id in overlay.tiles))continue;
   assert.notEqual(etag,'"'+rows.get(id).sha256+'"');
