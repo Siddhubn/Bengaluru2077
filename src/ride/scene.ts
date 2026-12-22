@@ -690,7 +690,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    addTrees(group,local.trees);
    if(local.positions.length)group.add(mesh(local.positions,concreteMaterial,local.colors));
    addWindsorBridgeSigns(group,local.signs);
-   group.userData.windsor={trees:local.trees.length,hotel:local.hotel,bridge:local.bridge,abutments:local.abutments};
+   group.userData.windsor={trees:local.trees.length,hotel:local.hotel,bridge:local.bridge,abutments:local.abutments,lion:local.lion};
   }
   stationTiles.set(t.id,{bodies:stations.bodies,entrances:stations.entrances});
   if(humps.asphalt.length){
@@ -760,7 +760,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   for(const name of ['parks','trees','frontages','benches','railSections','banyan'] as const)
    canvas.dataset['guttahalli'+name[0].toUpperCase()+name.slice(1)]=String(gutta.reduce((n,d)=>n+d[name],0));
   const windsor=[...district.values()].filter(d=>d.group.visible&&d.group.userData.windsor).map(d=>d.group.userData.windsor);
-  for(const name of ['trees','hotel','bridge','abutments'] as const)
+  for(const name of ['trees','hotel','bridge','abutments','lion'] as const)
    canvas.dataset['windsor'+name[0].toUpperCase()+name.slice(1)]=String(windsor.reduce((n,d)=>n+d[name],0));
   const saha=[...district.values()].filter(d=>d.group.visible&&d.group.userData.sahakaranagar).map(d=>d.group.userData.sahakaranagar);
   canvas.dataset.sahakaranagarTrees=String(saha.reduce((n,d)=>n+d.trees,0));

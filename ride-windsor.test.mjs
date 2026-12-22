@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
-import {windsorScenery,windsorDetailTile,windsorTrees,windsorShell,windsorHotelId,windsorBridgeId,windsorBridgeOutlineId} from './src/ride/windsor-scenery.ts';
+import {windsorScenery,windsorDetailTile,windsorTrees,windsorShell,windsorHotelId,windsorBridgeId,windsorBridgeOutlineId,windsorLionId} from './src/ride/windsor-scenery.ts';
 import {cityLandmarks,decodeStreetTile} from './src/ride/city-stream.ts';
 import {buildRideLocationIndex,findRideLocations} from './src/ride/location-search.ts';
 const read=p=>readFileSync(new URL(p,import.meta.url));
@@ -21,17 +21,18 @@ function tile(id){
 const clear=(t,x,z)=>!t.index.isDrivable(x,z,-.45)&&!t.form.isJunction(x,z);
 test('Windsor source geometry follows the pinned mapped hotel and independent non-rideable bridge',()=>{
  assert.equal(source.sourceSha256,'0213bda88bc54b255f9861ae9201ab83f9d1df337157897fe2c2507f03ca3544');
- assert.equal(windsorHotelId,192032070);assert.equal(windsorBridgeId,188340332);assert.equal(windsorBridgeOutlineId,1306479995);
+ assert.equal(windsorHotelId,192032070);assert.equal(windsorBridgeId,188340332);assert.equal(windsorBridgeOutlineId,1306479995);assert.equal(windsorLionId,11391167242);
  const t=tile(windsorDetailTile),bridge=t.structures.find(f=>f.id===windsorBridgeId);
  assert.equal(bridge.name,'ITC Windsor Bridge');assert.equal(bridge.height,5.6);
  assert.equal(bridge.profile,undefined);
  assert.deepEqual([bridge.points[0],bridge.points.at(-1)],source.bridge.line);
  assert.ok(windsorShell(windsorHotelId));assert.equal(windsorShell(353992450),null);
  const art=windsorScenery(windsorDetailTile,()=>0,(x,z)=>clear(t,x,z));
- assert.equal(art.hotel,1);assert.equal(art.bridge,1);assert.equal(art.signs.length,2);
+ assert.equal(art.hotel,1);assert.equal(art.bridge,1);assert.equal(art.lion,1);assert.equal(art.signs.length,2);
  assert.equal(art.positions.length,art.colors.length);
  assert.ok(art.positions.every(Number.isFinite));assert.ok(art.positions.length>10000&&art.positions.length<200000);
  assert.equal(windsorScenery(windsorDetailTile,()=>0,()=>false).abutments,0);
+ assert.equal(windsorScenery(windsorDetailTile,()=>0,()=>false).lion,0);
  assert.equal(windsorScenery('99_99',()=>0,()=>true).positions.length,0);
 });
 test('Windsor landscaping is bounded, avoids mapped roads and preserves other neighborhoods',()=>{

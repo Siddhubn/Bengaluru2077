@@ -9,6 +9,7 @@ export const windsorTrees=source.trees as unknown as Record<string,RideTree[]>;
 export const windsorHotelId=source.hotel.id;
 export const windsorBridgeId=source.bridge.id;
 export const windsorBridgeOutlineId=source.bridge.outlineId;
+export const windsorLionId=source.lion.id;
 export const windsorShell=(id:number)=>id===windsorHotelId?{wall:0xe6e3d8,roof:0xc6c9c2}:null;
 export const windsorDetailTile='-2_-5';
 
@@ -16,7 +17,7 @@ export const windsorDetailTile='-2_-5';
 // these are visual meshes, never route, support collider or surface edits.
 export function windsorScenery(id:string,height:(x:number,z:number)=>number,clear:(x:number,z:number)=>boolean){
  const positions:number[]=[],colors:number[]=[],signs:Sign[]=[];
- const result={positions,colors,signs,trees:windsorTrees[id]??[],hotel:0,bridge:0,abutments:0};
+ const result={positions,colors,signs,trees:windsorTrees[id]??[],hotel:0,bridge:0,abutments:0,lion:0};
  if(id!==windsorDetailTile)return result;
  const tones=new Map<number,T.Color>();
  function tri(a:V,b:V,c:V,k:number){
@@ -136,6 +137,48 @@ export function windsorScenery(id:string,height:(x:number,z:number)=>number,clea
   result.abutments++;
  }
  result.bridge=1;
+ // The metallic Make in India lion is individually mapped on the green
+ // traffic island. Use its published dimensions; orientation and gears
+ // are an original, static likeness rather than an animated exact scan.
+ const [lx,lz]=source.lion.center, ground=height(lx,lz);
+ const L=(u:number,y:number,d:number):V=>[lx+d,ground+y,lz+u];
+ const footprint=[-3.46,-1.8,0,1.8,3.46].flatMap(u=>[-.93,0,.93].map(d=>L(u,0,d)));
+ if(footprint.every(p=>clear(p[0],p[2]))){
+  const platform=0x8d6949,metal=0x736f64,edge=0x4b514d,gear=0xb3a798;
+  // Low ellipse below the standing silhouette, without a new collider.
+  for(let i=0;i<48;i++){
+   const A=2*Math.PI*i/48,B=2*Math.PI*(i+1)/48;
+   const e=(a:number,h:number)=>L(3.46*Math.cos(a),h,.93*Math.sin(a));
+   quad(e(A,.02),e(B,.02),e(B,.34),e(A,.34),platform);
+   tri(L(0,.34,0),e(B,.34),e(A,.34),platform);
+  }
+  // Curled tail, mane, muzzle, body, and the two visible stepping legs
+  // in side profile. Geometry is bounded to 6.7m x 3.05m x 1.22m.
+  const silhouette:P[]=[[-3.29,2.09],[-2.94,2.51],[-2.76,2.65],[-2.8,2.92],
+   [-2.45,3.03],[-2.24,2.77],[-1.96,2.81],[-1.67,2.52],[-1.41,2.38],
+   [-.63,2.27],[.51,2.27],[1.48,2.48],[2.03,2.38],[2.38,2.13],[2.72,2.42],
+   [2.97,2.73],[3.24,2.65],[3.34,2.43],[3.05,2.28],[2.93,2.45],[2.72,2.13],
+   [2.44,1.67],[2.05,1.4],[2.20,.95],[2.66,.32],[2.57,.03],[2.13,.03],
+   [1.62,.89],[1.38,1.25],[.88,1.34],[-.55,1.20],[-1.20,1.34],[-1.42,.92],
+   [-.99,.36],[-1.09,.04],[-1.62,.04],[-2.13,.91],[-2.3,1.33],[-2.68,1.49],
+   [-2.56,1.78],[-3.16,1.82],[-3.29,1.99]];
+  const v=(p:P,d:number)=>L(p[0],p[1]+.34,d);
+  const triangles=T.ShapeUtils.triangulateShape(silhouette.map(p=>new T.Vector2(...p)),[]);
+  for(const [a,b,c] of triangles)for(const sign of [-1,1])tri(v(silhouette[a],sign*.61),v(silhouette[sign===1?b:c],sign*.61),v(silhouette[sign===1?c:b],sign*.61),metal);
+  for(let i=0;i<silhouette.length;i++){
+   const a=silhouette[i],b=silhouette[(i+1)%silhouette.length];
+   quad(v(a,-.61),v(b,-.61),v(b,.61),v(a,.61),edge);
+  }
+  for(const side of [-1,1])for(const [u,y,r] of [[-2.12,2.23,.34],[-1.45,1.93,.29],[-.85,1.85,.37],[-.10,1.80,.39],[.63,1.86,.31],[1.32,1.89,.31],[1.85,1.87,.25]]){
+   const at=(a:number,rr:number)=>L(u+rr*Math.cos(a),y+.34+rr*Math.sin(a),side*.616);
+   for(let i=0;i<24;i++){
+    const a=i*Math.PI/12,b=(i+1)*Math.PI/12,rr=i%2===0?r:r*.88;
+    quad(at(a,r*.61),at(b,r*.61),at(b,rr),at(a,rr),gear);
+   }
+   for(let i=0;i<16;i++)tri(L(u,y+.34,side*.617),at(i*Math.PI/8,r*.18),at((i+1)*Math.PI/8,r*.18),gear);
+  }
+  result.lion=1;
+ }
  return result;
 }
 export function addWindsorBridgeSigns(group:T.Group,signs:readonly Sign[]){
