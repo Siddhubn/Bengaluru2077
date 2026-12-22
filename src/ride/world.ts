@@ -42,7 +42,7 @@ export type RideSignal = {
 };
 export type RideLandmark = {
   id: string; name: string; nameKn: string; x: number; z: number; heading: number;
-  nodeId: number; wayId: number; road: string; clearRun: number; gradeLevel?:number;
+  nodeId: number; wayId: number; road: string; clearRun: number; gradeLevel?:number; gradeUnnamed?:boolean;
 };
 export type RideRoute = {
   from: string; to: string; distance: number; points: WorldPoint[];
