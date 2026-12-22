@@ -2,7 +2,7 @@
 
 The manifest is linked by the authenticated /play page only; its existing identity remains stable so current installations can update. It launches /play in standalone mode and prefers landscape. Native installation depends on each browser and OS. Chromium exposes a native prompt; Safari/iOS and other browsers have menu guidance. Installed display mode, appinstalled, supported related-app detection, and a local marker suppress repeat prompts. Browsers do not universally reveal external/manual installations in ordinary tabs.
 
-The service worker is deliberately network-only for navigations, with a generic offline message. It never caches a protected response, map, session or secret. Server-side access verification is unchanged. A notification opens or focuses the game; an expired session still requires the passcode. No notification contains credentials or personal information.
+The service worker is deliberately network-only for navigations, with a generic offline message. It never caches a protected response, map, session or secret. Every new browser or installed-app document navigation requires a passcode, even when a prior session cookie exists. A notification opens or focuses the game; opening a new ride requires the passcode, while focusing an already-active ride does not interrupt it. No notification contains credentials or personal information.
 
 ## Background notifications
 

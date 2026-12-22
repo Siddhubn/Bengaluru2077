@@ -44,12 +44,12 @@ def wait_scene(page, timeout):
 def settle(page, seconds):
     page.wait_for_timeout(seconds * 1000)
 
-def context_auth(context, base, code):
+def context_auth(context, base, code, destination):
     if not code:
         return
     # Browser session cookies are attached by Playwright's context request.
     # Do not load a game page before measuring cold navigation.
-    response = context.request.post(base + '/access', form={'code': code, 'next': '/play'},
+    response = context.request.post(base + '/access', form={'code': code, 'next': destination},
         headers={'Origin': base, 'Sec-Fetch-Site': 'same-origin'}, max_redirects=0, timeout=30000)
     if response.status != 303:
         raise RuntimeError(f'Access fixture sign-in did not return redirect ({response.status})')
@@ -128,12 +128,13 @@ def run_case(browser, args, profile, quality, first, progress):
     page.on('response',lambda response:status_errors.append({'path':urlsplit(response.url).path,'status':response.status})
             if response.status>=400 and urlsplit(response.url).netloc==urlsplit(args.base).netloc else None)
     try:
-        context_auth(context,args.base,fixture)
+        destination='/play?benchmark=1&start='+first
+        context_auth(context,args.base,fixture,destination)
         phase='cold navigation'
         prefs=json.dumps({'quality':quality,'weather':'Day','street':'On','controls':'Auto'})
         context.add_init_script(f"localStorage.setItem('blr-ride-prefs-2', {json.dumps(prefs)})")
         started=time.perf_counter()
-        response=page.goto(args.base+'/play?benchmark=1&start='+first,wait_until='domcontentloaded',timeout=args.timeout*1000)
+        response=page.goto(args.base+destination,wait_until='domcontentloaded',timeout=args.timeout*1000)
         if not response or not response.ok or '/access' in page.url:
             raise RuntimeError('Game navigation failed or requires RIDE_BENCHMARK_PASSCODE')
         phase='first frame'
