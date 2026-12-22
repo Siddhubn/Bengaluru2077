@@ -1,6 +1,12 @@
 export type SearchableRideLocation={id:string;name:string;nameKn?:string;road?:string;gradeLevel?:number;wayId?:number};
 type Indexed={item:SearchableRideLocation;name:string;fields:string[];order:number};
 const aliases:Record<string,string[]> = {
+ guttahalli:['guttahalli','palace guttahalli','rajamahal guttahalli','pg halli','p g halli','guttahalli main road'],
+ 'guttahalli-vinayaka':['vinayaka circle','guttahalli circle','palace guttahalli vinayaka circle'],
+ 'guttahalli-dattatreya':['dattatreya temple','dathathreya temple','raghavendra swamy mutt','swimming pool extension'],
+ 'guttahalli-orchards':['lower palace orchard','lower palace orchards','guttahalli sankey road'],
+ 'guttahalli-vyalikaval':['vyalikaval','vyalikaval main road','vayalikaval'],
+
  'palace-grounds':['palace grounds','palace ground','grand castle','royal senate','gate 6'],
  'palace-grounds-gate4':['gayatri vihar','sagar','gate 4','palace grounds gate 4'],
  'palace-cross':['palace cross road','vasanth nagar palace'],
