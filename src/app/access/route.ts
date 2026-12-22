@@ -1,5 +1,5 @@
 import type {NextRequest} from 'next/server';
-import {accessCookie,accessEnabled,allowAttempt,getAccessKeys,mintAccessSession,privateHeaders,safeAccessNext,verifyAccessCode,verifyAccessSession,writeSessionCookie} from '../../auth/site-access';
+import {accessEnabled,allowAttempt,getAccessKeys,mintAccessEntry,mintAccessSession,privateHeaders,safeAccessNext,verifyAccessCode,writeEntryCookie,writeSessionCookie} from '../../auth/site-access';
 
 export const runtime='nodejs';
 const escapeHtml=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
@@ -27,7 +27,7 @@ function page(next:string,message='',status=200){
 
 export function GET(request:NextRequest){
  const destination=safeAccessNext(request.nextUrl.searchParams.get('next')),keys=getAccessKeys();
- if(!accessEnabled()||keys&&verifyAccessSession(request.cookies.get(accessCookie(secureAt(request)))?.value,keys)){
+ if(!accessEnabled()){
   const headers=privateHeaders();headers.set('Location',destination);
   return new Response(null,{status:303,headers});
  }
@@ -53,7 +53,9 @@ export async function POST(request:NextRequest){
  }
  if(!await verifyAccessCode(fields.get('code')??'',keys))return page(next,'Incorrect passcode.',401);
  const headers=privateHeaders();
- headers.set('Set-Cookie',writeSessionCookie(mintAccessSession(keys),secureAt(request)));
+ const session=mintAccessSession(keys),secure=secureAt(request);
+ headers.append('Set-Cookie',writeSessionCookie(session,secure));
+ headers.append('Set-Cookie',writeEntryCookie(mintAccessEntry(session,next,keys),secure));
  headers.set('Location',next);
  return new Response(null,{status:303,headers});
 }

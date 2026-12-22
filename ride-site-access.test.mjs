@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {scryptSync} from 'node:crypto';
 import {NextRequest} from 'next/server.js';
-import {getAccessKeys,mintAccessSession,safeAccessNext,verifyAccessCode,verifyAccessSession,writeSessionCookie,SESSION_TTL} from './src/auth/site-access.ts';
+import {entryCookie,getAccessKeys,mintAccessEntry,mintAccessSession,safeAccessNext,verifyAccessCode,verifyAccessEntry,verifyAccessSession,writeSessionCookie,SESSION_TTL} from './src/auth/site-access.ts';
 import {proxy} from './src/proxy.ts';
+import {GET,POST} from './src/app/access/route.ts';
 
 const salt=Buffer.alloc(24,5), signer=Buffer.alloc(32,9), pass='test fixture only';
 const hash=scryptSync(pass,salt,32,{N:32768,r:8,p:1,maxmem:96*1024*1024});
@@ -22,7 +23,7 @@ test('private session expires, rejects tampering, and uses a host-only secure co
  assert.ok(!verifyAccessSession(token+'x',keys,now));
  assert.ok(!verifyAccessSession(token,keys,now+SESSION_TTL*1000));
  assert.ok(!verifyAccessSession(token,{...keys,signatureKey:Buffer.alloc(32)},now));
- assert.match(writeSessionCookie(token,true),/^__Host-namooru_access=.*; Path=\/; Max-Age=28800; HttpOnly; SameSite=Lax; Secure$/);
+ assert.match(writeSessionCookie(token,true),/^__Host-namooru_access=.*; Path=\/; HttpOnly; SameSite=Lax; Secure$/);
 });
 test('post-login return stays on the same app',()=>{
  assert.equal(safeAccessNext('/play?start=grade-52032737'),'/play?start=grade-52032737');
@@ -50,7 +51,58 @@ test('the server gate covers Ride, legacy atlas, public files and APIs',()=>{
   assert.equal(proxy(new NextRequest(base+'/pwa/not-public',{headers:{'sec-fetch-mode':'same-origin',accept:'image/png'}})).status,401);
   const cookie='__Host-namooru_access='+mintAccessSession(keys);
   const previousCron=process.env.CRON_SECRET;try{process.env.CRON_SECRET='c'.repeat(48);const bearer={authorization:'Bearer '+process.env.CRON_SECRET};assert.equal(proxy(new NextRequest(base+'/api/game-notifications/cron',{headers:bearer})).headers.get('x-middleware-next'),'1');assert.equal(proxy(new NextRequest(base+'/api/ride-city',{headers:bearer})).status,401);assert.equal(proxy(new NextRequest(base+'/api/game-notifications/cron',{method:'POST',headers:bearer})).status,401);}finally{if(previousCron===undefined)delete process.env.CRON_SECRET;else process.env.CRON_SECRET=previousCron;}
-  assert.equal(proxy(new NextRequest(base+'/play',{headers:{cookie}})).headers.get('x-middleware-next'),'1');
+  assert.equal(proxy(new NextRequest(base+'/play',{headers:{cookie}})).status,307);
   assert.notEqual(proxy(new NextRequest(base+'/play',{headers:{cookie:cookie+'x'}})).headers.get('x-middleware-next'),'1');
+ }finally{for(const [k,v] of Object.entries(snapshot)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
+});
+
+test('entry handoff is short-lived, target-bound, signed and separate from the API session',()=>{
+ const now=Date.parse('2026-12-20T00:00:00Z'),session=mintAccessSession(keys,now);
+ const target='/play?start=majestic',entry=mintAccessEntry(session,target,keys,now);
+ assert.ok(verifyAccessEntry(entry,session,target,keys,now+1000));
+ assert.equal(verifyAccessEntry(entry,session,'/play',keys,now),false);
+ assert.equal(verifyAccessEntry(entry,mintAccessSession(keys,now),target,keys,now),false);
+ assert.equal(verifyAccessEntry(entry+'x',session,target,keys,now),false);
+ assert.equal(verifyAccessEntry(entry,session,target,keys,now+60000),false);
+ assert.equal(verifyAccessEntry(session,session,target,keys,now),false);
+});
+
+test('fresh visits and reloads require passcode; login redirect, client routes, iframe and API work',async()=>{
+ const snapshot=Object.fromEntries(Object.keys(env).map(k=>[k,process.env[k]]));
+ Object.assign(process.env,env);
+ const base='https://namooru-rcb.vercel.app',target='/play?start=majestic';
+ const nav={'sec-fetch-dest':'document','sec-fetch-mode':'navigate','accept':'text/html'};
+ try{
+  const oldSession=mintAccessSession(keys),oldCookie='__Host-namooru_access='+oldSession;
+  for(const path of ['/',target,'/explore','/buildings','/cinematic','/atlas/index.html']){
+   const r=proxy(new NextRequest(base+path,{headers:{...nav,cookie:oldCookie}}));
+   assert.equal(r.status,307,path);assert.equal(new URL(r.headers.get('location')).searchParams.get('next'),path);
+  }
+  const form=GET(new NextRequest(base+'/access?next='+encodeURIComponent(target),{headers:{cookie:oldCookie}}));
+  assert.equal(form.status,200);assert.match(await form.text(),/name="code"/);
+  const submit=code=>POST(new NextRequest(base+'/access',{method:'POST',headers:{origin:base,host:new URL(base).host,'content-type':'application/x-www-form-urlencoded','sec-fetch-site':'same-origin','x-vercel-forwarded-for':'test-visit-fixture'},body:new URLSearchParams({code,next:target}).toString()}));
+  const wrong=await submit('incorrect fixture');assert.equal(wrong.status,401);assert.equal(wrong.headers.has('set-cookie'),false);
+  const login=await submit(pass);assert.equal(login.status,303);assert.equal(login.headers.get('location'),target);
+  const cookies=login.headers.getSetCookie();assert.equal(cookies.length,2);
+  const session=cookies.find(c=>c.startsWith('__Host-namooru_access=')).split(';')[0];
+  const handoff=cookies.find(c=>c.startsWith(entryCookie(true)+'=')).split(';')[0];
+  assert.ok(cookies.every(c=>c.includes('HttpOnly')&&c.includes('Secure')));
+  assert.equal(proxy(new NextRequest(base+'/play',{headers:{...nav,cookie:session+'; '+handoff}})).status,307);
+  const redirect=proxy(new NextRequest(base+target,{headers:{...nav,cookie:session+'; '+handoff}}));
+  assert.equal(redirect.headers.get('x-middleware-next'),'1');
+  assert.match(redirect.headers.get('set-cookie'),/__Host-namooru_entry=; Path=\/; Max-Age=0/);
+  assert.equal(proxy(new NextRequest(base+target,{headers:{...nav,cookie:session}})).status,307);
+  assert.equal(proxy(new NextRequest(base+target,{headers:{'sec-fetch-dest':'empty','sec-fetch-mode':'same-origin',cookie:session}})).status,307);
+  assert.equal(proxy(new NextRequest(base+target,{headers:{...nav,'rsc':'1',cookie:session}})).status,307);
+  assert.equal(proxy(new NextRequest(base+target,{headers:{...nav,cookie:handoff}})).status,307);
+  for(const [path,headers] of [
+   ['/api/ride-city',{'sec-fetch-mode':'cors','sec-fetch-dest':'empty'}],
+   ['/_next/static/chunks/test.js',{'sec-fetch-dest':'script'}],
+   ['/buildings',{'rsc':'1','sec-fetch-mode':'cors','sec-fetch-dest':'empty'}],
+   ['/atlas/index.html?view=explore',{'sec-fetch-dest':'iframe','sec-fetch-mode':'navigate'}],
+   ['/atlas/main.js',{'sec-fetch-dest':'script'}],
+  ]){
+   assert.equal(proxy(new NextRequest(base+path,{headers:{...headers,cookie:session}})).headers.get('x-middleware-next'),'1',path);
+  }
  }finally{for(const [k,v] of Object.entries(snapshot)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
 });
