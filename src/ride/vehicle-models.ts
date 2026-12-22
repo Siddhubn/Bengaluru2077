@@ -1,3 +1,4 @@
+import {addBengaluruAuto} from './bengaluru-auto-art';
 import { addTwoWheelerFittings, addTwoWheelerWheel, type TwoWheelerStyle } from './traffic-two-wheeler-art';
 import * as T from 'three';
 import {roadsterSpec} from './roadster-dynamics';
@@ -544,51 +545,6 @@ function car(b:Parts,l:Parts,brake:Parts,suv:boolean,detailed:boolean) {
  b.box(0xdce2da,0,.446+step*.8,-f-.020,.35,.101,.016);
  b.box(0xdee4df,0,.437+step*.45,f+.023,.32,.085,.011);
 }
-function auto(b:Parts,l:Parts,brake:Parts,detailed:boolean) {
- const shell=(detailed?b.roundedBands:b.bands).bind(b);
- const green=0x236847,yellow=0xeab53c,canvas=0xc89b37;
- // Real Bangalore passenger autos use a narrow front cowl, open lower
- // side entrances, yellow fabric canopy and a green stamped rear tub.
- shell(0x17352a,[[.26,1.05,-1.28,1.03,.18],[.39,1.22,-1.32,1.16,.22]]);
- shell(green,[[.35,1.18,-1.31,1.19,.20],[.56,1.30,-1.32,1.26,.26],[.82,1.23,-1.29,1.22,.29]]);
- shell(green,[[.46,.53,.83,1.28,.16],[.63,.74,.69,1.32,.18],[.84,1.05,.62,1.15,.14]]);
- shell(canvas,[[1.54,1.26,-1.21,.71,.19],[1.75,1.24,-1.16,.67,.21]]);
- shell(yellow,[[1.75,1.24,-1.16,.67,.21],[1.84,1.12,-1.12,.62,.20],[1.87,.91,-1.05,.55,.19]]);
- b.ellipsoid(green,0,.41,1.015,.33,.21,.61,detailed?12:8,5);
- b.box(0x313b36,0,.86,-.48,1.04,.16,.48);
- b.box(0x42423a,0,.99,-.68,1.01,.31,.12,-.11);
- b.box(0x292b28,0,.89,.48,.56,.11,.31);
- b.box(0x403d36,0,1.028,.38,.53,.27,.11,-.12);
- for(const side of [-1,1]){
-  b.bar(0x413a29,[side*.626,1.548,-1.075],[side*.585,1.553,.59],.017,6);
-  b.bar(0x52544b,[side*.568,.817,-.96],[side*.570,.817,.41],.017,6);
-  b.box(canvas,side*.609,1.64,-.99,.022,.24,.31,0,side*.11);
-  b.box(0x303938,side*.58,.63,-1.074,.028,.31,.14);
-  if(detailed){
-   b.bar(0x9da29a,[side*.491,1.29,.829],[side*.67,1.38,.80],.011,6);
-   b.ellipsoid(0x262c29,side*.688,1.391,.799,.142,.092,.04,9,5);
-  }
- }
- b.panel(yellow,[-.59,.82,1.132],[.59,.82,1.132],[.59,1.54,.64],[-.59,1.54,.64]);
- b.panel(GLASS,[-.52,.91,1.079],[.52,.91,1.079],[.49,1.49,.665],[-.49,1.49,.665]);
- b.bar(0x2b3434,[.17,.92,1.09],[-.14,1.19,.90],.013);
- b.box(DARK,0,1.19,-1.248,1.20,.67,.10);
- b.box(0x3a4850,0,1.34,-1.234,.60,.32,.029);
- b.box(DARK,0,.90,-.70,1.13,.16,.46);
- for(const s of [-1,1]){
-  b.bar(0x302e25,[s*.55,.73,1.10],[s*.61,1.55,.55],.041);
-  b.bar(DARK,[s*.61,.75,-.90],[s*.61,1.51,-1.10],.04);
-  b.wheel(s*.531,.246,-.78,.246,.17);
-  l.box(0xb94334,s*.456,.55,-1.339,.15,.12,.015);
-  brake.box(0xff5534,s*.456,.56,-1.353,.14,.11,.015);
- }
- b.wheel(0,.235,1.002,.235,.15);
- b.box(0x28302b,0,.683,1.329,.303,.181,.027);
- l.ellipsoid(0xf4e8cb,0,.691,1.349,.236,.12,.045,10,5);
- b.box(0x28352e,0,.557,-1.33,.58,.11,.025);
- if(detailed)for(let j=0;j<5;j++)b.box(0x596759,0,.522+j*.017,-1.352,.49,.006,.014);
- b.box(0xc4983c,0,.395,-1.336,.23,.092,.018);
-}
 function twoWheeler(b:Parts,l:Parts,brake:Parts,scooter:boolean,detailed:boolean){
  const shell=(detailed?b.roundedBands:b.bands).bind(b);
  const f=scooter?.91:1.03, r=scooter?.221:.284, c=scooter?0xcad5d0:0x204866;
@@ -678,21 +634,7 @@ function trafficDetails(kind:VehicleKind,b:Parts,l:Parts,brake:Parts){
   b.box(0xe8ebdc,0,.508+step,-f-.029,.282,.077,.009);
   return;
  }
- if(kind==='auto'){
-  for(const s of [-1,1]){
-   b.bar(0x593e2b,[s*.51,1.49,-1.16],[s*.593,1.49,.65],.027,6);
-   b.bar(0x374036,[s*.570,.771,-1.15],[s*.604,1.62,-1.073],.024,6);
-   b.bar(chrome,[s*.517,.89,1.102],[s*.51,1.37,.766],.014,6);
-   b.box(0xa09670,s*.63,.864,-.55,.018,.05,1.04);
-   b.box(0x40604f,s*.655,.718,-1.02,.027,.072,.28);
-   l.box(0xffab4b,s*.444,.66,1.257,.089,.062,.019);
-  }
-  b.bar(DARK,[-.38,1.534,.644],[.38,1.534,.644],.022,6);
-  b.box(0x22382c,0,.54,1.324,.53,.15,.031);
-  for(let i=0;i<3;i++)b.box(0x556258,0,.499+i*.038,1.347,.39,.012,.022);
-  b.box(0xe1c372,0,.891,-1.301,.46,.039,.014);
-  return;
- }
+ if(kind==='auto')return; // Complete detailed fittings live in the dedicated auto model.
  addTwoWheelerFittings(b,l,kind==='scooter');
 }
 
@@ -703,7 +645,7 @@ export function createTrafficVehicleGeometry(kind:VehicleKind,detailed=true,sepa
   const closed=new Parts(),open=new Parts();
   wheels.push(...bus(body,lamps,brake,closed,open,kind==='bus-ac',detailed,separateWheels&&detailed));
   doors=closed.build();openDoors=open.build();
- }else if(kind==='auto')auto(body,lamps,brake,detailed);
+ }else if(kind==='auto')addBengaluruAuto(body,lamps,brake,detailed);
  else if(kind==='scooter'||kind==='motorcycle')twoWheeler(body,lamps,brake,kind==='scooter',detailed);
  else car(body,lamps,brake,kind==='suv',detailed);
  if(detailed)trafficDetails(kind,body,lamps,brake);
