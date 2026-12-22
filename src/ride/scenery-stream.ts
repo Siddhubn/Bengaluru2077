@@ -1,4 +1,5 @@
 import {recentTiles} from './recent-tiles';
+import {checkAccessResponse,isAccessExpired} from '../auth/client-access';
 import type {RideTree} from './ride-canopy';
 import type {RideBuilding, WorldBounds} from './world';
 export type SceneryTile={id:string;bounds:WorldBounds;count:number;bytes:number;sha256:string};
@@ -30,6 +31,7 @@ type LoaderOptions={
  ready:(tile:SceneryTile,buildings:RideBuilding[])=>void;
  remove:(id:string)=>void;
  now?:()=>number;
+ onAccessExpired?:()=>void;
 };
 function requireTile(data:unknown,tile:SceneryTile,revision:string):RideBuilding[]{
  const v=data as {version:number;id:string;revision:string;buildings:RideBuilding[]}|null;
@@ -47,12 +49,12 @@ export function createSceneryStream(manifest:SceneryManifest,opt:LoaderOptions){
  const warm=recentTiles<RideBuilding[]>(18,10_000_000,rows=>512+rows.reduce((a,b)=>a+256+b.rings.reduce((n,r)=>n+96+r.length*120,0),0));
  const clock=opt.now??Date.now;
  const reader=opt.read??(async(url,signal)=>{
-  const r=await fetch(url,{signal});if(!r.ok)throw new Error('Scenery tile '+r.status);
+  const r=await fetch(url,{signal});checkAccessResponse(r);if(!r.ok)throw new Error('Scenery tile '+r.status);
   return r.json();
  });
- let active=0, disposed=false, wanted=new Set<string>(), pending:string[]=[];
+ let active=0, disposed=false, accessExpired=false,wanted=new Set<string>(), pending:string[]=[];
  function pump(){
-  while(!disposed&&active<3&&pending.length){
+  while(!disposed&&!accessExpired&&active<3&&pending.length){
    const id=pending.shift()!;if(!wanted.has(id))continue;
    const s=states.get(id);
    if(!s||s.phase!=='waiting'&&s.phase!=='failed'||s.attempts>=3||s.next>clock())continue;
@@ -63,18 +65,19 @@ export function createSceneryStream(manifest:SceneryManifest,opt:LoaderOptions){
    void (async()=>{
     try{
      const data=requireTile(await reader('/ride/west-'+manifest.revision+'-'+id+'.json',abort.signal),tile,manifest.revision);
-     if(disposed||states.get(id)!==s)return;
+     if(disposed||accessExpired||states.get(id)!==s)return;
      // A request for an old camera position cannot reinsert an evicted tile.
      if(abort.signal.aborted)throw new Error('Scenery request expired');
      opt.ready(tile,data);s.buildings=data;s.phase='ready';
-    }catch{
-     if(states.get(id)===s){s.phase='failed';s.next=clock()+1200*s.attempts;}
+    }catch(error){
+     if(isAccessExpired(error)&&!disposed&&!accessExpired){accessExpired=true;pending=[];wanted.clear();for(const state of states.values())state.controller?.abort();opt.onAccessExpired?.();}
+     else if(!accessExpired&&states.get(id)===s){s.phase='failed';s.next=clock()+1200*s.attempts;}
     }finally{clearTimeout(timer);active--;pump();}
    })();
   }
  }
  function update(x:number,z:number,radius:number){
-  if(disposed||![x,z,radius].every(Number.isFinite))return;
+  if(disposed||accessExpired||![x,z,radius].every(Number.isFinite))return;
   const range=Math.min(1000,Math.max(300,radius));
   const near=[...tiles.values()].map(t=>[t.id,distanceToScenery(x,z,t.bounds)] as const).sort((a,b)=>a[1]-b[1]);
   wanted=new Set(near.filter(([,d])=>d<=range).slice(0,18).map(([id])=>id));

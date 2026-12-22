@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {createRideBenchmark,type RideBenchmark} from '../../ride/ride-benchmark';
 import {cityRideContact} from '../../ride/city-ride-contact';
+import {checkAccessResponse,isAccessExpired,rideAccessHref} from '../../auth/client-access';
 import Link from 'next/link';
 import {createRideSound} from '../../ride/sound';
 import {detectRideDevice,rideNeedsRotation,usesLandscapeRide,touchDriveInputs,usesTouchControls,type DriveAction,type RideControlMode} from '../../ride/input-device';
@@ -112,6 +113,8 @@ const fill=(el:HTMLCanvasElement,w:Sector,p:BikePose,path?:Point[],scenery:Secto
 export default function RideScreen(){
  const canvas=useRef<HTMLCanvasElement>(null),map=useRef<HTMLCanvasElement>(null),cmd=useRef<Command>(()=>{}), settings=useRef(defaults),buttons=useRef(touchDriveInputs()),menu=useRef(false),mapChoice=useRef<boolean|null>(null),toolsTrigger=useRef<HTMLButtonElement>(null),capture=useRef(new Map<number,HTMLButtonElement>()),deviceRef=useRef(detectRideDevice({}));
  const [attempt,retry]=useState(0),[world,setWorld]=useState<Sector|null>(null),[message,setMessage]=useState('Loading world and physics…'),[ready,setReady]=useState(false);
+ const [accessRenewal,setAccessRenewal]=useState(''),renewalLink=useRef<HTMLAnchorElement>(null);
+ useEffect(()=>{if(accessRenewal)renewalLink.current?.focus({preventScroll:true});},[accessRenewal]);
  const [pose,setPose]=useState<Display>(initial),[camera,setCamera]=useState(0),[paused,setPaused]=useState(false),[mapShown,showMap]=useState(true);
  const [localWeather,setLocalWeather]=useState<LiveWeather|null>(null);
  const [west,setWest]=useState(false),[cityMode,setCity]=useState(true),[startError,setStartError]=useState('');
@@ -168,22 +171,35 @@ export default function RideScreen(){
 
  useEffect(()=>{
   let stop=false,frame=0,cleanup=()=>{};const abort=new AbortController();let benchmark:RideBenchmark|undefined;
+  let sessionExpired=false,reentryStart:string|undefined,pauseForAccess=()=>{};
+  const release=()=>{const dispose=cleanup;cleanup=()=>{};dispose();};
+  function expire(){
+   if(stop||sessionExpired)return;
+   sessionExpired=true;cancelAnimationFrame(frame);
+   try{pauseForAccess();}catch{}
+   abort.abort();try{release();}catch{}
+   setReady(false);setWorld(null);setPaused(true);setStartError('');setMessage('');setLocalWeather(null);
+   showTools(false);showLocations(false);showGarage(false);showDetails(false);menu.current=false;
+   setAccessRenewal(rideAccessHref(window.location.search,reentryStart));
+  }
   const read=async()=>{
    const params=new URLSearchParams(window.location.search),westMode=params.get('world')==='west',citywide=!westMode&&params.get('world')!=='central',full=params.get('scenery')==='full';
    benchmark=citywide&&params.get('benchmark')==='1'?createRideBenchmark():undefined;
    if(benchmark)window.__namooruRideBenchmark={snapshot:benchmark.snapshot,reset:benchmark.reset};
    setWest(westMode);setCity(citywide);setStartError('');
    const worldPath=westMode?(full?'/ride/world-west.json':'/ride/world-west-stream.json'):'/ride/world.json';
-   let res=await fetch(worldPath,{signal:abort.signal});
-   if(!res.ok&&westMode&&!full)res=await fetch('/ride/world-west.json',{signal:abort.signal});
+   let res=await fetch(worldPath,{signal:abort.signal});checkAccessResponse(res);
+   if(!res.ok&&westMode&&!full){res=await fetch('/ride/world-west.json',{signal:abort.signal});checkAccessResponse(res);}
    if(!res.ok)throw new Error('World data is unavailable.');
    const data:Sector=await res.json();
    if(!data.landmarks.length||!data.roads.length||!data.buildings.length)throw new Error('The riding sector is incomplete.');
    data.buildings=data.buildings.filter(isAboveGroundBuilding);
    if(data.buildingParts)data.buildingParts=data.buildingParts.filter(isAboveGroundBuilding);
    const [{createScene},{createMotorcycle},{createRoadIndex,createRideNavigator,heightAt},{roadFinish},{createCityStream,cityLandmarks,curbPractice,hudsonBusStop,eglBusStop,readySpawn}]=await Promise.all([import('../../ride/scene'),import('../../ride/physics'), import('../../ride/world'),import('../../ride/streetscape'),import('../../ride/city-stream')]);
-   if(stop||!canvas.current)return;
-   const c=canvas.current, city=citywide?await createCityStream(abort.signal,benchmark):undefined;
+   if(stop||sessionExpired||!canvas.current)return;
+   reentryStart=params.get('start')??undefined;
+   const c=canvas.current, city=citywide?await createCityStream(abort.signal,benchmark,expire):undefined;
+   if(stop||sessionExpired){city?.dispose();return;}
    if(city){cleanup=()=>city.dispose();const grades=gradeRideLocations(city.gradeStarts,hebbalGrades);
     data.landmarks=[...data.landmarks,...cityLandmarks,curbPractice,hudsonBusStop,eglBusStop,...grades];
     data.places=[...(data.places??[]),...hebbalLand.places.map(p=>({...p,sourceType:'way' as const,geometryBasis:'Mapped site perimeter' as const,kind:'landmark',rings:[]})),
@@ -193,11 +209,12 @@ export default function RideScreen(){
    const areaTracker=createRideAreaTracker();
    const navigatorGraph=city?null:createRideNavigator(data);
    let spawn=data.landmarks.find(s=>s.id===(params.get('start')??data.defaultSpawn))??data.landmarks[0];
+   reentryStart=spawn.id;
    if(city)spawn=await readySpawn(city,spawn);
    benchmark?.sample('launch.spawnReady',performance.now());
-   if(stop)return;
+   if(stop||sessionExpired){release();return;}
    let render:ReturnType<typeof createScene>|undefined;
-   try{render=createScene(c,city?{...data,bounds:city.bounds}:data,heightAt,city,benchmark);}catch{throw new Error('WebGL 2 is unavailable. Try a browser with hardware acceleration, or open the atlas or film.');}
+   try{render=createScene(c,city?{...data,bounds:city.bounds}:data,heightAt,city,benchmark,expire);}catch{throw new Error('WebGL 2 is unavailable. Try a browser with hardware acceleration, or open the atlas or film.');}
    cleanup=()=>render?.dispose();
    const sim=await createMotorcycle({spawn,crashes:false,roadster:true,
     heightAt:(x,z,y)=>city?city.citySurfaceAt(x,z,y,.75)?.height??y??0:heightAt(x,z),
@@ -209,12 +226,13 @@ export default function RideScreen(){
      if(city&&!city.isDrivable(x,z,-.04)&&city.rideSurfaceAt(x,z,y)?.approach)return .72;
      const match=geo.nearestRoad(x,z,13);return match?roadFinish(match.road).grip:1;
     }});
-   if(stop){sim.dispose();return;}
+   if(stop||sessionExpired){sim.dispose();release();return;}
    let mode=0,halt=false,site:number|null=null,shown=mapChoice.current??!(deviceRef.current.compact||usesLandscapeRide(deviceRef.current)),goal:string='',path:Point[]|undefined, routeDistance=0,prev=performance.now(),lastUI=0,snap=true;
    let lastRoute=0,jump=0,loadingStart=false,clockUpdate=0,clock=getBengaluruClock();
    showMap(shown);
    let weatherSample:LiveWeather|undefined,lastCell='',lastWeather=0,weatherRequest=0,weatherCandidate='',candidateAt=0;
    const weatherUpdates=(x:number,z:number,now:number)=>{
+    if(sessionExpired)return;
     if(settings.current.weather!=='Live'){lastCell='';lastWeather=0;weatherCandidate='';return;}
     const cell=weatherCellId(x,z);
     if(!cell)return;
@@ -224,13 +242,14 @@ export default function RideScreen(){
     const first=cell!==lastCell,id=++weatherRequest;lastCell=cell;lastWeather=now;
     if(first){weatherSample=undefined;setLocalWeather(null);render?.setLiveWeather();sim.setSurfaceGrip(1);}
     void fetch('/api/ride-weather?cell='+encodeURIComponent(cell),{signal:abort.signal}).then(async r=>{
-      if(!r.ok)throw Error('Weather unavailable');
+      checkAccessResponse(r);if(!r.ok)throw Error('Weather unavailable');
       const sample=await r.json() as LiveWeather;
       if(sample.cellId!==cell||sample.source!=='Open-Meteo'||!Number.isFinite(sample.temperatureC))throw Error('Invalid weather response');
-      if(stop||id!==weatherRequest||settings.current.weather!=='Live')return;
+      if(stop||sessionExpired||id!==weatherRequest||settings.current.weather!=='Live')return;
       weatherSample=sample;setLocalWeather(sample);render?.setLiveWeather(sample);sim.setSurfaceGrip(sample.isWet?.71:1);
-    }).catch(()=>{
-      if(stop||id!==weatherRequest)return;
+    }).catch(error=>{
+      if(stop||sessionExpired||id!==weatherRequest)return;
+      if(isAccessExpired(error)){expire();return;}
       if(first){setLocalWeather(null);render?.setLiveWeather();}
       lastWeather=now-545000;
     });
@@ -258,6 +277,7 @@ export default function RideScreen(){
    }
    cmd.current=(action,value)=>{
     if(action==='clear-input'){clear();return;}
+    if(sessionExpired)return;
     if(action==='responsive-quality'){render?.setQuality(settings.current.quality,deviceRef.current.constrained);return;}
     if(action==='building'){
      const id=Number(value),found=data.buildings.find(b=>b.id===id&&!b.part);
@@ -277,11 +297,11 @@ export default function RideScreen(){
     if(action==='sound')void sound.toggle();
     if(action==='spawn'){
      const spot=data.landmarks.find(s=>s.id===value);if(!spot)return;
-     const recover=(land:typeof spawn)=>{spawn=land;areaTracker.reset();setPlaces(land.id);sim.recover(land);snap=true;clear();updateRoute();c.focus({preventScroll:true});};
+     const recover=(land:typeof spawn)=>{spawn=land;reentryStart=land.id;areaTracker.reset();setPlaces(land.id);sim.recover(land);snap=true;clear();updateRoute();c.focus({preventScroll:true});};
      if(!city){recover(spot);return;}
-     const request=++jump;loadingStart=true;clear();setStartError('');c.focus({preventScroll:true});
-     void readySpawn(city,spot).then(land=>{if(!stop&&request===jump){loadingStart=false;recover(land);}}).catch(()=>{
-      if(!stop&&request===jump){loadingStart=false;setStartError('Could not load this start. Your ride is still here.');}
+     const request=++jump;reentryStart=spot.id;loadingStart=true;clear();setStartError('');c.focus({preventScroll:true});
+     void readySpawn(city,spot).then(land=>{if(!stop&&!sessionExpired&&request===jump){loadingStart=false;recover(land);}}).catch(error=>{
+      if(!stop&&!sessionExpired&&request===jump){if(isAccessExpired(error)){expire();return;}reentryStart=spawn.id;loadingStart=false;setStartError('Could not load this start. Your ride is still here.');}
      });
     }
     if(action==='goal'){goal=value??'';setDestination(goal);setPose(p=>({...p,progress:Infinity}));updateRoute();c.focus({preventScroll:true});}
@@ -291,7 +311,7 @@ export default function RideScreen(){
    };
    const held=new Set<string>();
    const keydown=(e:KeyboardEvent)=>{
-    if(rotation.current)return;
+    if(rotation.current||sessionExpired)return;
     if(e.altKey||e.ctrlKey||e.metaKey||!keys.has(e.code)||((e.target instanceof HTMLElement)&&(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.target.isContentEditable||(['BUTTON','A'].includes(e.target.tagName)&&e.code==='Space'))))return;
     if(menu.current&&e.code==='Escape'){e.preventDefault();closeTools();return;}
     if(menu.current)return;
@@ -301,6 +321,7 @@ export default function RideScreen(){
    const focusInput=(e:FocusEvent)=>{if(e.target instanceof HTMLElement&&(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.target.isContentEditable))clear();};
    const keyup=(e:KeyboardEvent)=>{held.delete(e.code);};
    let visibleAudio=true;
+   pauseForAccess=()=>{halt=true;loadingStart=false;jump++;clear();sound.setVisible(false);};
    const visibility=()=>{
     const visible=!document.hidden&&!rotation.current;
     if(!visible)clear();
@@ -314,7 +335,7 @@ export default function RideScreen(){
    };
    let benchmarkPrevious:number|undefined,benchmarkFirst=true;
    function loop(now:number){
-    if(stop||!render)return;
+    if(stop||sessionExpired||!render)return;
     frame=requestAnimationFrame(loop);
     try{
     const dt=Math.min(.083,Math.max(0,(now-prev)/1000));prev=now;
@@ -362,9 +383,9 @@ export default function RideScreen(){
    if(requested&&buildingShowcase.includes(Number(requested))) cmd.current('building',requested);
    frame=requestAnimationFrame(loop);
   };
-  setWorld(null);setReady(false);setPaused(false);setLandmarkView('');setCamera(0);showMap(true);setDestination('');setRoute('');setAudio(false);setAudioUnavailable(false);setMessage('Loading world and physics…');
-  read().catch(e=>{if(!stop){cleanup();setMessage(e instanceof Error?e.message:'Could not start the ride.');}});
-  return ()=>{stop=true;abort.abort();cancelAnimationFrame(frame);cleanup();if(benchmark)delete window.__namooruRideBenchmark;};
+  setAccessRenewal('');setWorld(null);setReady(false);setPaused(false);setLandmarkView('');setCamera(0);showMap(true);setDestination('');setRoute('');setAudio(false);setAudioUnavailable(false);setMessage('Loading world and physics…');
+  read().catch(e=>{if(!stop){if(isAccessExpired(e)){expire();return;}release();if(!sessionExpired)setMessage(e instanceof Error?e.message:'Could not start the ride.');}});
+  return ()=>{stop=true;abort.abort();cancelAnimationFrame(frame);release();if(benchmark)delete window.__namooruRideBenchmark;};
  },[attempt]);
  const syncPressed=(changed:boolean)=>{if(changed)showHeld(buttons.current.mask());};
  const releasePointer=(id:number)=>{capture.current.delete(id);syncPressed(buttons.current.end(id));};
@@ -386,7 +407,7 @@ export default function RideScreen(){
  const useTool=(action:'map'|'camera'|'sound')=>{cmd.current(action);if(compact&&action!=='sound')closeTools();};
  const pauseButton=<button type="button" className="cockpit-pause" title={paused?'Resume':'Pause'} aria-label={paused?'Resume ride':'Pause ride'} onClick={()=>{if(toolsShown)closeTools();cmd.current('pause');}} disabled={!ready} >{mobileRide?<RideGlyph name={paused?'play':'pause'}/>:paused?'Resume':'Pause'}</button>;
  return <div className="ride" data-input={touchControls?"touch":"keyboard"} data-device-os={device.os} data-compact={compact} data-mobile-ride={mobileRide} data-rotation-required={rotationRequired} data-panel-open={toolsShown||garage||mapDetails||locationsShown} onPointerDown={e=>{if(!rotation.current&&e.target===canvas.current)canvas.current?.focus();}}>
-  <div className="ride-live-content" inert={rotationRequired}>
+  <div className="ride-live-content" inert={rotationRequired||!!accessRenewal}>
   <canvas ref={canvas} className="ride-canvas" aria-label="Interactive three-dimensional motorcycle view" tabIndex={0}/>
   <section className="sector-tag"><p className="hud-label"><span className="dot"/> FREE RIDE · {cityMode?'BENGALURU CITY':west?'MAJESTIC EXPANSION':'CENTRAL SECTOR'}</p><h1 data-testid="ride-area-name" title={pose.area}>{pose.area}</h1>{pose.road&&<p className="hud-road-name" data-testid="ride-road-name" title={pose.road}>{pose.road}</p>}{pose.grade&&<p className="road-nearby">{pose.grade} · estimated grade</p>}{pose.surface!=='road'&&<p className="road-nearby" data-testid="ride-surface">{pose.surface==='divider'?'Raised median · reduced grip':pose.surface==='ground'?'Open ground · reduced grip':'Footpath · reduced grip'}</p>}{pose.roadKn&&<p className="road-nearby road-kannada" lang="kn">{pose.roadKn}</p>}{pose.nearby&&<p className="road-nearby">Near {pose.nearby}</p>}<small>{environmentLabel}</small></section>
   <div className="ride-actions" aria-label="Ride controls">
@@ -441,7 +462,8 @@ export default function RideScreen(){
   {locationsShown&&!rotationRequired&&world&&ready&&
    <RideLocationPicker places={world.landmarks} current={places} mobile={mobileRide} onChoose={choosePlace} onClose={closePlaces}/>}
   </div>
-  {rotationRequired&&<section ref={rotationPrompt} className="ride-rotation-gate" role="dialog" aria-modal="true"
+  {accessRenewal&&<section className="ride-overlay" role="alertdialog" aria-modal="true" aria-labelledby="ride-access-heading"><h2 id="ride-access-heading">Ride access expired</h2><p>Re-enter the passcode to return to your selected start. The ride is paused and no map requests will continue.</p><a ref={renewalLink} className="primary" href={accessRenewal}>Re-enter passcode</a></section>}
+  {rotationRequired&&!accessRenewal&&<section ref={rotationPrompt} className="ride-rotation-gate" role="dialog" aria-modal="true"
    aria-labelledby="ride-rotate-heading" tabIndex={-1}>
    <div className="ride-rotation-card"><div className="ride-rotation-icon"><RideGlyph name="rotate"/></div>
     <small>NAMOORU-RCB · FREE RIDE</small><h1 id="ride-rotate-heading">Turn your device sideways</h1>
