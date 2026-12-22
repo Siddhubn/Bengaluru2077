@@ -39,7 +39,7 @@ test('the server gate covers Ride, legacy atlas, public files and APIs',()=>{
    assert.equal(new URL(r.headers.get('Location')).pathname,'/access',p);
    assert.match(r.headers.get('Cache-Control'),/no-store/);
   }
-  for(const p of ['/api/world','/api/ride-city','/_next/static/chunks/sample.js']){
+  for(const p of ['/api/world','/api/ride-city','/api/game-notifications','/api/game-notifications/cron','/_next/static/chunks/sample.js']){
    assert.equal(proxy(new NextRequest(base+p)).status,401,p);
   }
   assert.equal(proxy(new NextRequest(base+'/access')).headers.get('x-middleware-next'),'1');
@@ -49,6 +49,7 @@ test('the server gate covers Ride, legacy atlas, public files and APIs',()=>{
   }
   assert.equal(proxy(new NextRequest(base+'/pwa/not-public',{headers:{'sec-fetch-mode':'same-origin',accept:'image/png'}})).status,401);
   const cookie='__Host-namooru_access='+mintAccessSession(keys);
+  const previousCron=process.env.CRON_SECRET;try{process.env.CRON_SECRET='c'.repeat(48);const bearer={authorization:'Bearer '+process.env.CRON_SECRET};assert.equal(proxy(new NextRequest(base+'/api/game-notifications/cron',{headers:bearer})).headers.get('x-middleware-next'),'1');assert.equal(proxy(new NextRequest(base+'/api/ride-city',{headers:bearer})).status,401);assert.equal(proxy(new NextRequest(base+'/api/game-notifications/cron',{method:'POST',headers:bearer})).status,401);}finally{if(previousCron===undefined)delete process.env.CRON_SECRET;else process.env.CRON_SECRET=previousCron;}
   assert.equal(proxy(new NextRequest(base+'/play',{headers:{cookie}})).headers.get('x-middleware-next'),'1');
   assert.notEqual(proxy(new NextRequest(base+'/play',{headers:{cookie:cookie+'x'}})).headers.get('x-middleware-next'),'1');
  }finally{for(const [k,v] of Object.entries(snapshot)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
