@@ -19,7 +19,7 @@ function tile(id){
  return cache.get(id);
 }
 const clear=(t,x,z)=>!t.index.isDrivable(x,z,-.45)&&!t.form.isJunction(x,z);
-test('Windsor source geometry follows the pinned mapped hotel and independent non-rideable bridge',()=>{
+test('Windsor source geometry follows the pinned mapped hotel and independent bridge; raw packed source remains immutable',()=>{
  assert.equal(source.sourceSha256,'0213bda88bc54b255f9861ae9201ab83f9d1df337157897fe2c2507f03ca3544');
  assert.equal(windsorHotelId,192032070);assert.equal(windsorBridgeId,188340332);assert.equal(windsorBridgeOutlineId,1306479995);assert.equal(windsorLionId,11391167242);
  const t=tile(windsorDetailTile),bridge=t.structures.find(f=>f.id===windsorBridgeId);

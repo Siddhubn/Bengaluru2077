@@ -1,5 +1,6 @@
 import * as T from 'three';
 import source from './windsor-data.json';
+import corridor from '../../data/ride-city/windsor-corridor.json';
 import type {WorldPoint as P} from './world';
 import type {RideTree} from './ride-canopy';
 
@@ -90,10 +91,10 @@ export function windsorScenery(id:string,height:(x:number,z:number)=>number,clea
   }
  }
  result.hotel=1;
- // The signed concrete beam is an existing level-one structure without a
- // packed ride profile. Keep its 5.6m display level and existing road below.
+ // Match the newly profiled deck to the mapped lower road clearance;
+ // keep the existing road below independent.
  // Give the actual mapped bridge outline a continuous deck edge and underside.
- const bridge=source.bridge.ring as P[],base=5.6,soffit=base-.62;
+ const bridge=source.bridge.ring as P[],base=corridor.deckHeight,soffit=base-.62;
  const verts=bridge.map(p=>new T.Vector2(...p));
  for(const [a,b,c] of T.ShapeUtils.triangulateShape(verts,[])){
   const A=bridge[a],B=bridge[b],C=bridge[c];
@@ -132,8 +133,8 @@ export function windsorScenery(id:string,height:(x:number,z:number)=>number,clea
  for(const u of [.60,g.len-.60])for(const d of [-4.5,4.5]){
   const samples=[u-.55,u,u+.55].flatMap(x=>[d-.4,d,d+.4].map(z=>g.p(x,0,z)));
   if(!samples.every(p=>clear(p[0],p[2])))continue;
-  g.box(u-.55,u+.55,-5.60,-.62,d-.4,d+.4,0x9a988e);
-  for(let y=-5.5;y<-.88;y+=.85)g.box(u-.56,u+.56,y,y+.08,d-.405,d+.405,0x858982);
+  g.box(u-.55,u+.55,-base,-.62,d-.4,d+.4,0x9a988e);
+  for(let y=-base+.1;y<-.88;y+=.85)g.box(u-.56,u+.56,y,y+.08,d-.405,d+.405,0x858982);
   result.abutments++;
  }
  result.bridge=1;

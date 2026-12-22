@@ -432,7 +432,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    const fascia=new T.Color(finish.edge),footingShade=new T.Color(finish.soffit);
    const brSection=(height:number)=>{
     const base=bridgeSection(f.width*.5,height,section);
-    return {...base,web:f.width*.5*finish.web,bottom:-Math.min(finish.depth,Math.max(0,height)*.90)};
+    const depth=(f.id===188340332||f.id===148319046)?.62:finish.depth;
+    return {...base,web:f.width*.5*finish.web,bottom:-Math.min(depth,Math.max(0,height)*.90)};
    };
    const width=f.width/2, beginning=br&&portal(f,0), ending=br&&portal(f,-1);
    const frames=openRoad?deckEdgeFrames(f,localGrades):undefined;
@@ -443,7 +444,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
      clearVolume(x,z,r,lo,hi,f.id)&&!gradeHits(silkEnvelope,x,z,r).some(h=>h.road.id!==f.id&&lo<h.height+4.1&&hi>h.height-1.3));
     for(const s of solids){cast(s);if(s.type==='cap'||s.type==='portal-cap')bentsDrawn++;}
    }
-   if(br){
+   if(br&&f.id!==188340332&&f.id!==148319046){
     const solids=planRoadBents({...f,startPortal:beginning,endPortal:ending},style,
      (x,z,r,lo,hi)=>preserveKrPuramRailClearance(f.id,x,z)&&clearVolume(x,z,r,lo,hi,f.id),style==='airport'?124:48);
     for(const s of solids){

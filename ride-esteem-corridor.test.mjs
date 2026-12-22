@@ -27,7 +27,7 @@ test('Esteem revision is served with starts, cache validators, and unrelated map
  assert.equal(response.status,200);
  const {gradeStarts}=await response.json();
  assert.deepEqual(gradeStarts.slice(0,index.gradeStarts.length),index.gradeStarts);
- assert.deepEqual(gradeStarts.slice(index.gradeStarts.length),overlay.starts);
+ assert.deepEqual(gradeStarts.slice(index.gradeStarts.length,index.gradeStarts.length+overlay.starts.length),overlay.starts);
  for(const [id,tile,etag] of await data){
   assert.notEqual(etag,'"'+tileRows.get(id).sha256+'"');
   assert.equal((await GET(req(id,{'If-None-Match':etag}))).status,304);

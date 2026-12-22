@@ -4,6 +4,7 @@ import {gunzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 import esteemCorridor from '../../../../data/ride-city/esteem-corridor.json';
 import type {StreetTile} from '../../../ride/city-stream';
+import {applyWindsorCorridor,windsorCorridor} from '../../../ride/windsor-corridor-overlay';
 export const runtime='nodejs';
 
 const root=join(process.cwd(),'data','ride-city');
@@ -12,11 +13,13 @@ const caching='public, max-age=600, s-maxage=3600, stale-while-revalidate=86400'
 type Tile={id:string;shard:number;offset:number;bytes:number;expandedBytes:number;sha256:string};
 type Manifest={version:string;license:string;boundaryId:number;sourceSha256:string;sourceDate:string;gradeStarts?:typeof esteemCorridor.starts;origin:[number,number];bounds:[number,number,number,number];tileSize:number;tiles:Tile[]};
 const overlayRevision=createHash('sha256').update(JSON.stringify(esteemCorridor)).digest('hex').slice(0,20);
+const windsorRevision=createHash('sha256').update(JSON.stringify(windsorCorridor)).digest('hex').slice(0,20);
 const corridorTiles=esteemCorridor.tiles as unknown as Record<string,{roads:StreetTile['roads'];grades:[number,number,number[]][]}>;
 function overlayStreetTile(raw:string,tile:string){
  const patch=corridorTiles[tile];
- if(!patch)return raw;
+ if(!patch&&!windsorCorridor.tiles[tile])return raw;
  const streets=JSON.parse(raw) as StreetTile;
+ if(!patch)return JSON.stringify(applyWindsorCorridor(streets,tile));
  const known=new Set(streets.roads.map(r=>r[0]));
  for(const road of patch.roads){
   if(known.has(road[0]))throw Error('Esteem corridor duplicates an existing way');
@@ -29,7 +32,7 @@ function overlayStreetTile(raw:string,tile:string){
   row[15].motor=true;
   row[16]=heights;
  }
- return JSON.stringify(streets);
+ return JSON.stringify(applyWindsorCorridor(streets,tile));
 }
 let pending:Promise<{manifest:Manifest;lookup:Map<string,Tile>}>|undefined;
 async function index(){
@@ -39,6 +42,7 @@ async function index(){
   if(esteemCorridor.atlasVersion!==manifest.version||esteemCorridor.boundaryId!==manifest.boundaryId||
      esteemCorridor.sourceSha256!==manifest.sourceSha256||esteemCorridor.sourceDate!==manifest.sourceDate||
      esteemCorridor.license!==manifest.license)throw Error('Esteem corridor provenance mismatch');
+  if(windsorCorridor.atlasVersion!==manifest.version||windsorCorridor.boundaryId!==manifest.boundaryId||windsorCorridor.sourceSha256!==manifest.sourceSha256||windsorCorridor.sourceDate!==manifest.sourceDate||windsorCorridor.license!==manifest.license)throw Error('Windsor corridor provenance mismatch');
   const lookup=new Map<string,Tile>();
   for(const t of manifest.tiles){
    if(!pattern.test(t.id)||lookup.has(t.id)||![t.shard,t.offset,t.bytes,t.expandedBytes].every(Number.isSafeInteger)||
@@ -58,11 +62,11 @@ export async function GET(request:Request){
   const {manifest,lookup}=await index();
   if(tile===null){
    const {tiles,...metadata}=manifest;
-   return Response.json({...metadata,gradeStarts:[...(metadata.gradeStarts??[]),...esteemCorridor.starts],tiles:tiles.map(({id})=>id)},{headers:{'Cache-Control':caching}});
+   return Response.json({...metadata,gradeStarts:[...(metadata.gradeStarts??[]),...esteemCorridor.starts,...windsorCorridor.starts],tiles:tiles.map(({id})=>id)},{headers:{'Cache-Control':caching}});
   }
   const t=lookup.get(tile);
   if(!t)return Response.json({error:'No indexed streets for this tile'},{status:404});
-  const etag='"'+t.sha256+(corridorTiles[tile]?'-'+overlayRevision:'')+'"';
+  const etag='"'+t.sha256+(corridorTiles[tile]?'-'+overlayRevision:'')+(windsorCorridor.tiles[tile]?'-'+windsorRevision:'')+'"';
   const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':caching,ETag:etag};
   if(request.headers.get('if-none-match')===etag)return new Response(null,{status:304,headers});
   const b=Buffer.allocUnsafe(t.bytes);
