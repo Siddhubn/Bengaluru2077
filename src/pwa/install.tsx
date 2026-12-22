@@ -61,24 +61,33 @@ export default function InstallApp(){
    void navigator.serviceWorker.register('/pwa-sw.js').catch(()=>{});
   if(!installed||!supportsPush())return;
   setPushSupported(true);setPermission(Notification.permission);
-  let cancelled=false;
-  // Do not ask browser permission or subscribe automatically. Only refresh a
-  // previously opted-in subscription when the installed game is opened.
-  void waitForWorker().then(async reg=>{
-   const sub=await reg.pushManager.getSubscription();
-   if(cancelled)return;
-   if(Notification.permission==='granted'&&sub){
-    try{
+  let cancelled=false,checking=false;
+  // A resumed installed window counts as a return, not just a fresh page load.
+  // Refresh the existing subscription only, never create one in the background.
+  async function refresh(){
+   if(checking||cancelled||document.visibilityState==='hidden')return;
+   checking=true;
+   try{
+    const reg=await waitForWorker(),sub=await reg.pushManager.getSubscription();
+    if(cancelled)return;
+    setPermission(Notification.permission);
+    if(Notification.permission==='granted'&&sub){
      if(!later(HEARTBEAT,1)){
       const status=await postPush('visit',sub);if(cancelled)return;
       setActive(status.active);if(status.active)write(HEARTBEAT,String(Date.now()));
      }else setActive(true);
-    }catch{setMessage('Could not check reminders. You can try again in Notifications.')}
-   }else if(Notification.permission==='default'&&!later(NOTIFY_DISMISS,30)){
-    setNotifyOffer(true);
-   }
-  }).catch(()=>{});
-  return()=>{cancelled=true;setNotifyOffer(false)};
+    }else {
+     setActive(false);
+     if(Notification.permission==='default'&&!later(NOTIFY_DISMISS,30))setNotifyOffer(true);
+    }
+   }catch{if(!cancelled)setMessage('Could not check reminders. You can try again in Notifications.')}
+   finally{checking=false}
+  }
+  void refresh();
+  const resumed=()=>{if(document.visibilityState==='visible')void refresh()};
+  document.addEventListener('visibilitychange',resumed);
+  return()=>{cancelled=true;document.removeEventListener('visibilitychange',resumed);setNotifyOffer(false)};
+
  },[game,ready,installed]);
  function dismissInstall(){write(DISMISS,String(Date.now()));setOffer(false)}
  async function install(){

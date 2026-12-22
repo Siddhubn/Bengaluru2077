@@ -23,6 +23,7 @@ export async function GET(request:Request){
   if(expired.length)await updateStore(state=>{
    let changed=false;for(const item of expired){if(state[item.id]?.consentAt===item.entry.consentAt&&state[item.id]?.lastVisit===item.entry.lastVisit){delete state[item.id];changed=true}}return {changed,value:null}
   });
+  console.info('game-reminder cron complete',{sent,failed});
   return output({sent,failed}); // Never log or return subscription endpoints or keys.
- }catch{return output({error:'Reminder delivery unavailable'},503)}
+ }catch{console.error('game-reminder cron unavailable');return output({error:'Reminder delivery unavailable'},503)}
 }
