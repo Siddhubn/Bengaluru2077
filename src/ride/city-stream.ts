@@ -428,6 +428,15 @@ cityLandmarks.push(
  {id:'windsor-kumara-krupa',name:'Windsor Manor Circle · Kumara Krupa Road',nameKn:'ವಿಂಡ್ಸರ್ ಮ್ಯಾನರ್ ವೃತ್ತ · ಕುಮಾರಕೃಪ ರಸ್ತೆ',
   x:-1171.24,z:-2385.44,heading:.583,nodeId:0,wayId:130302884,road:'Kumara Krupa Road',clearRun:32},
 );
+// Bangalore Golf Club perimeter viewpoints; no spawn inside private grounds.
+cityLandmarks.push(
+ {id:'golf-club',name:'Bangalore Golf Club · Kumara Krupa Road',nameKn:'ಬೆಂಗಳೂರು ಗಾಲ್ಫ್ ಕ್ಲಬ್ · ಕುಮಾರಕೃಪ ರಸ್ತೆ',
+  x:-1370.52,z:-2060.55,heading:.546,nodeId:0,wayId:130302884,road:'Kumara Krupa Road',clearRun:34},
+ {id:'golf-club-sankey',name:'Bangalore Golf Course · Sankey Road northbound',nameKn:'ಬೆಂಗಳೂರು ಗಾಲ್ಫ್ ಮೈದಾನ · ಸಾಂಕಿ ರಸ್ತೆ',
+  x:-961.50,z:-2047.77,heading:-.150,nodeId:0,wayId:130304585,road:'Sankey Road',clearRun:40},
+ {id:'golf-club-crescent',name:'Bangalore Golf Club · Crescent Road',nameKn:'ಬೆಂಗಳೂರು ಗಾಲ್ಫ್ ಕ್ಲಬ್ · ಕ್ರೆಸೆಂಟ್ ರಸ್ತೆ',
+  x:-1303.33,z:-1889.16,heading:-.406,nodeId:0,wayId:36912473,road:'Crescent Road',clearRun:25},
+);
 // Existing northbound Bellary Road carriageway beneath the elevated airport corridor.
 cityLandmarks.push({id:'esteem-ground',name:'Esteem Mall · under the flyover',nameKn:'ಎಸ್ಟೀಮ್ ಮಾಲ್',
  x:-135.316,z:-9655,heading:.01005,nodeId:0,wayId:1233786389,road:'Bellary Road',clearRun:150});

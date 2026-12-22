@@ -1,6 +1,9 @@
 export type SearchableRideLocation={id:string;name:string;nameKn?:string;road?:string;gradeLevel?:number;wayId?:number};
 type Indexed={item:SearchableRideLocation;name:string;fields:string[];order:number};
 const aliases:Record<string,string[]> = {
+ 'golf-club':['bangalore golf club','bengaluru golf club','bgc','golf club near itc windsor','golf club kumara krupa road'],
+ 'golf-club-sankey':['bangalore golf course','bengaluru golf course','golf course sankey road','golf club sankey road'],
+ 'golf-club-crescent':['golf club crescent road','crescent road golf course'],
  'windsor-bridge':['itc windsor brg','itc windsor bridge','windsor manor bridge','windsor bridge'],
  'windsor-underpass':['windsor manor underbridge','windsor manor underpass','sankey road underpass'],
  'windsor-hotel':['itc windsor','windsor manor hotel','windsor square'],
