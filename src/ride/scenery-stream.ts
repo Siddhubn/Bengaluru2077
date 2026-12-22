@@ -49,7 +49,7 @@ export function createSceneryStream(manifest:SceneryManifest,opt:LoaderOptions){
  const warm=recentTiles<RideBuilding[]>(18,10_000_000,rows=>512+rows.reduce((a,b)=>a+256+b.rings.reduce((n,r)=>n+96+r.length*120,0),0));
  const clock=opt.now??Date.now;
  const reader=opt.read??(async(url,signal)=>{
-  const r=await fetch(url,{signal});checkAccessResponse(r);if(!r.ok)throw new Error('Scenery tile '+r.status);
+  const r=await fetch(url,{cache:'no-store',signal});checkAccessResponse(r);if(!r.ok)throw new Error('Scenery tile '+r.status);
   return r.json();
  });
  let active=0, disposed=false, accessExpired=false,wanted=new Set<string>(), pending:string[]=[];

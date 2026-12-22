@@ -102,7 +102,7 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
  function loadStops(){
   if(fetchStarted)return;
   fetchStarted=true;
-  void fetch('/ride/bmtc.json',{signal:abort.signal}).then(r=>{checkAccessResponse(r);return r.ok?r.json():null}).then(data=>{
+  void fetch('/ride/bmtc.json',{cache:'no-store',signal:abort.signal}).then(r=>{checkAccessResponse(r);return r.ok?r.json():null}).then(data=>{
    if(!Array.isArray(data?.stops))return;
    stops=data.stops.filter((q:MappedStop)=>(q.kind==='platform'||q.kind==='bus_stop')&&Number.isFinite(q.x)&&Number.isFinite(q.z));
    berthsDirty=true;

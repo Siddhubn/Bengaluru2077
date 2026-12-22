@@ -56,7 +56,17 @@ The authenticated `/play?benchmark=1` URL enables a bounded, in-memory recorder.
 - Warm-hit, eviction, request, cancellation and failure counters distinguish recent decoded-cache reuse from additional fetches. A return beyond the bounded warm cache may legitimately reload data. Gauges include active/warm tile counts, requests in flight, draw calls, triangle count, geometry and texture counts.
 - Heap values are optional, Chromium-specific JavaScript heap samples, not process RSS, VRAM, or a complete memory/leak measurement. Use real device diagnostics for sustained-session resource growth.
 
-On actual phone/tablet hardware, open the authenticated game with `benchmark=1` appended to the normal ride URL, use the landscape controls, and use the device browser's remote debugging console to inspect `window.__namooruRideBenchmark.snapshot()` or reset a sampling phase with `window.__namooruRideBenchmark.reset()`. Record the chosen resolution, OS/browser, quality, renderer, thermal conditions and battery/power mode. Do not share any authentication credentials in evidence.
+## Run on your own device (no script or debugging tools required)
+
+Open [Majestic](https://namooru-rcb.vercel.app/play?benchmark=1&start=majestic), unlock the game normally, and use **Setup** (on phones/tablets, rotate into landscape, then open **Ride menu → Setup**). The benchmark controls appear only in this explicit diagnostic mode.
+
+1. Select Low quality and close Setup. Reload the location link after changing quality to get a fresh navigation under the chosen preset. Protected map HTTP responses are not stored; a fresh browser session is still useful for a cold launch with browser and renderer initialization. Note the conditions in the report.
+2. Wait for the scene to render, open Setup, and choose **Download benchmark** to preserve the cold launch JSON. Save or rename each downloaded report on your device.
+3. Choose **Reset measurements**, close Setup, and ride via normal controls for at least 45 seconds. Reopen Setup and download a second report. Reset clears previous samples, including the cold launch; download before resetting. The ride.activeMs, ride.distanceM and ride.frameInterval metrics distinguish actual riding from waiting in menus. They exclude pauses, location jumps and recovery.
+4. Use Find a place to travel to Silk Board's existing Hosur flyover or Indiranagar Metro, then return to Majestic **without reloading**. Save snapshots before and after the return, checking warm-hit and request counter differences. Do not reset between the before/after snapshots.
+5. Repeat steps 1–4 for [Silk Board](https://namooru-rcb.vercel.app/play?benchmark=1&start=grade-40696221) and [Indiranagar Metro](https://namooru-rcb.vercel.app/play?benchmark=1&start=indiranagar-metro); repeat for High quality on both a desktop/laptop GPU and a physical landscape phone/tablet. Keep quality, weather, street life and controls constant within each measurement phase.
+
+The JSON includes current settings and OS class, viewport/canvas size and sampled metrics, but not URLs, credentials, GPS or browser history. No uploads occur automatically. Record the device model/GPU, browser/version, thermal conditions and battery/power mode separately; distinguish browser emulation from native hardware. Share reports only if desired. The download is requested through the browser; on a device that doesn't support file downloads, the existing optional debugging snapshot API remains available. The report metadata reflects the settings at download time, so avoid mixed-quality phases.
 
 ## Acceptance
 

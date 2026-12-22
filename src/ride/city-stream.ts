@@ -47,10 +47,10 @@ function nearby(ids:Set<string>,size:number,x:number,z:number,r:number){
  return out.sort((a,b)=>a.distance-b.distance);
 }
 async function getJson<T>(url:string,signal:AbortSignal,benchmark?:RideBenchmark,kind?:string):Promise<T>{
- if(!benchmark||!kind){const r=await fetch(url,{signal});checkAccessResponse(r);if(!r.ok)throw Error('City scenery request failed: '+r.status);return r.json();}
+ if(!benchmark||!kind){const r=await fetch(url,{cache:'no-store',signal});checkAccessResponse(r);if(!r.ok)throw Error('City scenery request failed: '+r.status);return r.json();}
  const started=performance.now();benchmark.count(kind+'.requests');
  try{
-  const r=await fetch(url,{signal});checkAccessResponse(r);if(!r.ok)throw Error('City scenery request failed: '+r.status);
+  const r=await fetch(url,{cache:'no-store',signal});checkAccessResponse(r);if(!r.ok)throw Error('City scenery request failed: '+r.status);
   const payload=await r.text();benchmark.sample(kind+'.fetchBody',performance.now()-started);
   return benchmark.measure(kind+'.jsonParse',()=>JSON.parse(payload) as T);
  }catch(error){benchmark.count(kind+(signal.aborted?'.aborted':'.failed'));throw error;}
@@ -74,7 +74,7 @@ export function decodeStreetTile(raw:StreetTile,id:string,index:Pick<Index,'vers
    structures,index:roadIndex,form,metro};
 }
 export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchmark,onAccessExpired?:()=>void){
- const index=await getJson<Index>('/api/ride-city?rev=grade-corridors-v2',parent,benchmark,'index.street');
+ const index=await getJson<Index>('/api/ride-city?rev=grade-corridors-v3',parent,benchmark,'index.street');
  if(index.version!=='20261201-v2'||index.tileSize!==600||!Array.isArray(index.tiles)||index.tiles.length>6000||
     !index.tiles.every(t=>typeof t==='string'&&SHAPE.test(t))||index.origin[0]!==12.9716||index.origin[1]!==77.5946)throw Error('Bengaluru road index is unavailable.');
  const roads=new Map<string,ContextTile>(),buildings=new Map<string,BuildingTile>(), roadIds=new Set(index.tiles);
@@ -141,7 +141,7 @@ export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchma
  }
  refreshDetailIndex();
  async function getRoad(id:string,signal:AbortSignal){
-  const raw=await streamJson<StreetTile>('/api/ride-city?rev=grade-corridors-v2&tile='+id,signal,'street');
+  const raw=await streamJson<StreetTile>('/api/ride-city?rev=grade-corridors-v3&tile='+id,signal,'street');
   const decoded=benchmark?benchmark.measure('street.decodeIndex',()=>decodeStreetTile(raw,id,index)):decodeStreetTile(raw,id,index);
   if(!signal.aborted&&!closed){roads.set(id,decoded);serial++;}
  }

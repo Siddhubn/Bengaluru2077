@@ -1,11 +1,12 @@
 import {readFile,open} from 'node:fs/promises';
 import {join} from 'node:path';
 import {gunzipSync} from 'node:zlib';
+import {protectedMapHeaders} from '../../../auth/protected-map-cache';
 export const runtime='nodejs';
+export const dynamic='force-dynamic';
 
 const root=join(process.cwd(),'data','ride-street-detail');
 const pattern=/^-?\d{1,4}_-?\d{1,4}$/;
-const caching='public, max-age=600, s-maxage=3600, stale-while-revalidate=86400';
 type Tile={id:string;shard:number;offset:number;bytes:number;expandedBytes:number;sha256:string};
 type Manifest={version:number;license:string;boundaryId:number;origin:[number,number];bounds:[number,number,number,number];tileSize:number;tiles:Tile[]};
 let pending:Promise<{manifest:Manifest;lookup:Map<string,Tile>}>|undefined;
@@ -27,17 +28,17 @@ async function index(){
 
 export async function GET(request:Request){
  const tile=new URL(request.url).searchParams.get('tile');
- if(tile!==null&&!pattern.test(tile))return Response.json({error:'Invalid tile identifier'},{status:400});
+ if(tile!==null&&!pattern.test(tile))return Response.json({error:'Invalid tile identifier'},{status:400,headers:protectedMapHeaders});
  try{
   const {manifest,lookup}=await index();
   if(tile===null){
    const {tiles,...metadata}=manifest;
-   return Response.json({...metadata,tiles:tiles.map(({id})=>id)},{headers:{'Cache-Control':caching}});
+   return Response.json({...metadata,tiles:tiles.map(({id})=>id)},{headers:protectedMapHeaders});
   }
   const t=lookup.get(tile);
-  if(!t)return Response.json({error:'No mapped street details for this tile'},{status:404});
+  if(!t)return Response.json({error:'No mapped street details for this tile'},{status:404,headers:protectedMapHeaders});
   const etag='"'+t.sha256+'"';
-  const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':caching,ETag:etag};
+  const headers={...protectedMapHeaders,'Content-Type':'application/json; charset=utf-8',ETag:etag};
   if(request.headers.get('if-none-match')===etag)return new Response(null,{status:304,headers});
   const b=Buffer.allocUnsafe(t.bytes);
   // Only a manifest-provided fixed shard number reaches the filesystem.
@@ -53,6 +54,6 @@ export async function GET(request:Request){
   if(data.length!==t.expandedBytes)throw Error('Tile unpack length mismatch');
   return new Response(data.toString('utf8'),{headers});
  }catch{
-  return Response.json({error:'Bengaluru street detail index or tile is unavailable'},{status:503,headers:{'Cache-Control':'no-store'}});
+  return Response.json({error:'Bengaluru street detail index or tile is unavailable'},{status:503,headers:protectedMapHeaders});
  }
 }

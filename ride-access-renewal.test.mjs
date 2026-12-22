@@ -21,6 +21,7 @@ const version='20261201-v2',sourceOrigin=[12.9716,77.5946];
 const spot={id:'far',name:'Far',nameKn:'',x:5100,z:5100,heading:0,nodeId:0,wayId:1,road:'Far',clearRun:40};
 const raw=id=>({id,version,roads:id==='8_8'?[[1,'residential',6,0,2,'asphalt',50,'Far','','',0,0,0,[[5040,5100],[5100,5100],[5160,5100]],[1,2,3]]]:[],walk:[],signals:[],structures:[],land:[]});
 const fakeFetch=(tileStatus,calls)=>async(input,opt)=>{
+ assert.equal(opt?.cache,'no-store');
  const url=new URL(input,origin),tile=url.searchParams.get('tile');calls.push({path:url.pathname,tile,signal:opt?.signal});
  if(url.pathname==='/api/ride-city'){
   if(!tile)return Response.json({origin:sourceOrigin,version,tileSize:600,bounds:[-2000,-2000,12000,12000],tiles:['0_0','8_8']});

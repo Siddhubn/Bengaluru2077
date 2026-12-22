@@ -50,7 +50,7 @@ export function cityScene(canvas:HTMLCanvasElement,m:Manifest,report:(v:Status)=
    if(loaded.has(id)||pending.has(id)||failed.has(id))continue;
    const c=new AbortController();pending.set(id,c);
    const timer=setTimeout(()=>c.abort(),12000);
-   fetch('/api/buildings?tile='+encodeURIComponent(id),{signal:c.signal}).then(async resp=>{
+   fetch('/api/buildings?tile='+encodeURIComponent(id),{cache:'no-store',signal:c.signal}).then(async resp=>{
     if(!resp.ok)throw Error('Tile unavailable');const d=await resp.json();
     if(d.id!==id||!Array.isArray(d.buildings)||d.buildings.length!==index.get(id)?.count)throw Error('Invalid tile');
     if(!disposed&&pending.get(id)===c&&wanted.includes(id))loaded.set(id,{records:d.buildings,cursor:0,p:[],c:[],cuts:[]});

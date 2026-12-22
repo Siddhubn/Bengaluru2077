@@ -1,6 +1,6 @@
 'use client';
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {createRideBenchmark,type RideBenchmark} from '../../ride/ride-benchmark';
+import {createRideBenchmark,buildRideBenchmarkReport,type RideBenchmark} from '../../ride/ride-benchmark';
 import {cityRideContact} from '../../ride/city-ride-contact';
 import {checkAccessResponse,isAccessExpired,rideAccessHref} from '../../auth/client-access';
 import Link from 'next/link';
@@ -112,6 +112,8 @@ const fill=(el:HTMLCanvasElement,w:Sector,p:BikePose,path?:Point[],scenery:Secto
 };
 export default function RideScreen(){
  const canvas=useRef<HTMLCanvasElement>(null),map=useRef<HTMLCanvasElement>(null),cmd=useRef<Command>(()=>{}), settings=useRef(defaults),buttons=useRef(touchDriveInputs()),menu=useRef(false),mapChoice=useRef<boolean|null>(null),toolsTrigger=useRef<HTMLButtonElement>(null),capture=useRef(new Map<number,HTMLButtonElement>()),deviceRef=useRef(detectRideDevice({}));
+ const benchmarkRef=useRef<RideBenchmark|null>(null);
+ const [benchmarkMode,setBenchmarkMode]=useState(false),[benchmarkStatus,setBenchmarkStatus]=useState('');
  const [attempt,retry]=useState(0),[world,setWorld]=useState<Sector|null>(null),[message,setMessage]=useState('Loading world and physics…'),[ready,setReady]=useState(false);
  const [accessRenewal,setAccessRenewal]=useState(''),renewalLink=useRef<HTMLAnchorElement>(null);
  useEffect(()=>{if(accessRenewal)renewalLink.current?.focus({preventScroll:true});},[accessRenewal]);
@@ -185,11 +187,12 @@ export default function RideScreen(){
   const read=async()=>{
    const params=new URLSearchParams(window.location.search),westMode=params.get('world')==='west',citywide=!westMode&&params.get('world')!=='central',full=params.get('scenery')==='full';
    benchmark=citywide&&params.get('benchmark')==='1'?createRideBenchmark():undefined;
+   benchmarkRef.current=benchmark??null;setBenchmarkMode(!!benchmark);setBenchmarkStatus('');
    if(benchmark)window.__namooruRideBenchmark={snapshot:benchmark.snapshot,reset:benchmark.reset};
    setWest(westMode);setCity(citywide);setStartError('');
    const worldPath=westMode?(full?'/ride/world-west.json':'/ride/world-west-stream.json'):'/ride/world.json';
-   let res=await fetch(worldPath,{signal:abort.signal});checkAccessResponse(res);
-   if(!res.ok&&westMode&&!full){res=await fetch('/ride/world-west.json',{signal:abort.signal});checkAccessResponse(res);}
+   let res=await fetch(worldPath,{cache:'no-store',signal:abort.signal});checkAccessResponse(res);
+   if(!res.ok&&westMode&&!full){res=await fetch('/ride/world-west.json',{cache:'no-store',signal:abort.signal});checkAccessResponse(res);}
    if(!res.ok)throw new Error('World data is unavailable.');
    const data:Sector=await res.json();
    if(!data.landmarks.length||!data.roads.length||!data.buildings.length)throw new Error('The riding sector is incomplete.');
@@ -241,7 +244,7 @@ export default function RideScreen(){
     if(lastCell&&cell!==lastCell&&now-candidateAt<1300)return;
     const first=cell!==lastCell,id=++weatherRequest;lastCell=cell;lastWeather=now;
     if(first){weatherSample=undefined;setLocalWeather(null);render?.setLiveWeather();sim.setSurfaceGrip(1);}
-    void fetch('/api/ride-weather?cell='+encodeURIComponent(cell),{signal:abort.signal}).then(async r=>{
+    void fetch('/api/ride-weather?cell='+encodeURIComponent(cell),{cache:'no-store',signal:abort.signal}).then(async r=>{
       checkAccessResponse(r);if(!r.ok)throw Error('Weather unavailable');
       const sample=await r.json() as LiveWeather;
       if(sample.cellId!==cell||sample.source!=='Open-Meteo'||!Number.isFinite(sample.temperatureC))throw Error('Invalid weather response');
@@ -275,6 +278,7 @@ export default function RideScreen(){
     const record=goal?navigatorGraph?.routeFrom(sim.getState().x,sim.getState().z,goal):null;path=record?.points;routeDistance=record?.distance??0;
     setRoute(path?(routeDistance>=1000?(routeDistance/1000).toFixed(2)+' km':Math.round(routeDistance)+' m'):'');
    }
+   let benchmarkEpoch=0;
    cmd.current=(action,value)=>{
     if(action==='clear-input'){clear();return;}
     if(sessionExpired)return;
@@ -293,10 +297,10 @@ export default function RideScreen(){
     if(action==='pause'){halt=!halt;clear();setPaused(halt);}
     if(action==='map'){shown=!shown;mapChoice.current=shown;showMap(shown);}
     if(action==='map-default'&&mapChoice.current===null){shown=value==='true';showMap(shown);}
-    if(action==='reset'){sim.recoverHere();snap=true;clear();sound.recover();}
+    if(action==='reset'){benchmarkEpoch++;sim.recoverHere();snap=true;clear();sound.recover();}
     if(action==='sound')void sound.toggle();
     if(action==='spawn'){
-     const spot=data.landmarks.find(s=>s.id===value);if(!spot)return;
+     const spot=data.landmarks.find(s=>s.id===value);if(!spot)return;benchmarkEpoch++;
      const recover=(land:typeof spawn)=>{spawn=land;reentryStart=land.id;areaTracker.reset();setPlaces(land.id);sim.recover(land);snap=true;clear();updateRoute();c.focus({preventScroll:true});};
      if(!city){recover(spot);return;}
      const request=++jump;reentryStart=spot.id;loadingStart=true;clear();setStartError('');c.focus({preventScroll:true});
@@ -324,7 +328,7 @@ export default function RideScreen(){
    pauseForAccess=()=>{halt=true;loadingStart=false;jump++;clear();sound.setVisible(false);};
    const visibility=()=>{
     const visible=!document.hidden&&!rotation.current;
-    if(!visible)clear();
+    if(!visible){clear();if(benchmark){benchmarkEpoch++;benchmarkPrevious=undefined;}}
     if(visible!==visibleAudio){visibleAudio=visible;sound.setVisible(visible);}
    };
    const lost=(e:Event)=>{e.preventDefault();clear();cancelAnimationFrame(frame);sound.setVisible(false);setReady(false);setMessage('The graphics context was lost. Restart the ride to recover.');};
@@ -341,7 +345,7 @@ export default function RideScreen(){
     const dt=Math.min(.083,Math.max(0,(now-prev)/1000));prev=now;
     const visible=!document.hidden&&!rotation.current;
     if(visible!==visibleAudio)visibility();
-    if(!visible){benchmarkPrevious=undefined;return;}
+    if(!visible){benchmarkPrevious=undefined;benchmark?.rideFrame(undefined,now,benchmarkEpoch);return;}
     const benchmarkStart=benchmark?performance.now():0;
     if(benchmark&&benchmarkPrevious!==undefined)benchmark.sample('frame.interval',now-benchmarkPrevious);
     if(benchmark)benchmarkPrevious=now;
@@ -359,7 +363,7 @@ export default function RideScreen(){
      input.reverse=held.has('KeyB')?1:pad?.buttons[2]?.pressed?1:0;
     }
     const p=ridden?sim.update(dt,input):sim.getState();
-    if(benchmark)benchmark.gauge('ride.speedKph',Math.abs(p.speed)*3.6);
+    if(benchmark){benchmark.gauge('ride.speedKph',Math.abs(p.speed)*3.6);benchmark.rideFrame(ridden?p:undefined,now,benchmarkEpoch);}
     weatherUpdates(p.x,p.z,now);
     const environment=settings.current.weather;
     const rain=environment==='Wet'?.6:environment==='Live'&&weatherSample?.isWet
@@ -385,8 +389,23 @@ export default function RideScreen(){
   };
   setAccessRenewal('');setWorld(null);setReady(false);setPaused(false);setLandmarkView('');setCamera(0);showMap(true);setDestination('');setRoute('');setAudio(false);setAudioUnavailable(false);setMessage('Loading world and physics…');
   read().catch(e=>{if(!stop){if(isAccessExpired(e)){expire();return;}release();if(!sessionExpired)setMessage(e instanceof Error?e.message:'Could not start the ride.');}});
-  return ()=>{stop=true;abort.abort();cancelAnimationFrame(frame);release();if(benchmark)delete window.__namooruRideBenchmark;};
+  return ()=>{stop=true;abort.abort();cancelAnimationFrame(frame);release();if(benchmark)delete window.__namooruRideBenchmark;benchmarkRef.current=null;};
  },[attempt]);
+ const downloadBenchmark=()=>{
+  const record=benchmarkRef.current,c=canvas.current;if(!record||!c)return;
+  try{
+   const report=buildRideBenchmarkReport(record,{
+    start:places,quality:prefs.quality,street:prefs.street,environment:prefs.weather,handling:prefs.handling,
+    controls:touchControls?'Touch':'Keyboard/controller',device:device.os,
+    viewport:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},canvas:{width:c.width,height:c.height}
+   });
+   const blob=new Blob([JSON.stringify(report,null,2)+'\n'],{type:'application/json'});
+   const url=URL.createObjectURL(blob),link=document.createElement('a');
+   link.href=url;link.download='namooru-ride-benchmark.json';document.body.appendChild(link);
+   try{link.click();setBenchmarkStatus('Report download requested.');}
+   finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),6000);}
+  }catch{setBenchmarkStatus('Could not export the report. Try again.');}
+ };
  const syncPressed=(changed:boolean)=>{if(changed)showHeld(buttons.current.mask());};
  const releasePointer=(id:number)=>{capture.current.delete(id);syncPressed(buttons.current.end(id));};
  const touch=(action:DriveAction,label:string,symbol:string,sub?:string)=><button type="button" aria-label={label}
@@ -444,6 +463,13 @@ export default function RideScreen(){
    {cityMode&&<label>Traffic and pedestrians<select aria-label="Street life" value={prefs.street} onChange={e=>cmd.current('street',e.target.value)}><option>On</option><option>Off</option></select></label>}
    <label>Tank finish<input aria-label="Tank finish" type="color" value={prefs.paint} onChange={e=>cmd.current('paint',e.target.value)}/></label>
    {audioUnavailable&&<small role="status">Sound is unavailable in this browser.</small>}
+   {benchmarkMode&&<fieldset className="ride-benchmark-tools">
+    <legend>Performance benchmark</legend>
+    <p>Local only. Choose a quality and ride for 45 seconds, then return here to download the JSON report. Save before resetting; reset clears startup readings.</p>
+    <button type="button" onClick={downloadBenchmark}>Download benchmark</button>
+    <button type="button" onClick={()=>{benchmarkRef.current?.reset();setBenchmarkStatus('Measurements reset. Close Setup and ride to begin.');}}>Reset measurements</button>
+    <small role="status" aria-live="polite">{benchmarkStatus}</small>
+   </fieldset>}
   </section>}
   {ready&&<><div className="speed" aria-label="Speed and gear"><strong data-testid="speed">{pose.speed}</strong><div><small>KM/H</small><b data-testid="gear" title={pose.reversing?'Backing on foot':'Forward gear'}>{pose.reversing?'REV':'G'+pose.gear}</b></div><meter min="0" max="9500" value={pose.rpm} aria-label="Engine RPM"/></div>
    {mapShown&&<section className="navmap" aria-label="Sector navigation"><canvas width={222} height={168} ref={map} aria-label="North-up map: surface roads, mapped buildings, signals and grade-separated structures"/><label>Start<select aria-label="Start" value={places} onChange={e=>cmd.current('spawn',e.target.value)}>{world?.landmarks.filter(l=>!l.id.startsWith('grade-')).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}{cityMode&&world?.landmarks.some(l=>hebbalGradeIds.has(l.id))&&<optgroup label="Hebbal flyover and ramps">{world.landmarks.filter(l=>hebbalGradeIds.has(l.id)).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</optgroup>}{cityMode&&world?.landmarks.some(l=>(l.gradeLevel??0)<0&&!l.gradeUnnamed)&&<optgroup label="Drivable underpasses">{world.landmarks.filter(l=>(l.gradeLevel??0)<0&&!l.gradeUnnamed).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</optgroup>}{cityMode&&world?.landmarks.some(l=>(l.gradeLevel??0)>0&&!hebbalGradeIds.has(l.id)&&!l.gradeUnnamed)&&<optgroup label="Other flyovers and bridges">{world.landmarks.filter(l=>(l.gradeLevel??0)>0&&!hebbalGradeIds.has(l.id)&&!l.gradeUnnamed).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</optgroup>}{cityMode&&world?.landmarks.some(l=>l.gradeUnnamed)&&<optgroup label="More mapped approaches (unnamed)">{world.landmarks.filter(l=>l.gradeUnnamed).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</optgroup>}</select></label>
