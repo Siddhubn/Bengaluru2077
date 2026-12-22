@@ -1,4 +1,4 @@
-import webpush from 'web-push';
+import {sendNotification} from 'web-push';
 import {authorizedCron,claimDue} from '../../../../pwa/push/policy';
 import {pushConfig,updateStore} from '../../../../pwa/push/store';
 export const runtime='nodejs';
@@ -16,7 +16,7 @@ export async function GET(request:Request){
   for(let i=0;i<claimed.length;i+=5){
    await Promise.all(claimed.slice(i,i+5).map(async item=>{
     try{
-     await webpush.sendNotification(item.entry.subscription,JSON.stringify(item.payload),{TTL:3600,urgency:'low',timeout:5000,vapidDetails:{subject:config.subject,publicKey:config.publicKey,privateKey:config.privateKey}});sent++;
+     await sendNotification(item.entry.subscription,JSON.stringify(item.payload),{TTL:3600,urgency:'low',timeout:5000,vapidDetails:{subject:config.subject,publicKey:config.publicKey,privateKey:config.privateKey}});sent++;
     }catch(error){failed++;const status=(error as {statusCode?:number}).statusCode;if(status===404||status===410)expired.push(item)}
    }));
   }
