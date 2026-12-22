@@ -1,6 +1,10 @@
 export type SearchableRideLocation={id:string;name:string;nameKn?:string;road?:string;gradeLevel?:number;wayId?:number};
 type Indexed={item:SearchableRideLocation;name:string;fields:string[];order:number};
 const aliases:Record<string,string[]> = {
+ 'windsor-bridge':['itc windsor brg','itc windsor bridge','windsor manor bridge','windsor bridge'],
+ 'windsor-underpass':['windsor manor underbridge','windsor manor underpass','sankey road underpass'],
+ 'windsor-hotel':['itc windsor','windsor manor hotel','windsor square'],
+ 'windsor-kumara-krupa':['windsor manor circle','make in india circle','kumara krupa road'],
  guttahalli:['guttahalli','palace guttahalli','rajamahal guttahalli','pg halli','p g halli','guttahalli main road'],
  'guttahalli-vinayaka':['vinayaka circle','guttahalli circle','palace guttahalli vinayaka circle'],
  'guttahalli-dattatreya':['dattatreya temple','dathathreya temple','raghavendra swamy mutt','swimming pool extension'],
