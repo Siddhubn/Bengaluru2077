@@ -73,6 +73,11 @@ export function addBengaluruAuto(b:AutoParts,l:AutoParts,brake:AutoParts,detail:
   // Rear yellow canvas quarter and black edge binding. Middle side area
   // remains genuinely open to driver/seat/handrail geometry.
   b.panel(yellow,side(.614,.82,-1.24),side(.614,.82,-.848),side(.614,1.49,-.733),side(.603,1.49,-1.16));
+  // Close the fabric seams to the rounded rear and roof side edge. The
+  // opening remains ahead of the quarter panel, never behind the seat.
+  b.panel(yellow,side(.614,.82,-1.24),side(.61,.817,-1.275),side(.585,1.46,-1.28),side(.603,1.49,-1.16));
+  b.panel(yellow,side(.585,1.46,-1.28),side(.613,1.53,-1.15),side(.62,1.56,-.96),side(.603,1.49,-1.16));
+  b.panel(yellow,side(.603,1.49,-1.16),side(.62,1.56,-.96),side(.6194,1.56,-.733),side(.614,1.49,-.733));
   b.panel(canvas,side(.617,.92,-1.14),side(.617,.92,-.958),side(.617,1.39,-.879),side(.609,1.39,-1.097));
   b.bar(black,side(.615,.80,-.846),side(.613,1.52,-.734),.018,5);
   b.bar(black,side(.611,.389,.27),side(.594,1.50,.32),.018,5);
