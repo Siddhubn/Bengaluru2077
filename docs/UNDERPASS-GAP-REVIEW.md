@@ -41,7 +41,7 @@ commercial map imagery is included.
 ## Explicit remaining limitations
 
 The full 33-way audit, including each exact source ID and reason, is in
-`data/ride-city/underpass-gap.json`. The 23 further candidates are not unlocked.
+`data/ride-city/underpass-gap.json`. At that first supplemental pass, 23 further candidates remained locked; the follow-up below now profiles the two Maharani College directions.
 In particular:
 
 - Millers Road: 143364234 and 158623465 connect to differently named Jayamahal
@@ -82,3 +82,16 @@ all directional paths, shared source endpoints and seams, grade limits and
 separate road levels, plus actual streamed motorcycle entry and recovery.
 
 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0.
+
+## Follow-up: Maharani College paired road underpass
+
+The source-pinned Maharani College tunnel records [46704053](https://www.openstreetmap.org/way/46704053) and [208827395](https://www.openstreetmap.org/way/208827395) have the logical OSM layer `-4`. This expresses relative ordering and is not an engineering measurement of depth. The Karnataka High Court's judgment *B.P. Mahesh and Others v. State of Karnataka* (2018 SCC OnLine Kar 39, paragraph 15, [judgment text](https://global-uploads.webflow.com/5d70c9269b8d7bd25d8b1696/6165c63794de603f7f574f39_J_2018_SCC_OnLine_Kar_39_2018_1_AIR_Kant_R_707_2018_agarwala_ankita_ymailcom_20210724_033137_1_4.pdf#page=3)) cites the BBMP's December 2017 survey reporting 3.56 m minimum vertical clearance at the Sheshadri Road junction near Maharani Ladies Science College. [BBMP officials confirmed the public road underpass opening in June 2009](https://bangaloremirror.indiatimes.com/bangalore/others/maharanis-college-underpass-opens-today/articleshow/22127489.cms); [January 2025 reporting](https://bangaloremirror.indiatimes.com/bangalore/civic/tall-task-without-height-gauge-this-underpass-is-taking-too-many-knocks/amp_articleshow/117002499.cms) corroborates the low-clearance Palace Road structure. The official [vehicular underpass inventory](https://staging.opencity.in/am/dataset/aff53efe-da51-49c1-9f44-c31c6bee4280/resource/c5460342-4669-40b8-b00e-45542a316a7e/download/2ed0f7ed-269e-47ac-ae7a-09bd024f9848.pdf#page=30) identifies the junction.
+
+Re-auditing the original SHA-checked packed tile found exact one-way, permitted motor road portals in both directions; all four approach runs are at least 90 m and have matching name/class/width. The [primary OSM way endpoints](https://www.openstreetmap.org/way/46704053) could not be refreshed on the research date (network/API unavailable), so the geometry remains the dated pinned snapshot rather than claiming newly surveyed or live road availability. Public road operation and reduced clearance are independently corroborated by the judgment and municipality evidence. The logical layer stays -4 at both approaches and tunnels; only a site-specific model profile is added, with a 3.95 m road depth, 3.56 m modeled minimum clearance beneath the existing lighting fixtures (3.73 m ceiling panel clearance) and 55 m ramp windows. The exact source centerlines and all four original OSM portal nodes are preserved. The generator independently rejects conflicting or under-clearance crossings and verified upper road source ways 150785556 and 764500256 in both directions.
+
+- [Maharani College direction 46704053](https://namooru-rcb.vercel.app/play?start=grade-46704053)
+- [Maharani College direction 208827395](https://namooru-rcb.vercel.app/play?start=grade-208827395)
+
+Both modeled routes are 136 m and use only the named source geometry. The original ten-direction supplement remains unchanged. This leaves 21 of the historical 33 residual candidate IDs unsupported, not 23. The remaining Millers Road multi-way branches still need verified vertical profiles: the [Bengaluru Smart City project inventory](https://opendata.benscl.com/sites/default/files/Data%20for%20ODP.pdf#page=9) identifies the public connection, but not as-built approach depths or continuous layer relationships. The proposed Chalukya/Millers elevated project drawings were tender designs, not as-built evidence for the separate Cantonment railway junction. Ullal is still awaiting independently confirmed public opening; available [16 December reports](https://nammaward.in/bytes/88) repeat a GBA instruction to open, rather than confirming the opening happened.
+
+Reproduce with `python scripts/pack-maharani-underpass.py` (standard library, SHA-pinned included map archive); verify with `node --import tsx --test ride-maharani-underpass.test.mjs ride-underpass-runs.test.mjs`. Exact source row checks fail closed; no other underpass's roof clearance changes. No claim is made that the model is a complete engineering survey.

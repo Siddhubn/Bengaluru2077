@@ -37,7 +37,10 @@ export function underpassRuns(f:RideStructure,neighbors:readonly RideStructure[]
   while(i+1<f.points.length&&underpassHasRoof(f,i+1)===covered)i++;
   const points=Array.from({length:i-start+2},(_,k)=>at(start-1+k));
   if(covered||points.some(p=>p.y<-.08))runs.push({id:f.id,name:f.name,points,width:f.width,covered,
-   roofY:covered?-.17:undefined,
+   // BBMP survey cited in the Karnataka HC judgment measured 3.56m minimum
+   // clearance at this exact public road-underpass junction; reserve the
+   // existing 0.17m lighting-fixture projection below the ceiling.
+   roofY:covered?(f.id===46704053||f.id===208827395?-.187:-.17):undefined,
    startPortal:covered&&(start>1||endTouchesOpen(true)),
    endPortal:covered&&(i<f.points.length-1||endTouchesOpen(false))});
   i++;

@@ -25,12 +25,12 @@ test('every verified grade entrance from the actual server index is present once
  const {gradeStarts}=await manifest;
  const index=gradeRideLocations(gradeStarts,curated);
  const expected=new Set(gradeStarts.map(portal));
- assert.equal(expected.size,201);
- assert.equal(index.length,201);
+ assert.equal(expected.size,203);
+ assert.equal(index.length,203);
  assert.deepEqual(new Set(index.map(portal)),expected);
- assert.equal(new Set(index.map(s=>s.id)).size,201);
+ assert.equal(new Set(index.map(s=>s.id)).size,203);
  const canonical=index.filter(s=>/^grade-\d+$/.test(s.id));
- assert.equal(canonical.length,199);
+ assert.equal(canonical.length,201);
  const sourceLast=new Map(gradeStarts.map(s=>[s.wayId,s]));
  for(const row of canonical)assert.equal(portal(row),portal(sourceLast.get(row.wayId)),row.id);
  for(const way of [172895661,1065120031]){
@@ -60,6 +60,7 @@ test('named bridge queries, common spellings and numeric OSM IDs return omitted 
   ['Ramaiah Bridge',[42376028,774708666]],
   ['Kadugodi Railway Bridge',[95187518]],
   ['Kadugodi ROB',[95187518]],
+  ['Maharani College Underpass',[46704053,208827395]],
  ]){
   const actual=findRideLocations(index,query).map(s=>s.wayId);
   for(const w of ways)assert.ok(actual.includes(w),query+' / '+w);
