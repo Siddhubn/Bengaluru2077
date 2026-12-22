@@ -1,3 +1,4 @@
+import type {RideBenchmark} from './ride-benchmark';
 import {recentTiles} from './recent-tiles';
 import {createRoadIndex,type RideWorld,type RideRoad,type RideShape,type RideLandmark,type RoadMatch,type WorldPoint,type WorldBounds,insideRideBounds} from './world';
 import type {Feature} from '../app/buildings/city-scene';
@@ -44,9 +45,14 @@ function nearby(ids:Set<string>,size:number,x:number,z:number,r:number){
  }
  return out.sort((a,b)=>a.distance-b.distance);
 }
-async function getJson<T>(url:string,signal:AbortSignal):Promise<T>{
- const r=await fetch(url,{signal});if(!r.ok)throw Error('City scenery request failed: '+r.status);
- return r.json();
+async function getJson<T>(url:string,signal:AbortSignal,benchmark?:RideBenchmark,kind?:string):Promise<T>{
+ if(!benchmark||!kind){const r=await fetch(url,{signal});if(!r.ok)throw Error('City scenery request failed: '+r.status);return r.json();}
+ const started=performance.now();benchmark.count(kind+'.requests');
+ try{
+  const r=await fetch(url,{signal});if(!r.ok)throw Error('City scenery request failed: '+r.status);
+  const payload=await r.text();benchmark.sample(kind+'.fetchBody',performance.now()-started);
+  return benchmark.measure(kind+'.jsonParse',()=>JSON.parse(payload) as T);
+ }catch(error){benchmark.count(kind+(signal.aborted?'.aborted':'.failed'));throw error;}
 }
 export function decodeStreetTile(raw:StreetTile,id:string,index:Pick<Index,'version'|'tileSize'|'bounds'>):ContextTile{
  if(raw.id!==id||raw.version!==index.version||![raw.roads,raw.walk,raw.signals,raw.structures,raw.land].every(Array.isArray))
@@ -66,8 +72,8 @@ export function decodeStreetTile(raw:StreetTile,id:string,index:Pick<Index,'vers
  return {id,bounds:tileBox(id,index.tileSize),roads,walk,walkSurface:walkingSurfaceIndex(roads,walk),signals:raw.signals.map(([id,x,z])=>({id,x,z,kind:'traffic_signals'})),greens:land('green'),water,
    structures,index:roadIndex,form,metro};
 }
-export async function createCityStream(parent:AbortSignal){
- const index=await getJson<Index>('/api/ride-city?rev=grade-corridors-v2',parent);
+export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchmark){
+ const index=await getJson<Index>('/api/ride-city?rev=grade-corridors-v2',parent,benchmark,'index.street');
  if(index.version!=='20261201-v2'||index.tileSize!==600||!Array.isArray(index.tiles)||index.tiles.length>6000||
     !index.tiles.every(t=>typeof t==='string'&&SHAPE.test(t))||index.origin[0]!==12.9716||index.origin[1]!==77.5946)throw Error('Bengaluru road index is unavailable.');
  const roads=new Map<string,ContextTile>(),buildings=new Map<string,BuildingTile>(), roadIds=new Set(index.tiles);
@@ -89,7 +95,7 @@ export async function createCityStream(parent:AbortSignal){
  function refreshWater(){
   if(closed||waterIndex||performance.now()<nextWater)return;
   nextWater=performance.now()+7500;
-  void getJson<WaterMask>('/ride/open-water.json',shared.signal).then(m=>{
+  void getJson<WaterMask>('/ride/open-water.json',shared.signal,benchmark,'index.water').then(m=>{
    if(m.version!==1||m.source.boundaryRelation!==7902476||m.source.license!=='ODbL-1.0'||m.source.sha256!=='0213bda88bc54b255f9861ae9201ab83f9d1df337157897fe2c2507f03ca3544'||
       m.origin[0]!==index.origin[0]||m.origin[1]!==index.origin[1]||!Array.isArray(m.polygons)||m.polygons.length>4000)throw Error('Water mask provenance mismatch');
    if(closed)return;
@@ -109,7 +115,7 @@ export async function createCityStream(parent:AbortSignal){
  function refreshBuildingIndex(){
   if(closed||buildingIds.size||performance.now()<nextManifest)return;
   nextManifest=performance.now()+8000;
-  void getJson<{origin:WorldPoint;tileSize:number;tiles:{id:string}[]}>('/api/buildings',shared.signal).then(data=>{
+  void getJson<{origin:WorldPoint;tileSize:number;tiles:{id:string}[]}>('/api/buildings',shared.signal,benchmark,'index.buildings').then(data=>{
    if(data.tileSize!==1200||data.origin[0]!==index.origin[0]||data.origin[1]!==index.origin[1]||!Array.isArray(data.tiles)||data.tiles.length>1000)throw Error('Incompatible building index');
    buildingIds=new Set(data.tiles.map(t=>t.id).filter(id=>SHAPE.test(id)));
   }).catch(()=>{});
@@ -118,31 +124,31 @@ export async function createCityStream(parent:AbortSignal){
  function refreshDetailIndex(){
   if(closed||detailIds.size||performance.now()<nextDetail)return;
   nextDetail=performance.now()+8000;
-  void getJson<{origin:WorldPoint;tileSize:number;version:number;tiles:string[]}>('/api/ride-street-detail',shared.signal).then(d=>{
+  void getJson<{origin:WorldPoint;tileSize:number;version:number;tiles:string[]}>('/api/ride-street-detail',shared.signal,benchmark,'index.detail').then(d=>{
    if(d.version!==1||d.tileSize!==600||d.origin[0]!==index.origin[0]||d.origin[1]!==index.origin[1]||!Array.isArray(d.tiles)||d.tiles.length>3500)throw Error('Incompatible street detail index');
    detailIds=new Set(d.tiles.filter(id=>SHAPE.test(id)));
   }).catch(()=>{});
  }
  refreshDetailIndex();
  async function getRoad(id:string,signal:AbortSignal){
-  const raw=await getJson<StreetTile>('/api/ride-city?rev=grade-corridors-v2&tile='+id,signal);
-  const decoded=decodeStreetTile(raw,id,index);
+  const raw=await getJson<StreetTile>('/api/ride-city?rev=grade-corridors-v2&tile='+id,signal,benchmark,'street');
+  const decoded=benchmark?benchmark.measure('street.decodeIndex',()=>decodeStreetTile(raw,id,index)):decodeStreetTile(raw,id,index);
   if(!signal.aborted&&!closed){roads.set(id,decoded);serial++;}
  }
  function restoreRoad(id:string){
   if(roads.has(id))return;
   const cached=recentRoads.take(id);
-  if(cached){roads.set(id,cached);serial++;}
+  if(cached){roads.set(id,cached);serial++;benchmark?.count('street.warmHits');}
  }
  function restoreBuilding(id:string){
   if(buildings.has(id))return;
   const cached=recentBuildings.take(id);
-  if(cached)buildings.set(id,cached);
+  if(cached){buildings.set(id,cached);benchmark?.count('buildings.warmHits');}
  }
  function restoreDetail(id:string){
   if(details.has(id))return;
   const cached=recentDetails.take(id);
-  if(cached){details.set(id,cached.data);detailBlocks.set(id,cached.blocks);detailWalk.set(id,cached.walk);}
+  if(cached){details.set(id,cached.data);detailBlocks.set(id,cached.blocks);detailWalk.set(id,cached.walk);benchmark?.count('detail.warmHits');}
  }
  async function prime(x:number,z:number){
   if(closed)return;
@@ -160,12 +166,12 @@ export async function createCityStream(parent:AbortSignal){
   const wantBuilding=nearby(buildingIds,1200,x,z,620),wantDetail=nearby(detailIds,600,x,z,465);
   const keep=new Set([...wantRoad.map(p=>'r'+p.id),...wantBuilding.map(p=>'b'+p.id),...wantDetail.map(p=>'d'+p.id)]);
   for(const [key,c] of loads)if(!keep.has(key))c.abort();
-  for(const [id,t] of roads)if(boxDistance(x,z,t.bounds)>920){recentRoads.put(id,t);roads.delete(id);serial++;}
-  for(const [id,t] of buildings)if(boxDistance(x,z,t.bounds)>920){recentBuildings.put(id,t);buildings.delete(id);}
+  for(const [id,t] of roads)if(boxDistance(x,z,t.bounds)>920){recentRoads.put(id,t);roads.delete(id);serial++;benchmark?.count('street.evicted');}
+  for(const [id,t] of buildings)if(boxDistance(x,z,t.bounds)>920){recentBuildings.put(id,t);buildings.delete(id);benchmark?.count('buildings.evicted');}
   for(const [id,data] of details)if(boxDistance(x,z,tileBox(id,600))>780){
    const blocks=detailBlocks.get(id),walk=detailWalk.get(id);
    if(blocks&&walk)recentDetails.put(id,{data,blocks,walk});
-   details.delete(id);detailBlocks.delete(id);detailWalk.delete(id);
+   details.delete(id);detailBlocks.delete(id);detailWalk.delete(id);benchmark?.count('detail.evicted');
   }
   wantRoad.forEach(({id})=>restoreRoad(id));
   wantBuilding.forEach(({id})=>restoreBuilding(id));
@@ -175,14 +181,16 @@ export async function createCityStream(parent:AbortSignal){
    const key=kind+id;if(loads.has(key)||cooldown.has(key)||(kind==='r'?roads.has(id):kind==='b'?buildings.has(id):details.has(id)))return;
    const own=new AbortController();loads.set(key,own);
    const timer=setTimeout(()=>own.abort('timeout'),12000);
-   const p=kind==='r'?getRoad(id,own.signal):kind==='d'?getJson<DetailTile>('/api/ride-street-detail?tile='+id,own.signal).then(r=>{
+   const p=kind==='r'?getRoad(id,own.signal):kind==='d'?getJson<DetailTile>('/api/ride-street-detail?tile='+id,own.signal,benchmark,'detail').then(r=>{
+    const started=benchmark?performance.now():0;
     if(r.version!==1||r.id!==id||!Array.isArray(r.features)||r.features.length>20000)throw Error('Invalid street detail tile');
-    if(!own.signal.aborted&&!closed){details.set(id,r);detailBlocks.set(id,r.features.filter(f=>['median','guard_rail','jersey_barrier','bollard'].includes(f.kind)));detailWalk.set(id,walkingSurfaceIndex([],[],r.features));}
-   }):getJson<{id:string;buildings:Feature[]}>('/api/buildings?tile='+id,own.signal).then(r=>{
+    if(!own.signal.aborted&&!closed){details.set(id,r);detailBlocks.set(id,r.features.filter(f=>['median','guard_rail','jersey_barrier','bollard'].includes(f.kind)));detailWalk.set(id,walkingSurfaceIndex([],[],r.features));benchmark?.sample('detail.decodeIndex',performance.now()-started);}
+   }):getJson<{id:string;buildings:Feature[]}>('/api/buildings?tile='+id,own.signal,benchmark,'buildings').then(r=>{
+    const started=benchmark?performance.now():0;
     if(r.id!==id||!Array.isArray(r.buildings)||r.buildings.length>25000)throw Error('Invalid building tile');
     if(!own.signal.aborted&&!closed){
      const features=r.buildings.filter(isAboveGroundBuilding);
-     buildings.set(id,{id,bounds:tileBox(id,1200),features,collision:obstacleIndex(features.map(rideMetroBuildingCollider))});
+     buildings.set(id,{id,bounds:tileBox(id,1200),features,collision:obstacleIndex(features.map(rideMetroBuildingCollider))});benchmark?.sample('buildings.decodeIndex',performance.now()-started);
     }
    });
    void p.catch(()=>{if(!closed&&(!own.signal.aborted||own.signal.reason==='timeout'))cooldown.set(key,performance.now()+3800);}).finally(()=>{clearTimeout(timer);loads.delete(key);});
@@ -190,6 +198,7 @@ export async function createCityStream(parent:AbortSignal){
   for(const {id} of wantRoad){if([...loads.keys()].filter(k=>k[0]==='r').length>=3)break;load('r',id);}
   for(const {id} of wantBuilding){if([...loads.keys()].filter(k=>k[0]==='b').length>=2)break;load('b',id);}
   for(const {id} of wantDetail){if([...loads.keys()].filter(k=>k[0]==='d').length>=2)break;load('d',id);}
+  if(benchmark){benchmark.gauge('street.activeTiles',roads.size);benchmark.gauge('buildings.activeTiles',buildings.size);benchmark.gauge('detail.activeTiles',details.size);benchmark.gauge('tile.inFlight',loads.size);benchmark.gauge('street.warmTiles',recentRoads.size());benchmark.gauge('buildings.warmTiles',recentBuildings.size());benchmark.gauge('detail.warmTiles',recentDetails.size());}
  }
  function nearestRoad(x:number,z:number,r=120){
   let best:RoadMatch|null=null;
