@@ -20,16 +20,30 @@ export function metroStationVerticalEnvelope(mode:StationMode,tracks:readonly St
 }
 
 const halls=new Map<number,{base:number;top:number}>();
+const jayadevaHalls=new Map<number,{base:number;top:number}>();
 for(const row of (mapped as unknown as {stations:{id:number;reference?:string|null;bodies:GeometryBody[]}[]}).stations){
  for(const body of row.bodies){
   // Only exact relation-linked footprints of modeled elevated station halls.
   // Never classify other near-Metro buildings or station entrance blocks as overhead.
-  if(body.mode!=='elevated'||!body.footprint||!body.tracks.length)continue;
+  if(body.mode!=='elevated'||!body.tracks.length)continue;
   const {bottom,eave,top}=metroStationVerticalEnvelope(body.mode,body.tracks,row.id,row.reference);
   if(!Number.isFinite(bottom)||!Number.isFinite(eave)||bottom<3.9||bottom>=eave)continue;
-  halls.set(body.footprint.id,{base:bottom,top});
+  if(body.footprint)halls.set(body.footprint.id,{base:bottom,top});
+  // Jayadeva has an explicitly layer-tagged source station shell and
+  // indoor pedestrian parts, but no relation-linked footprint in the
+  // older station pack. Fit ONLY those five verified source features to
+  // the already-modeled Yellow/Pink hall envelopes. Ground entrances and
+  // unrelated nearby buildings remain solid.
+  if(row.id===19421941||row.id===21817253){
+   const envelope={base:bottom,top};
+   jayadevaHalls.set(row.id,envelope);
+   const ids=row.id===19421941?[1458899354,1458899355]:[1458899352,1458899353];
+   for(const id of ids)halls.set(id,envelope);
+  }
  }
 }
+const jayadeva=[...jayadevaHalls.values()];
+if(jayadeva.length===2)halls.set(1458913670,{base:Math.min(...jayadeva.map(v=>v.base)),top:Math.max(...jayadeva.map(v=>v.top))});
 export const elevatedMetroStationWays:ReadonlySet<number>=new Set(halls.keys());
 
 /** The atlas retains source geometry; only the ride's collision interval changes. */

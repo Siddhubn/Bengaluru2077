@@ -4,6 +4,15 @@ export function roadBridge(f:RideStructure){
  return f.kind==='road'&&f.motor===true&&f.height>0&&f.profile?.length===f.points.length&&
   (f.grade==='bridge'||f.grade==='flyover'||f.grade==='elevated');
 }
+// The Silk Board source labels change relative layer at Jayadeva and Ramp D
+// even though their shared nodes belong to the same physically continuous
+// road profiles. Only these audited pairs may cross the tag seam; callers
+// still require matching exact source nodes, XY and model heights.
+const silkBoardLayerJoins=new Set(['886153772:1458899350','886153773:1458899348',
+ '1458899348:1458899349','1458899350:1458899351','1254771465:1351994264']);
+export function sameRoadDeckLevel(a:RideStructure,b:RideStructure){
+ return a.level===b.level||silkBoardLayerJoins.has([Math.min(a.id,b.id),Math.max(a.id,b.id)].join(':'));
+}
 export function bridgeSection(width:number,height:number,hebbal=false):BridgeSection{
  const rise=Math.max(0,height);
  // At the street portal both the structural parapet and fascia run down to
@@ -16,7 +25,7 @@ type SeamPeer={other:RideStructure;joins:RideStructure['points']};
 export function bridgeSeamNeighbors(road:RideStructure,adjacent:readonly RideStructure[]):SeamPeer[]{
  const source=new Map((road.nodeIds??[]).flatMap((id,i)=>id?[[id,i] as const]:[]));
  return adjacent.flatMap(other=>{
-  if(other.id===road.id||other.level!==road.level||!roadBridge(other))return [];
+  if(other.id===road.id||!sameRoadDeckLevel(road,other)||!roadBridge(other))return [];
   const joins=(other.nodeIds??[]).flatMap((id,i)=>{
    const j=id?source.get(id):undefined;
    if(j===undefined||Math.abs((road.profile?.[j]??Infinity)-other.profile![i])>.12)return [];

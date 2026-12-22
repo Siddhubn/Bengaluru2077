@@ -1,5 +1,5 @@
 import type {RideStructure,WorldPoint as Point} from './world';
-import {roadBridge} from './road-viaduct';
+import {roadBridge,sameRoadDeckLevel} from './road-viaduct';
 
 type Frame={normal:Point;halfWidth:number};
 const tangent=(a:Point,b:Point):Point|undefined=>{
@@ -20,7 +20,7 @@ function continuation(f:RideStructure,edge:number,other:readonly RideStructure[]
  if(y===undefined)return undefined;
  const candidates:{v:Point;w:number;score:number;way:number}[]=[];
  for(const road of other){
-  if(road===f||!roadBridge(road)||road.level!==f.level)continue;
+  if(road===f||!roadBridge(road)||!sameRoadDeckLevel(f,road))continue;
   for(const j of [0,road.points.length-1]){
    const q=road.points[j],n=road.nodeIds?.[j];
    if(Math.hypot(p[0]-q[0],p[1]-q[1])>.035||Math.abs(y-road.profile![j])>.055)continue;

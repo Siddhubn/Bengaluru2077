@@ -428,7 +428,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    const sceneryUnderpass=!positive&&!grade&&f.motor&&!!f.name&&!!f.sourceTag&&!['layer','culvert','building_passage'].includes(f.sourceTag);
    if(!grade&&!positive&&!sceneryUnderpass)continue;
    const patterned=underpassRuns(f,trenchNeighbors);detailRuns.push(...patterned);
-   const section=isHebbalMotorDeck(f), style=flyoverStyle(f,section),finish=flyoverFinish(style);
+   const section=isHebbalMotorDeck(f), style=silk?'silk-ramp':flyoverStyle(f,section),finish=flyoverFinish(style);
    const fascia=new T.Color(finish.edge),footingShade=new T.Color(finish.soffit);
    const brSection=(height:number)=>{
     const base=bridgeSection(f.width*.5,height,section);
@@ -498,12 +498,18 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
        const inside=(u:number)=>sample(u,k,Math.max(0,wallY(u)-.095)+.034);
        const outer=(u:number)=>sample(u,k+side*cap(u),wallY(u)+.034);
        const base=(u:number)=>sample(u,k+side*cap(u),-.035);
-       quad(sample(begin,k,.034),sample(end,k,.034),inside(end),inside(begin),tone);
+       quad(sample(begin,k,.034),sample(end,k,.034),inside(end),inside(begin),silk?new T.Color(0x55504a):tone);
        quad(base(begin),base(end),outer(end),outer(begin),fascia);
        quad(inside(begin),inside(end),outer(end),outer(begin),capStone);
        // Close exposed barrier ends where a same-level branch joins.
        for(const u of [begin,end])if(u>0&&u<1)
         quad(sample(u,k,.034),base(u),outer(u),inside(u),fascia);
+       if(silk&&Math.min(wallY(begin),wallY(end))>.4)for(const u of flyoverDetailStations(a,b,1.85)){
+        const l=Math.max(begin,u-.32/n),r=Math.min(end,u+.32/n);
+        if(r-l<.018)continue;
+        const inset=k-side*.012;
+        viaductFace(sample(l,inset,.09),sample(r,inset,.09),sample(r,inset,wallY(r)-.12),sample(l,inset,wallY(l)-.12),0xc39136);
+       }
        if(style==='domlur'){
         // The Domlur curb carries open metal rails, not a full-height
         // expressway parapet. Keep rails outside the existing deck width.

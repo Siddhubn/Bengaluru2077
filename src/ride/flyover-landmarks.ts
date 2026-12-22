@@ -96,7 +96,7 @@ export function drawKrPuramLandmark(tile:string,emit:Quad){
 }
 
 const silkMain=new Set([1458899349,1458899351,1458899348,1458899350,886153772,886153773]);
-const silkRamp=new Set([1299917514,1254771465,1351994264,1299932382,519734960,1299917512,1299917517,1301808818]);
+const silkRamp=new Set([1299917514,1254771465,1351994264,1299932382,519734960,1299917512,1299917517,1301808818,1422778330]);
 export const silkBoardRoad=(f:RideStructure)=>f.kind==='road'&&f.motor===true&&(silkMain.has(f.id)||silkRamp.has(f.id));
 const silkRail=new Set([1299917515,1299917516]);
 
