@@ -47,10 +47,10 @@ function nearby(ids:Set<string>,size:number,x:number,z:number,r:number){
  return out.sort((a,b)=>a.distance-b.distance);
 }
 async function getJson<T>(url:string,signal:AbortSignal,benchmark?:RideBenchmark,kind?:string):Promise<T>{
- if(!benchmark||!kind){const r=await fetch(url,{signal});checkAccessResponse(r);if(!r.ok)throw Error('City scenery request failed: '+r.status);return r.json();}
+ if(!benchmark||!kind){const r=await fetch(url,{cache:'no-store',signal});checkAccessResponse(r);if(!r.ok)throw Error('City scenery request failed: '+r.status);return r.json();}
  const started=performance.now();benchmark.count(kind+'.requests');
  try{
-  const r=await fetch(url,{signal});checkAccessResponse(r);if(!r.ok)throw Error('City scenery request failed: '+r.status);
+  const r=await fetch(url,{cache:'no-store',signal});checkAccessResponse(r);if(!r.ok)throw Error('City scenery request failed: '+r.status);
   const payload=await r.text();benchmark.sample(kind+'.fetchBody',performance.now()-started);
   return benchmark.measure(kind+'.jsonParse',()=>JSON.parse(payload) as T);
  }catch(error){benchmark.count(kind+(signal.aborted?'.aborted':'.failed'));throw error;}

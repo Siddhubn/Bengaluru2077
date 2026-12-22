@@ -191,8 +191,8 @@ export default function RideScreen(){
    if(benchmark)window.__namooruRideBenchmark={snapshot:benchmark.snapshot,reset:benchmark.reset};
    setWest(westMode);setCity(citywide);setStartError('');
    const worldPath=westMode?(full?'/ride/world-west.json':'/ride/world-west-stream.json'):'/ride/world.json';
-   let res=await fetch(worldPath,{signal:abort.signal});checkAccessResponse(res);
-   if(!res.ok&&westMode&&!full){res=await fetch('/ride/world-west.json',{signal:abort.signal});checkAccessResponse(res);}
+   let res=await fetch(worldPath,{cache:'no-store',signal:abort.signal});checkAccessResponse(res);
+   if(!res.ok&&westMode&&!full){res=await fetch('/ride/world-west.json',{cache:'no-store',signal:abort.signal});checkAccessResponse(res);}
    if(!res.ok)throw new Error('World data is unavailable.');
    const data:Sector=await res.json();
    if(!data.landmarks.length||!data.roads.length||!data.buildings.length)throw new Error('The riding sector is incomplete.');
@@ -244,7 +244,7 @@ export default function RideScreen(){
     if(lastCell&&cell!==lastCell&&now-candidateAt<1300)return;
     const first=cell!==lastCell,id=++weatherRequest;lastCell=cell;lastWeather=now;
     if(first){weatherSample=undefined;setLocalWeather(null);render?.setLiveWeather();sim.setSurfaceGrip(1);}
-    void fetch('/api/ride-weather?cell='+encodeURIComponent(cell),{signal:abort.signal}).then(async r=>{
+    void fetch('/api/ride-weather?cell='+encodeURIComponent(cell),{cache:'no-store',signal:abort.signal}).then(async r=>{
       checkAccessResponse(r);if(!r.ok)throw Error('Weather unavailable');
       const sample=await r.json() as LiveWeather;
       if(sample.cellId!==cell||sample.source!=='Open-Meteo'||!Number.isFinite(sample.temperatureC))throw Error('Invalid weather response');

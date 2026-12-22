@@ -43,7 +43,7 @@ export default function BuildingsScreen(){
  }
  useEffect(()=>{
   const ac=new AbortController();setError('');let app:ReturnType<typeof cityScene>|undefined;
-  fetch('/api/buildings',{signal:ac.signal}).then(async r=>{if(!r.ok)throw Error('The building index did not load.');const m=await r.json();if(!validManifest(m))throw Error('The building index format is invalid.');if(ac.signal.aborted)return;setMeta(m);
+  fetch('/api/buildings',{cache:'no-store',signal:ac.signal}).then(async r=>{if(!r.ok)throw Error('The building index did not load.');const m=await r.json();if(!validManifest(m))throw Error('The building index format is invalid.');if(ac.signal.aborted)return;setMeta(m);
    if(!canvas.current||!flatCanvas.current)return;
    let flat=false;
    try{

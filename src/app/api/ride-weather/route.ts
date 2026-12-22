@@ -1,3 +1,4 @@
+import {protectedMapHeaders} from '../../../auth/protected-map-cache';
 import {insideCityLimit} from '../../../ride/city-limit';
 import {toGeo} from '../../../ride/world';
 import {BENGALURU_LATITUDE,BENGALURU_LONGITUDE} from '../../../ride/bengaluru-clock';
@@ -12,7 +13,7 @@ const TTL=10*MIN;
 const STALE=45*MIN;
 const MAX_ENTRIES=96;
 const MAX_PENDING=8;
-const HEADERS={'Cache-Control':'private, no-store, max-age=0','X-Robots-Tag':'noindex, nofollow, noarchive'};
+const HEADERS=protectedMapHeaders;
 const CURRENT='temperature_2m,cloud_cover,precipitation,rain,weather_code,wind_speed_10m,wind_direction_10m,visibility,relative_humidity_2m';
 type Entry={at:number;value:LiveWeather};
 const cache=new Map<string,Entry>();

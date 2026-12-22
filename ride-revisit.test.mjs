@@ -19,7 +19,8 @@ test('session tile retention limits both entries and estimated size; consume and
 test('revisiting a city area restores decoded roads, buildings and details without new requests',async()=>{
  const origin=[12.9716,77.5946],version='20261201-v2',calls=new Map();
  const native=globalThis.fetch;
- globalThis.fetch=async input=>{
+ globalThis.fetch=async (input,opts)=>{
+  assert.equal(opts?.cache,'no-store');
   const url=new URL(input,'https://ride.local');
   const tile=url.searchParams.get('tile');
   if(tile){const k=url.pathname+' '+tile;calls.set(k,(calls.get(k)??0)+1);}

@@ -56,7 +56,7 @@ export function flatScene(canvas:HTMLCanvasElement,m:Manifest,report:(s:Status)=
    if(loaded.has(id)||pending.has(id)||failed.has(id))continue;
    const c=new AbortController();pending.set(id,c);
    const timeout=setTimeout(()=>c.abort(),12500);
-   fetch('/api/buildings?tile='+encodeURIComponent(id),{signal:c.signal}).then(async r=>{
+   fetch('/api/buildings?tile='+encodeURIComponent(id),{cache:'no-store',signal:c.signal}).then(async r=>{
     if(!r.ok)throw Error('Unavailable tile');
     const tile=await r.json();
     if(disposed||!wanted.includes(id)||pending.get(id)!==c||c.signal.aborted)return;
