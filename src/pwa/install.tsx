@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
+import {memo,useEffect,useRef,useState} from 'react';
 import {usePathname} from 'next/navigation';
 
 import {observeInstallEvidence,type InstallPrompt} from './install-evidence';
@@ -29,7 +29,7 @@ async function postPush(action:string,subscription:PushSubscription){
  return response.json() as Promise<{active:boolean}>;
 }
 function keyBytes(key:string){const base=key.replace(/-/g,'+').replace(/_/g,'/');return Uint8Array.from(atob(base+'='.repeat((4-base.length%4)%4)),c=>c.charCodeAt(0))}
-export default function InstallApp(){
+function InstallApp({onDialogOpen}:{onDialogOpen?:()=>void}){
  const game=usePathname()==='/play';
  const [installed,setInstalled]=useState(false),[ready,setReady]=useState(false);
  const [platform,setPlatform]=useState<Platform>('desktop');
@@ -99,7 +99,7 @@ export default function InstallApp(){
  },[game,ready,installed]);
  function dismissInstall(){write(DISMISS,String(Date.now()));setOffer(false)}
  async function install(){
-  dismissInstall();
+  dismissInstall();onDialogOpen?.();
   const event=deferred.current;
   if(event){deferred.current=null;
    try{await event.prompt();if((await event.userChoice).outcome==='accepted')installEvidence.current?.complete();return}catch{}
@@ -139,8 +139,8 @@ export default function InstallApp(){
  if(installed){
   if(!pushSupported)return null;
   return <div className="app-install">
-   <button className="app-install-trigger" type="button" onClick={()=>notify.current?.showModal()} aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg><span>Notifications</span></button>
-   {notifyOffer&&!active&&<aside className="game-app-offer" aria-label="Ride reminders"><strong>Never miss your next ride</strong><p>Optional reminders, at most once a week when you’re away.</p><div><button type="button" className="primary" onClick={()=>{setNotifyOffer(false);notify.current?.showModal()}}>Enable reminders</button><button type="button" onClick={()=>{write(NOTIFY_DISMISS,String(Date.now()));setNotifyOffer(false)}}>Not now</button></div></aside>}
+   <button className="app-install-trigger" type="button" onClick={()=>{onDialogOpen?.();notify.current?.showModal();}} aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg><span>Notifications</span></button>
+   {notifyOffer&&!active&&<aside className="game-app-offer" aria-label="Ride reminders"><strong>Never miss your next ride</strong><p>Optional reminders, at most once a week when you’re away.</p><div><button type="button" className="primary" onClick={()=>{setNotifyOffer(false);onDialogOpen?.();notify.current?.showModal()}}>Enable reminders</button><button type="button" onClick={()=>{write(NOTIFY_DISMISS,String(Date.now()));setNotifyOffer(false)}}>Not now</button></div></aside>}
    <dialog ref={notify} className="app-install-help" aria-labelledby="game-notify-heading">
     <h2 id="game-notify-heading">Ride reminders</h2><p>Get occasional suggestions for places to explore, even when the game is closed. No more than one reminder a week, and no more than two until you return.</p>
     <p className="quiet">Only your browser’s notification subscription and last game visit are stored. No GPS or personal details.</p>
@@ -162,3 +162,5 @@ export default function InstallApp(){
   </dialog>
  </div>;
 }
+
+export default memo(InstallApp);
