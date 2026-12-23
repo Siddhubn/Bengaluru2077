@@ -13,7 +13,7 @@ export function detectRideDevice({platform='',userAgent='',touchPoints=0,primary
    :/windows|^win/.test(ua+' '+p)||/^win/.test(p)?'Windows':/mac|darwin/.test(ua+' '+p)?'macOS'
    :/linux/.test(ua+' '+p)?'Linux':'Unknown';
  const pocket=os==='Android'||os==='iOS'||os==='iPadOS';
- return {os,touch,primaryCoarse,compact:width<760||(height<520&&touch),
+ return {os,touch,primaryCoarse,compact:width<1050||(height<520&&touch),
   constrained:touch&&(pocket||primaryCoarse)&&((Number.isFinite(cores)&&cores!<=4)||(Number.isFinite(memory)&&memory!<=4))};
 }
 
