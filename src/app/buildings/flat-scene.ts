@@ -1,4 +1,5 @@
-import {checkAccessResponse,isAccessExpired} from '../../auth/client-access';
+import {isAccessExpired} from '../../auth/client-access';
+import {requestBuildingTile} from './tile-request';
 import type {Feature,Manifest,Status,View,Point} from './city-scene';
 const shades={tag:'#9adab9',levels:'#76aeb7',estimated:'#557783'};
 const border='#263e48', accent='#daffa9';
@@ -61,21 +62,21 @@ export function flatScene(canvas:HTMLCanvasElement,m:Manifest,report:(s:Status)=
    if(pending.size>=3)break;
    if(loaded.has(id)||pending.has(id)||failed.has(id))continue;
    const c=new AbortController();pending.set(id,c);
-   const timeout=setTimeout(()=>c.abort(),12500);
-   fetch('/api/buildings?tile='+encodeURIComponent(id),{cache:'no-store',signal:c.signal}).then(async r=>{
-    if(disposed||expired||c.signal.aborted)return;
-    checkAccessResponse(r);
-    if(!r.ok)throw Error('Unavailable tile');
-    const tile=await r.json();
-    if(disposed||expired||!wanted.includes(id)||pending.get(id)!==c||c.signal.aborted)return;
-    if(tile.id!==id||!Array.isArray(tile.buildings)||tile.buildings.length!==tileIndex.get(id)?.count)throw Error('Unexpected tile');
+   const current=()=>!disposed&&!expired&&!c.signal.aborted&&pending.get(id)===c&&wanted.includes(id);
+   requestBuildingTile(id,tileIndex.get(id)?.count,c.signal,12500).then(records=>{
+    if(!current())return;
     const geometries={tag:new Path2D(),levels:new Path2D(),estimated:new Path2D()};
-    const records:Feature[]=tile.buildings;
     for(const b of records)b.rings.forEach((r,i)=>ringPath(geometries[b.basis]??geometries.estimated,r,i>0));
     loaded.set(id,{records,geometries});invalidate();
-   }).catch(error=>{if(isAccessExpired(error)){expireAccess();return;}if(!disposed&&!expired&&wanted.includes(id))failed.add(id);}).finally(()=>{
-    clearTimeout(timeout);if(pending.get(id)===c)pending.delete(id);
-    if(!disposed){fetchTiles();status();}
+   }).catch(error=>{
+    // Cancellation for a prior view is not a failure of the current view.
+    // A genuine timeout or network error leaves the parent un-aborted.
+    if(!current())return;
+    if(isAccessExpired(error)){expireAccess();return;}
+    failed.add(id);
+   }).finally(()=>{
+    if(pending.get(id)===c)pending.delete(id);
+    if(!disposed&&!expired){fetchTiles();status();}
    });
   }
   status();
