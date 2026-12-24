@@ -55,66 +55,99 @@ export function sampleShot(time,{jump=false}={}){
  // Object3D looks down +Z, cameras down -Z.
  const facing=lookDummy.quaternion.clone().multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),Math.PI));
  const reveal=time<8?.12*ease(time/8):time<20?.12+.88*ease((time-8)/12):1;
- return {s,i,position,target,fov,facing,phase:reveal,xray:s.key==='xray'?Math.sin(Math.PI*src)**.65:0,transition:travelLens.has(s.key)?Math.sin(Math.PI*clamp((time-s.start)/3.2))**7:0};
+ return {s,i,position,target,fov,facing,phase:reveal,xray:s.key==='xray'?Math.sin(Math.PI*src)**.65:0,transition:!jump&&travelLens.has(s.key)?Math.sin(Math.PI*clamp((time-s.start)/3.2))**7:0};
 }
 
 const el=id=>document.getElementById(id);
 const timeLabel=x=>Math.floor(x/60)+':'+String(Math.floor(x%60)).padStart(2,'0');
 export function createCitySignal({camera,orbit,shared,request,ready,failed,retry,failureMessage=()=>'Sector unavailable',invalidate,reset,guard,overlay,canPlay,reduced=false}){
- let lastFailureMessage='',active=false,playing=false,time=0,last=0,paintAt=-1,lastChapter=-1,lastWaiting=false,jump=true,quiet=false,hidden=false,waiting=false,networkError=false;
+ let active=false,playing=false,time=0,last=null,paintAt=-1,lastChapter=-1,directChapter=-1,pending=null,quiet=false,hidden=false,waiting=false,networkError=false,waitingTitle='',lastFailureMessage='';
  const timeline=el('signal-time'), buttons=el('signal-chapters'), facts=el('signal-facts'), root=document.body;
  const labels=CHAPTERS.map((s,i)=>{
    const b=document.createElement('button');b.type='button';b.textContent=String(i+1).padStart(2,'0');b.title=s.title;b.setAttribute('aria-label',s.title);
    b.onclick=()=>seek(reduced?Math.min(s.end-1,s.start+5):s.start+.02);buttons.append(b);return b;
  });
+ const selectedTime=()=>pending?.time??time;
  const wanted=()=>{
-   const i=chapterAt(time);
-   return [...new Set([CHAPTERS[i].tile,'network',CHAPTERS[i-1]?.tile,CHAPTERS[i+1]?.tile].filter(Boolean))];
+   const i=chapterAt(selectedTime()),previous=lastChapter>=0?CHAPTERS[lastChapter].tile:null;
+   const ids=[...new Set([CHAPTERS[i].tile,'network',CHAPTERS[i-1]?.tile,CHAPTERS[i+1]?.tile].filter(Boolean))];
+   // Retain the prior displayed sector when it fits the existing four-tile
+   // film request budget; do not expand the working set on a distant seek.
+   if(previous&&ready(previous)&&ids.length<4&&!ids.includes(previous))ids.push(previous);
+   return ids;
  };
  function playbackState(){
-   const b=el('signal-play');b.textContent=reduced?(time>=DURATION?'Replay':'Next still'):playing?'Pause':time>=DURATION?'Replay':'Play';
+   const t=selectedTime(),b=el('signal-play');b.textContent=reduced?(t>=DURATION?'Replay':'Next still'):playing?'Pause':t>=DURATION?'Replay':'Play';
    b.setAttribute('aria-pressed',String(playing));
    el('signal-retry').hidden=!networkError;
-   el('signal-state').textContent=networkError?failureMessage():waiting?'Loading mapped sector':time>=DURATION?'Sequence complete':playing?'Live render':'Paused';
+   el('signal-state').textContent=networkError?failureMessage()+' · '+waitingTitle:waiting?'Loading mapped sector · '+waitingTitle:time>=DURATION?'Sequence complete':playing?'Live render':'Paused';
+ }
+ function showTime(t){
+   // Round down to the slider's hundredth-second step, never into an unready chapter.
+   const sliderTime=t===DURATION?DURATION:Math.min(CHAPTERS[chapterAt(t)].end-.01,Math.floor(t*100+1e-7)/100);
+   timeline.value=sliderTime.toFixed(2);timeline.setAttribute('aria-valuetext',timeLabel(t)+' · '+CHAPTERS[chapterAt(t)].title);
+   el('signal-clock').textContent=timeLabel(t)+' / '+timeLabel(DURATION);
+ }
+ function updateWaiting(chapter,wait){
+   const err=wait&&failed(chapter.tile),title=wait?chapter.title:'',message=err?failureMessage():'';
+   if(wait!==waiting||err!==networkError||title!==waitingTitle||message!==lastFailureMessage){
+     waiting=wait;networkError=err;waitingTitle=title;lastFailureMessage=message;playbackState();
+   }
+ }
+ function selectTime(t){
+   pending={time:clamp(t,0,DURATION),direct:true};
+   last=null;paintAt=-1;
+   if(pending.time>=DURATION)playing=false;
+   // A direct selection is visible on the timeline immediately, but the
+   // caption/camera continue to describe the last actual rendered frame.
+   showTime(pending.time);const chapter=CHAPTERS[chapterAt(pending.time)];
+   updateWaiting(chapter,!ready(chapter.tile));invalidate();playbackState();
  }
  function enter(play=true){
    if(!canPlay())return;
    active=true;root.dataset.signal='active';orbit.enabled=false;
-   if(time>=DURATION)time=0;
-   playing=play&&!reduced;last=0;jump=true;paintAt=-1;
+   const initial=time>=DURATION?0:time;
+   playing=play&&!reduced;lastChapter=-1;directChapter=-1;
    timeline.max=DURATION;overlay(true,reduced);
    document.querySelector('.signal-panel')?.focus({preventScroll:true});
-   playbackState();invalidate();
-   if(reduced)seek(time||5);
+   selectTime(reduced?(initial||5):initial);
  }
  function leave(){
    if(!active&&root.dataset.signal!=='ready')return;
-   active=false;playing=false;waiting=false;root.dataset.signal='explore';orbit.enabled=true;
+   active=false;playing=false;waiting=false;networkError=false;pending=null;last=null;root.dataset.signal='explore';orbit.enabled=true;
    camera.near=4;camera.fov=46;camera.updateProjectionMatrix();reset();
    overlay(false,false);invalidate();
    el('signal-open')?.focus({preventScroll:true});
  }
  function seek(t){
    if(!active)enter(false);
-   if(!active)return;
-   time=clamp(t,0,DURATION);last=0;paintAt=-1;jump=true;
-   if(time>=DURATION)playing=false;
-   invalidate();playbackState();
+   if(!active||!Number.isFinite(t))return;
+   selectTime(t);
  }
  function tick(now){
    if(!active)return null;
-   const i=chapterAt(time), chapter=CHAPTERS[i];
-   const wait=!ready(chapter.tile);
+   // Latch the candidate before asking for its sector. A boundary cannot
+   // advance either the playback clock or camera until that sector is ready.
+   if(!pending){
+     const next=playing&&last!==null?clamp(time+Math.min(.65,Math.max(0,now-last)),0,DURATION):time;
+     pending={time:next,direct:false};
+   }
+   const chapter=CHAPTERS[chapterAt(pending.time)];
    request(wanted());
-   const err=wait&&failed(chapter.tile);
-   const message=err?failureMessage():'';
-   if(lastWaiting!==wait||err!==networkError||message!==lastFailureMessage){lastWaiting=wait;waiting=wait;networkError=err;lastFailureMessage=message;playbackState();}
-   if(wait){last=now;return {active,waiting,failed:err,refresh:false};}
-   if(playing&&last)time=clamp(time+Math.min(.65,now-last),0,DURATION);
+   const wait=!ready(chapter.tile);updateWaiting(chapter,wait);
    last=now;
-   if(time>=DURATION&&playing){playing=false;playbackState();}
-   if(Math.abs(paintAt-time)<.001&&!jump)return {active,waiting:false,refresh:false};
-   const state=sampleShot(time,{jump:false});paintAt=time;jump=false;
+   if(wait)return {active,waiting:true,failed:networkError,refresh:false};
+   const next=pending;pending=null;
+   const before=chapterAt(time);time=next.time;
+   if(next.direct)directChapter=chapterAt(time);
+   else if(before!==chapterAt(time))directChapter=-1;
+   const ended=time>=DURATION&&playing;
+   if(ended)playing=false;
+   if(next.direct||ended)playbackState();
+   if(Math.abs(paintAt-time)<.001&&!next.direct)return {active,waiting:false,refresh:false};
+   // Explicit selection suppresses the incoming travel transition for the
+   // entire selected chapter; natural playback crossings retain it.
+   const state=sampleShot(time,{jump:directChapter===chapterAt(time)});paintAt=time;
    const {position,target,fov,facing,s,phase,xray,transition}=state;
    const adjusted=guard(position);
    camera.position.copy(adjusted);
@@ -137,14 +170,11 @@ export function createCitySignal({camera,orbit,shared,request,ready,failed,retry
    }
    const p=inverse(adjusted.x,adjusted.z), heading=(Math.atan2(target.x-adjusted.x,-(target.z-adjusted.z))*180/Math.PI+360)%360;
    facts.textContent=p.lat.toFixed(5)+'° N   '+p.lon.toFixed(5)+'° E   /   '+Math.round(adjusted.y)+' m AGL   /   '+Math.round(heading)+'°   /   '+Math.round(fov)+'° FOV';
-   timeline.value=time.toFixed(2);timeline.setAttribute('aria-valuetext',timeLabel(time)+' · '+s.title);
-   el('signal-clock').textContent=timeLabel(time)+' / '+timeLabel(DURATION);
+   showTime(time);
    root.style.setProperty('--signal-cut',String(quiet?0:transition*.11));
-   // A playing sequence may cross into the next chapter on this tick. Its
-   // existing playback behavior is unchanged, but do not export before the
-   // chosen chapter's mapped sector is available.
-   const exportWaiting=!ready(s.tile);
-   return {...state,active,waiting:false,exportWaiting,exportFailed:exportWaiting&&failed(s.tile),refresh:true};
+   // Only a ready sector reaches this frame; the renderer still owns the
+   // final export-ready signal after a successful draw.
+   return {...state,active,waiting:false,exportWaiting:false,exportFailed:false,refresh:true};
  }
  el('signal-watch').onclick=()=>enter(true);
  el('signal-open').onclick=()=>enter(true);
@@ -152,19 +182,20 @@ export function createCitySignal({camera,orbit,shared,request,ready,failed,retry
  el('signal-explore').onclick=leave;
  el('signal-play').onclick=()=>{
    if(!active){enter(true);return;}
-   if(time>=DURATION){seek(0);}
-   if(reduced){seek(Math.min(CHAPTERS[chapterAt(time)].end+.1,DURATION));return;}
-   playing=!playing;last=0;playbackState();
+   const t=selectedTime();
+   if(reduced){seek(t>=DURATION?0:Math.min(CHAPTERS[chapterAt(t)].end+.1,DURATION));return;}
+   if(t>=DURATION){seek(0);playing=true;playbackState();return;}
+   playing=!playing;last=null;playbackState();
  };
- el('signal-retry').onclick=()=>{retry(CHAPTERS[chapterAt(time)].tile);};
- el('signal-prev').onclick=()=>seek(CHAPTERS[Math.max(0,chapterAt(time)-1)].start+.02);
- el('signal-next').onclick=()=>seek(CHAPTERS[Math.min(CHAPTERS.length-1,chapterAt(time)+1)].start+.02);
+ el('signal-retry').onclick=()=>{retry(CHAPTERS[chapterAt(selectedTime())].tile);};
+ el('signal-prev').onclick=()=>seek(CHAPTERS[Math.max(0,chapterAt(selectedTime())-1)].start+.02);
+ el('signal-next').onclick=()=>seek(CHAPTERS[Math.min(CHAPTERS.length-1,chapterAt(selectedTime())+1)].start+.02);
  el('signal-replay').onclick=()=>{seek(0);playing=!reduced;playbackState();};
  timeline.oninput=e=>{playing=false;seek(Number(e.target.value));};
  el('signal-hud').onclick=()=>{hidden=!hidden;root.dataset.signalHud=hidden?'hidden':'visible';el('signal-hud').setAttribute('aria-pressed',String(hidden));};
  el('signal-clear').onclick=()=>{quiet=!quiet;paintAt=-1;el('signal-clear').setAttribute('aria-pressed',String(quiet));};
  el('signal-fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{el('signal-state').textContent='Fullscreen not available';}};
- document.addEventListener('visibilitychange',()=>{last=0;});
+ document.addEventListener('visibilitychange',()=>{last=null;});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active){e.preventDefault();leave();}});
- return {enter,leave,seek,tick,wanted,get active(){return active;},get time(){return time;},get playing(){return playing;}};
+ return {enter,leave,seek,tick,wanted,get active(){return active;},get time(){return time;},get selectedTime(){return selectedTime();},get playing(){return playing;}};
 }

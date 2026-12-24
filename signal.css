@@ -48,6 +48,7 @@ body[data-signal=active] .signal-panel{display:block}
 .signal-console{position:absolute;bottom:27px;left:50%;transform:translateX(-50%);width:min(950px,calc(100vw - 30px));padding:8px 10px;background:#08080bed;border:1px solid #565150;pointer-events:auto}
 .signal-track,.signal-buttons{display:flex;align-items:center;gap:6px}.signal-track{font:10px/1.2 ui-monospace,monospace;color:#cec5c0;white-space:nowrap;margin-bottom:6px}
 .signal-track input{flex:1;min-width:25px;accent-color:var(--signal-orange)}
+#signal-state{white-space:normal;overflow-wrap:anywhere;min-width:0;max-width:45%}#signal-clock,#signal-retry{flex:none}
 .signal-buttons{flex-wrap:wrap;min-width:0}.signal-buttons button{height:28px;white-space:nowrap;padding:0 7px}
 .signal-buttons button:hover,.signal-buttons [aria-pressed=true]{border-color:var(--signal-orange);color:#ffbf9c}
 .signal-buttons .sig-primary:hover,.signal-buttons .sig-primary[aria-pressed=true]{color:#21110b}

@@ -84,7 +84,7 @@ function expireAtlas(error){
   const film=signal?.active||(!documentIsExploring()&&embeddedExperience==='cinematic');
   const chosen=film?'cinematic':'explore';
   const search=film
-    ?new URLSearchParams({at:String(signal?.active?signal.time:resumeFilmTime??0)})
+    ?new URLSearchParams({at:String(signal?.active?signal.selectedTime:resumeFilmTime??0)})
     :orbit?new URL(getShare()).searchParams:q;
   accessController.abort();
   for(const job of busy.values())job.abort.abort();
@@ -827,7 +827,13 @@ function frame(){
   if(accessExpired||contextLost||renderFailed||document.hidden)return;
   const now=clock();if(now-last<.012)return;last=now;
   const cin=signal?.active?signal.tick(now):null;
-  if(cin?.waiting||cin?.exportWaiting){if(cin.failed||cin.exportFailed)imageExport.unavailable('Frame export unavailable. Retry the mapped sector.');else imageExport.loading('Waiting for the selected film sector to render…');}
+  if(cin?.waiting||cin?.exportWaiting){
+    if(cin.failed||cin.exportFailed)imageExport.unavailable('Frame export unavailable. Retry the mapped sector.');
+    else imageExport.loading('Waiting for the selected film sector to render…');
+    // Keep the composited last good frame untouched. In-flight tile loads
+    // can update scene resources, but no new visual frame is presented yet.
+    return;
+  }
   if(positionTween&&!cin){
     const q=T.MathUtils.clamp((now-positionTween.start)/positionTween.time,0,1),t=q*q*(3-2*q);
     orbit.target.lerpVectors(positionTween.from,positionTween.to,t);
