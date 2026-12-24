@@ -2,6 +2,7 @@ import type {RideBenchmark} from './ride-benchmark';
 import {AccessExpiredError,checkAccessResponse,isAccessExpired} from '../auth/client-access';
 import {recentTiles} from './recent-tiles';
 import {withRideDeadline,linkRideSignals,RIDE_REQUEST_TIMEOUT_MS} from './request-deadline';
+import {validDetailFeature,validBuildingFeature,validWaterRow} from './tile-validation';
 import {createRoadIndex,type RideWorld,type RideRoad,type RideShape,type RideLandmark,type RoadMatch,type WorldPoint,type WorldBounds,insideRideBounds} from './world';
 import type {Feature} from '../app/buildings/city-scene';
 import {isAboveGroundBuilding} from './building-location';
@@ -110,17 +111,23 @@ export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchma
   if(closed||accessExpired||waterIndex||waterPending||performance.now()<nextWater)return;
   waterPending=true;
   void streamJson<WaterMask>('/ride/open-water.json',shared.signal,'index.water').then(m=>{
-   if(m.version!==1||m.source.boundaryRelation!==7902476||m.source.license!=='ODbL-1.0'||m.source.sha256!=='0213bda88bc54b255f9861ae9201ab83f9d1df337157897fe2c2507f03ca3544'||
-      m.origin[0]!==index.origin[0]||m.origin[1]!==index.origin[1]||!Array.isArray(m.polygons)||m.polygons.length>4000)throw Error('Water mask provenance mismatch');
-   if(closed)return;
+   if(m.version!==1||m.source?.boundaryRelation!==7902476||m.source.license!=='ODbL-1.0'||m.source.sha256!=='0213bda88bc54b255f9861ae9201ab83f9d1df337157897fe2c2507f03ca3544'||
+      m.origin?.[0]!==index.origin[0]||m.origin[1]!==index.origin[1]||!Array.isArray(m.polygons)||m.polygons.length>4000||!m.polygons.every(validWaterRow))throw Error('Water mask provenance or geometry mismatch');
+   if(closed||accessExpired)return;
+   // Build the complete replacement privately. A malformed later polygon must
+   // never leave partially published water groups or duplicate them on retry.
+   const groups=new Map<string,WaterGroup>();
    const shapes=m.polygons.map((r,i)=>{
     const shape={id:i,kind:'water',rings:r.rings,sourceId:r.id};
-    const [x,z,u,v]=r.bbox,key=tileKey((x+u)/2,(z+v)/2,600),g=waterGroups.get(key);
+    const [x,z,u,v]=r.bbox,key=tileKey((x+u)/2,(z+v)/2,600),g=groups.get(key);
     if(g){g.shapes.push(shape);g.bounds=[Math.min(g.bounds[0],x),Math.min(g.bounds[1],z),Math.max(g.bounds[2],u),Math.max(g.bounds[3],v)];}
-    else waterGroups.set(key,{bounds:r.bbox.slice() as WorldBounds,shapes:[shape]});
+    else groups.set(key,{bounds:r.bbox.slice() as WorldBounds,shapes:[shape]});
     return shape;
    });
-   waterIndex=obstacleIndex(shapes);waterFailed=false;
+   const collision=obstacleIndex(shapes);
+   if(closed||accessExpired)return;
+   waterGroups.clear();for(const [id,group] of groups)waterGroups.set(id,group);
+   waterIndex=collision;waterFailed=false;
   }).catch(()=>{waterFailed=true;}).finally(()=>{waterPending=false;nextWater=performance.now()+7500;});
  }
  refreshWater();
@@ -223,12 +230,19 @@ export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchma
    const timer=setTimeout(()=>own.abort('timeout'),12000);
    const p=kind==='r'?getRoad(id,own.signal):kind==='d'?streamJson<DetailTile>('/api/ride-street-detail?tile='+id,own.signal,'detail').then(r=>{
     const started=benchmark?performance.now():0;
-    if(r.version!==1||r.id!==id||!Array.isArray(r.features)||r.features.length>20000)throw Error('Invalid street detail tile');
-    if(!own.signal.aborted&&!closed){details.set(id,r);detailBlocks.set(id,r.features.filter(f=>['median','guard_rail','jersey_barrier','bollard'].includes(f.kind)));detailWalk.set(id,walkingSurfaceIndex([],[],r.features));benchmark?.sample('detail.decodeIndex',performance.now()-started);}
+    if(r.version!==1||r.id!==id||!Array.isArray(r.features)||r.features.length>20000||!r.features.every(validDetailFeature))throw Error('Invalid street detail tile');
+    if(!own.signal.aborted&&!closed&&!accessExpired){
+     // Stage all derived data before marking the tile loaded. Any exception
+     // leaves all three maps unchanged so the normal cooldown/retry works.
+     const blocks=r.features.filter(f=>['median','guard_rail','jersey_barrier','bollard'].includes(f.kind));
+     const walk=walkingSurfaceIndex([],[],r.features);
+     detailBlocks.set(id,blocks);detailWalk.set(id,walk);details.set(id,r);
+     benchmark?.sample('detail.decodeIndex',performance.now()-started);
+    }
    }):streamJson<{id:string;buildings:Feature[]}>('/api/buildings?tile='+id,own.signal,'buildings').then(r=>{
     const started=benchmark?performance.now():0;
-    if(r.id!==id||!Array.isArray(r.buildings)||r.buildings.length>25000)throw Error('Invalid building tile');
-    if(!own.signal.aborted&&!closed){
+    if(r.id!==id||!Array.isArray(r.buildings)||r.buildings.length>25000||!r.buildings.every(validBuildingFeature))throw Error('Invalid building tile');
+    if(!own.signal.aborted&&!closed&&!accessExpired){
      const features=r.buildings.filter(isAboveGroundBuilding);
      buildings.set(id,{id,bounds:tileBox(id,1200),features,collision:obstacleIndex(features.map(rideMetroBuildingCollider))});benchmark?.sample('buildings.decodeIndex',performance.now()-started);
     }
