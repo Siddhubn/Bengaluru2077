@@ -2,7 +2,7 @@ import {checkAtlasAccess,isAtlasAccessExpired,atlasAccessHref} from './atlas-acc
 import * as T from 'three';
 import {OrbitControls} from './OrbitControls.js';
 import {ORIGIN,project,inverse,distance,polygonArea,inside} from './geo.js';
-import {workerClient} from './tile-store.js?v=nav2';
+import {GeometryWorkerError,workerClient} from './tile-store.js?v=nav2';
 import {material,modes,palette,shared,palettes} from './shaders.js?v=nav2';
 import {parseCoordinates, measurePath, measurePolygon, measurementGeoJSON, discoverNearby} from './twin-analysis.js';
 import {createSectorPanel} from './twin-sector-panel.js';
@@ -318,7 +318,9 @@ async function load(tile,priority='auto'){
   }catch(error){
     if(expireAtlas(error)||abort.signal.aborted||accessExpired)return;
     tileErrors.set(tile.id,Date.now()+12000);
-    if(tile.id===waitingFor||!cache.size){
+    if(error instanceof GeometryWorkerError){
+      status((cache.size?'Existing map remains usable. ':'')+'Map geometry worker unavailable. Retry or reload the atlas.');
+    }else if(tile.id===waitingFor||!cache.size){
       status(cache.size?'Detail unavailable for '+tile.label+'. Existing map remains usable.':'Map data could not load. Retry to restore the map.');
     }
     $('retry').hidden=false;
@@ -797,6 +799,19 @@ function guardCamera(p){
  }
  return v;
 }
+function retryGeometry(){
+  if(accessExpired)return false;
+  if(!build.unavailable())return true;
+  if(!build.restart()){
+    status((cache.size?'Existing map remains usable. ':'')+'Map geometry worker unavailable. Reload the atlas to retry.');
+    $('retry').hidden=false;
+    return false;
+  }
+  // The failed generation may have left errors for multiple concurrent tiles.
+  tileErrors.clear();
+  $('retry').hidden=true;
+  return true;
+}
 function signalRequest(ids){
  if(accessExpired)return;
  const allowed=new Set(ids);allowed.add(central.id);
@@ -1025,7 +1040,9 @@ async function start(){
   ground.position.y=-.5;ground.visible=!cutawayInput?.checked;scene.add(ground);setupScenario();
   cutawayInput?.addEventListener('change',()=>{ground.visible=Boolean(signal?.active)||!cutawayInput.checked;lastMove=clock();});
   signal=createCitySignal({camera,orbit,shared,request:signalRequest,ready:id=>cache.has(id)||(!atlas.tiles.some(t=>t.id===id)&&cache.has(central.id)),
-    failed:id=>tileErrors.has(id)&&!cache.has(id),retry:id=>{tileErrors.delete(id);signalRequest([id]);},
+    failed:id=>(build?.unavailable()||tileErrors.has(id))&&!cache.has(id),
+    failureMessage:()=>build?.unavailable()?'Geometry worker unavailable. Retry tile or reload the atlas.':'Sector unavailable',
+    retry:id=>{if(!retryGeometry())return;tileErrors.delete(id);signalRequest([id]);},
     invalidate:()=>{lastMove=clock();imageExport.loading('Waiting for the selected view to render…');},guard:guardCamera,canPlay:()=>!!firstFrame&&!contextLost,
     reset:()=>{setMode(mode);camera.position.y=Math.max(camera.position.y,65);orbit.target.y=0;},
     overlay:(enabled,quiet)=>{ground.visible=enabled||!cutawayInput?.checked;positionTween=null;touring=null;selected.key=null;shared.uSelected.value=-1;
@@ -1085,7 +1102,7 @@ async function start(){
   on('measure-kind','change',updateMeasure);on('measure-undo','click',()=>{measured.pop();updateMeasure();});
   on('measure-export','click',exportMeasurement);
   on('retry','click',()=>{
-    if(accessExpired)return;
+    if(!retryGeometry())return;
     tileErrors.clear();$('retry').hidden=true;
     if(!cache.size)imageExport.loading('Retrying the first mapped sector…');
     if(!cache.size)void load(firstLoadTile??central,'high');

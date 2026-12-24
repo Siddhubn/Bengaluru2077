@@ -60,8 +60,8 @@ export function sampleShot(time,{jump=false}={}){
 
 const el=id=>document.getElementById(id);
 const timeLabel=x=>Math.floor(x/60)+':'+String(Math.floor(x%60)).padStart(2,'0');
-export function createCitySignal({camera,orbit,shared,request,ready,failed,retry,invalidate,reset,guard,overlay,canPlay,reduced=false}){
- let active=false,playing=false,time=0,last=0,paintAt=-1,lastChapter=-1,lastWaiting=false,jump=true,quiet=false,hidden=false,waiting=false,networkError=false;
+export function createCitySignal({camera,orbit,shared,request,ready,failed,retry,failureMessage=()=>'Sector unavailable',invalidate,reset,guard,overlay,canPlay,reduced=false}){
+ let lastFailureMessage='',active=false,playing=false,time=0,last=0,paintAt=-1,lastChapter=-1,lastWaiting=false,jump=true,quiet=false,hidden=false,waiting=false,networkError=false;
  const timeline=el('signal-time'), buttons=el('signal-chapters'), facts=el('signal-facts'), root=document.body;
  const labels=CHAPTERS.map((s,i)=>{
    const b=document.createElement('button');b.type='button';b.textContent=String(i+1).padStart(2,'0');b.title=s.title;b.setAttribute('aria-label',s.title);
@@ -75,7 +75,7 @@ export function createCitySignal({camera,orbit,shared,request,ready,failed,retry
    const b=el('signal-play');b.textContent=reduced?(time>=DURATION?'Replay':'Next still'):playing?'Pause':time>=DURATION?'Replay':'Play';
    b.setAttribute('aria-pressed',String(playing));
    el('signal-retry').hidden=!networkError;
-   el('signal-state').textContent=networkError?'Sector unavailable':waiting?'Loading mapped sector':time>=DURATION?'Sequence complete':playing?'Live render':'Paused';
+   el('signal-state').textContent=networkError?failureMessage():waiting?'Loading mapped sector':time>=DURATION?'Sequence complete':playing?'Live render':'Paused';
  }
  function enter(play=true){
    if(!canPlay())return;
@@ -107,7 +107,8 @@ export function createCitySignal({camera,orbit,shared,request,ready,failed,retry
    const wait=!ready(chapter.tile);
    request(wanted());
    const err=wait&&failed(chapter.tile);
-   if(lastWaiting!==wait||err!==networkError){lastWaiting=wait;waiting=wait;networkError=err;playbackState();}
+   const message=err?failureMessage():'';
+   if(lastWaiting!==wait||err!==networkError||message!==lastFailureMessage){lastWaiting=wait;waiting=wait;networkError=err;lastFailureMessage=message;playbackState();}
    if(wait){last=now;return {active,waiting,failed:err,refresh:false};}
    if(playing&&last)time=clamp(time+Math.min(.65,now-last),0,DURATION);
    last=now;
