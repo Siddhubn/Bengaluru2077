@@ -174,3 +174,5 @@ body:has(.ride)>.top nav a[href='/play']{color:#d0f58a;border-bottom:2px solid #
    exposes a real, tappable cancel control above the paused drive controls. */
 .ride .ride-boundary[data-actionable=true]{pointer-events:auto;z-index:7;max-width:min(86%,360px);display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px}
 .ride .ride-boundary[data-actionable=true] button{pointer-events:auto;min-height:44px;padding:5px 10px!important;touch-action:manipulation}
+
+.ride .sector-tag .bmtc-data-status{display:block;color:var(--hud-muted);font-size:.62rem;line-height:1.2;margin-top:.25rem}

@@ -55,7 +55,7 @@ test('nearby layer uses bounded instancing, valid yaw, and no DOM signs headless
 });
 
 import {readFileSync as read} from 'node:fs';
-import {createCityStream,eglBusStop,readySpawn} from './src/ride/city-stream.ts';
+import {createCityStream,eglBusStop,hudsonBusStop,readySpawn} from './src/ride/city-stream.ts';
 import {fitStopShelter,mappedShelterKind} from './src/ride/bmtc-stop-placement.ts';
 import {streetLife} from './src/ride/street-life.ts';
 import {GET as roads} from './src/app/api/ride-city/route.ts';
@@ -78,7 +78,7 @@ test('real EGL plates produce three road-facing shelters with simulated traffic 
   '/ride/bmtc.json':()=>readData('public/ride/bmtc.json')};
  const native=globalThis.fetch,abort=new AbortController();
  globalThis.fetch=async p=>{const u=new URL(p,'http://test');return routes[u.pathname](new Request(u));};
- let stream,life;
+ let stream,life,recovery;
  try{
   stream=await createCityStream(abort.signal);
   const spot=await readySpawn(stream,eglBusStop);
@@ -102,5 +102,35 @@ test('real EGL plates produce three road-facing shelters with simulated traffic 
   assert.equal(mappedShelterKind('n2405375288'),'open-steel');
   assert.equal(mappedShelterKind('n2406537323'),'pole');
   assert.equal(mappedShelterKind('unknown'),'pole');
- }finally{life?.dispose();stream?.dispose();abort.abort();globalThis.fetch=native;}
+  const expectedBerths=life.busBerths;
+  life.dispose();life=undefined;
+  // Same real city and source: a transient failure must not suppress
+  // ordinary traffic or require recreating the street-life instance.
+  let attempts=0,now=0;
+  routes['/ride/bmtc.json']=()=>++attempts===1?new Response(null,{status:503}):readData('public/ride/bmtc.json');
+  recovery=streetLife(stream,()=>0,{now:()=>now});
+  recovery.draw(spot.x,spot.z,0,8,true);
+  for(let i=0;i<40&&recovery.busData!=='retrying';i++)await new Promise(r=>setTimeout(r,10));
+  assert.equal(recovery.busData,'retrying');
+  const [ambient,,,,,missing]=recovery.draw(spot.x,spot.z,0,8,true);
+  assert.ok(ambient>0);assert.equal(missing,0);
+  now=1999;recovery.draw(spot.x,spot.z,0,8,false);assert.equal(attempts,1);
+  now=2000;recovery.draw(spot.x,spot.z,0,8,false);
+  for(let i=0;i<40&&recovery.busData!=='ready';i++)await new Promise(r=>setTimeout(r,10));
+  assert.equal(recovery.busData,'ready');assert.equal(attempts,2);
+  const [,,,,,restored,,restoredShelters]=recovery.draw(spot.x,spot.z,0,8,false);
+  assert.equal(restored,3);assert.equal(restoredShelters,3);
+  assert.equal(recovery.busBerths,expectedBerths);
+  assert.equal(recovery.group.getObjectByName('irr-cantilever BMTC shell')?.count,3);
+  now=60_000;recovery.draw(spot.x,spot.z,0,8,true);assert.equal(attempts,2);
+  const hudson=await readySpawn(stream,hudsonBusStop);
+  for(let i=0;i<80;i++){
+   stream.update(hudson.x,hudson.z,0,0,true);
+   if(stream.buildingCoverage(hudson.x,hudson.z)==='loaded'&&stream.waterCoverage()==='loaded'&&stream.details.size)break;
+   await new Promise(r=>setTimeout(r,18));
+  }
+  recovery.draw(hudson.x,hudson.z,0,8,true);
+  assert.ok(recovery.busBerths>0,'recovered data must supply actual boarding berths at Hudson Circle');
+  assert.equal(attempts,2);
+ }finally{recovery?.dispose();life?.dispose();stream?.dispose();abort.abort();globalThis.fetch=native;}
 });
