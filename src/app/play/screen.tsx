@@ -312,7 +312,17 @@ export default function RideScreen(){
     }
     if(action==='spawn'){
      const spot=data.landmarks.find(s=>s.id===value);if(!spot)return;benchmarkEpoch++;
-     const recover=(land:typeof spawn)=>{spawn=land;reentryStart=land.id;areaTracker.reset();setPlaces(land.id);sim.recover(land);snap=true;clear();updateRoute();c.focus({preventScroll:true});};
+     const recover=(land:typeof spawn)=>{
+      const moved=sim.tryRelocate(land);
+      if(!moved.ok){
+       reentryStart=spawn.id;clear();
+       setStartError(moved.reason==='loading'||moved.reason==='unavailable'
+        ?'This start is not ready. Your ride is still here. Try again or choose another start.'
+        :'This start is currently blocked. Your ride is still here. Try again or choose another start.');
+       c.focus({preventScroll:true});return;
+      }
+      spawn=land;reentryStart=land.id;areaTracker.reset();setPlaces(land.id);setStartError('');snap=true;clear();updateRoute();c.focus({preventScroll:true});
+     };
      if(!city){recover(spot);return;}
      const request=++jump;jumpController?.abort();const controller=jumpController=new AbortController();
      reentryStart=spot.id;loadingStart=true;clear();setStartError('');setPose(p=>({...p,tiles:'spawning'}));c.focus({preventScroll:true});

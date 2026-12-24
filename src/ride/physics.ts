@@ -7,6 +7,7 @@ export type BikeMovementContact={blockedBy:RideBlockReason|null;normal?:readonly
 export type BikePreset = 'arcade' | 'balanced' | 'simulation' | 'assisted';
 export type BikeInput = { throttle: number; brake: number; steer: number; reverse?: number; brakeThenReverse?:boolean };
 export type BikeSpawn = { x: number; z: number; heading: number };
+export type RideRelocation = {ok:true;pose:BikePose}|{ok:false;pose:BikePose;reason:RideBlockReason|'invalid-spawn'|'disposed'};
 export type BikeObstacle = { x: number; z: number; width: number; depth: number; height: number; heading?: number };
 export type BikePose = BikeSpawn & {
   y: number; speed: number; lean: number; steer: number; wheelAngle: number; frontWheelAngle: number;
@@ -129,6 +130,18 @@ export async function createMotorcycle(options: BikeOptions) {
 
   let prev = sample();
   let next = prev;
+
+  /** A user-selected start is a transaction: reject without altering either
+   * the current pose or the stored recovery origin. Regular recovery keeps
+   * its legacy reset semantics. */
+  function tryRelocate(newSpawn:BikeSpawn):RideRelocation {
+    if(disposed)return {ok:false,pose:next,reason:'disposed'};
+    if(![newSpawn.x,newSpawn.z,newSpawn.heading].every(Number.isFinite))return {ok:false,pose:next,reason:'invalid-spawn'};
+    const {blockedBy}=contactAt(newSpawn.x,newSpawn.z);
+    if(blockedBy)return {ok:false,pose:next,reason:blockedBy};
+    spawn={...newSpawn};
+    return {ok:true,pose:settle(spawn)};
+  }
 
   function recover(newSpawn?: BikeSpawn): BikePose {
     if (disposed) return next;
@@ -391,7 +404,7 @@ export async function createMotorcycle(options: BikeOptions) {
   }
 
   return {
-    update, recover, recoverHere, clearBrakeReverseHold:()=>{brakeReverseHold=0;},
+    update, recover, tryRelocate, recoverHere, clearBrakeReverseHold:()=>{brakeReverseHold=0;},
     getState: () => next,
     setPreset: (name: BikePreset) => { if (Object.prototype.hasOwnProperty.call(presets, name)) preset = name; },
     setSurfaceGrip: (coefficient: number) => { if (Number.isFinite(coefficient)) surfaceGrip = clamp(coefficient, 0.35, 1); },

@@ -344,3 +344,31 @@ test('no-crash contacts with actual solids skip the expensive impact probes',asy
   assert.ok(reads<1500,'blocked contact does not scan for crash normals each fixed step');
  });
 });
+
+test('a rejected location change preserves the current moving pose and stored recovery origin',async()=>{
+ const bike=await createMotorcycle({spawn,movementContactAt:(x)=>({blockedBy:x>50?'building':null})});
+ try{
+  const before=run(bike,2,accelerate);
+  assert.ok(before.z < -1 && before.speed>0);
+  const rejected=bike.tryRelocate({x:100,z:10,heading:1});
+  assert.equal(rejected.ok,false);assert.equal(rejected.reason,'building');
+  assert.deepEqual(rejected.pose,before);assert.deepEqual(bike.getState(),before);
+  const invalid=bike.tryRelocate({x:NaN,z:1,heading:0});
+  assert.equal(invalid.ok,false);assert.equal(invalid.reason,'invalid-spawn');assert.deepEqual(bike.getState(),before);
+  const allowed=bike.tryRelocate({x:12,z:8,heading:Math.PI/2});
+  assert.equal(allowed.ok,true);assert.equal(allowed.pose.x,12);assert.equal(allowed.pose.z,8);assert.equal(allowed.pose.speed,0);
+  run(bike,1,accelerate);
+  assert.equal(bike.tryRelocate({x:100,z:10,heading:0}).ok,false);
+  const previous=bike.recover();assert.equal(previous.x,12);assert.equal(previous.z,8);
+ }finally{bike.dispose();}
+});
+test('relocation rejection exposes each dynamic contact reason without modifying the pose',async()=>{
+ let reason=null;const bike=await createMotorcycle({spawn,movementContactAt:(x)=>({blockedBy:x>10?reason:null})});
+ try{
+  for(const block of ['loading','unavailable','traffic','divider','rail-guard','city-limit']){
+   reason=block;const before=bike.getState();const result=bike.tryRelocate({x:20,z:0,heading:0});
+   assert.equal(result.ok,false);assert.equal(result.reason,block);assert.deepEqual(bike.getState(),before);
+  }
+  reason=null;assert.equal(bike.tryRelocate({x:20,z:0,heading:0}).ok,true);
+ }finally{bike.dispose();}
+});
