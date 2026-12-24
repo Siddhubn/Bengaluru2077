@@ -8,6 +8,12 @@ export function cityRideContact(city:CityStream,x:number,z:number,y?:number,traf
  const surface=city.citySurfaceAt(x,z,y);
  const height=surface?.height??y??0,ground=!surface?.grade&&Math.abs(height)<=.48;
  const recoveryLayer=surface?surface.grade?.road.level??0:undefined;
+ // Ground detail is not a deck collider, and below-ground rides do not
+ // collide with buildings. Missing relevant data is a soft boundary, never
+ // treated as empty space (or as a crash-worthy solid obstacle).
+ const coverage=[ground?city.detailCoverage(x,z):'loaded',height>-.85?city.buildingCoverage(x,z):'loaded'];
+ if(coverage.includes('retry'))return {blockedBy:'unavailable',recoveryLayer};
+ if(coverage.includes('loading'))return {blockedBy:'loading',recoveryLayer};
  if(ground&&city.contactDetail(x,z,0,true))return {blockedBy:'divider',recoveryLayer};
  if(ground&&city.contactMetro(x,z))return {blockedBy:'metro-support',recoveryLayer};
  if(flyoverSupport?.(x,z,height))return {blockedBy:'road-support',recoveryLayer};
