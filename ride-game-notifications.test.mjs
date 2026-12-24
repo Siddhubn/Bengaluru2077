@@ -104,7 +104,7 @@ test('not before three idle days, no more than weekly, no more than two while aw
 test('subscription capacity, bounded cron batches and separate strong scheduler secret',()=>{
  const state={};
  for(let i=0;i<MAX_SUBSCRIPTIONS;i++)changeSubscription(state,'enable',fixture('https://fcm.googleapis.com/fcm/send/test'+i),now);
- assert.throws(()=>changeSubscription(state,'enable',fixture('https://fcm.googleapis.com/fcm/send/over'),now));
+ assert.deepEqual(changeSubscription(state,'enable',fixture('https://fcm.googleapis.com/fcm/send/over'),now),{active:false,changed:false,capacity:true});
  const existing=fixture('https://fcm.googleapis.com/fcm/send/test0');
  assert.equal(changeSubscription(state,'enable',existing,now+DAY).changed,true);
  assert.equal(Object.keys(state).length,MAX_SUBSCRIPTIONS);

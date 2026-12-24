@@ -3,7 +3,8 @@ import {memo,useEffect,useRef,useState} from 'react';
 import {usePathname} from 'next/navigation';
 
 import {observeInstallEvidence,type InstallPrompt} from './install-evidence';
-import {postPush,readPendingReminders,turnOffReminders,type PendingReminder} from './reminder-opt-out';
+import {isReminderCapacity,REMINDER_CAPACITY_MESSAGE} from './reminder-capacity';
+import {postPush,readPendingReminders,turnOffReminders,discardCapacitySubscription,type PendingReminder} from './reminder-opt-out';
 type Platform='ios'|'android'|'mac'|'desktop';
 const INSTALLED='namooru-game-installed-v1', DISMISS='namooru-install-dismissed-v1', NOTIFY_DISMISS='namooru-notify-dismissed-v1', HEARTBEAT='namooru-push-heartbeat-v1', OPT_OUT='namooru-push-opt-out-v1', CLEANUP='namooru-push-cleanup-v1', LOCAL_PENDING='namooru-push-local-pending-v1';
 const DAY=86400000;
@@ -180,6 +181,7 @@ function InstallApp({onDialogChange,blocked=false}:{onDialogChange?:(open:boolea
  async function enable(){
   if(cleanupRequired||!supportsPush()||!begin())return;
   setMessage('');setNotifyOffer(false);write(NOTIFY_DISMISS,String(Date.now()));
+  let capacityCleanupPending=false;
   try{
    // Invocation stays inside the user's click, as iOS and other browsers require.
    permissionPrompt.current=true;syncOwnership();
@@ -194,11 +196,22 @@ function InstallApp({onDialogChange,blocked=false}:{onDialogChange?:(open:boolea
    const reg=await waitForWorker();
    let sub=await reg.pushManager.getSubscription();
    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(publicKey)});
-   try{if(!(await postPush('enable',sub.toJSON())).active)throw Error('Enable not confirmed')}catch(error){await sub.unsubscribe().catch(()=>{});throw error}
+   try{if(!(await postPush('enable',sub.toJSON())).active)throw Error('Enable not confirmed')}
+   catch(error){
+    if(isReminderCapacity(error)){
+     // Server explicitly declined this enrollment. Do not let a retained
+     // browser subscription or stale heartbeat appear as an active reminder.
+     optedOut.current=true;write(OPT_OUT,'1');write(HEARTBEAT,'0');write(LOCAL_PENDING,'1');
+     const localOff=await discardCapacitySubscription(reg.pushManager,sub);
+     if(localOff)forget(LOCAL_PENDING);
+     capacityCleanupPending=!localOff;setCleanupRequired(!localOff);
+    }else await sub.unsubscribe().catch(()=>{});
+    throw error;
+   }
    optedOut.current=false;forget(OPT_OUT);setActive(true);write(HEARTBEAT,String(Date.now()));setMessage('Ride reminders enabled. At most one a week, only when you have been away.');
    // A single confirmation, explicitly triggered by enabling notifications.
    await reg.showNotification('namooru-RCB · You’re set',{body:'Your next ride awaits. Reminders are on, and you can turn them off anytime.',icon:'/pwa/icon-192.png',tag:'namooru-notification-confirm',data:{url:'/play'}}).catch(()=>{});
-  }catch{setActive(false);setMessage('Reminders could not be enabled. Try again later.')}
+  }catch(error){setActive(false);setMessage(isReminderCapacity(error)?REMINDER_CAPACITY_MESSAGE+(capacityCleanupPending?' Local cleanup needs another attempt.':''):'Reminders could not be enabled. Try again later.')}
   finally{finish()}
  }
  async function disable(){
@@ -224,7 +237,7 @@ function InstallApp({onDialogChange,blocked=false}:{onDialogChange?:(open:boolea
    {notifyOffer&&!active&&<aside className="game-app-offer" aria-label="Ride reminders"><strong>Never miss your next ride</strong><p>Optional reminders, at most once a week when you’re away.</p><div><button type="button" className="primary" onClick={e=>{setNotifyOffer(false);openNotifications(e.currentTarget)}}>Enable reminders</button><button type="button" onClick={()=>{write(NOTIFY_DISMISS,String(Date.now()));setNotifyOffer(false)}}>Not now</button></div></aside>}
    <dialog ref={notify} onClose={e=>{if(!e.currentTarget.open)finishPopup('notify');}} className="app-install-help" aria-labelledby="game-notify-heading">
     <h2 id="game-notify-heading">Ride reminders</h2><p>Get occasional suggestions for places to explore, even when the game is closed. No more than one reminder a week, and no more than two until you return.</p>
-    <p className="quiet">Only your browser’s notification subscription and last game visit are stored. No GPS or personal details.</p>
+    <p className="quiet">Reminders are optional; the ride works without them. Only your browser’s notification subscription and last game visit are stored. No GPS or personal details.</p>
     {cleanupRequired?<button type="button" className="primary" disabled={busy} onClick={()=>void disable()}>{busy?'Please wait…':'Retry opt-out'}</button>:permission==='denied'?<p>Notifications are blocked. To enable them, open your browser or device notification settings.</p>:<button type="button" className="primary" disabled={busy} onClick={()=>void(active?disable():enable())}>{busy?'Please wait…':active?'Turn off reminders':'Enable notifications'}</button>}
     {message&&<p role="status">{message}</p>}<form method="dialog"><button type="submit">Done</button></form>
    </dialog>

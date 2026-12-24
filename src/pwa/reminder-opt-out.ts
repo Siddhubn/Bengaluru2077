@@ -1,11 +1,18 @@
 import {withRideDeadline} from '../ride/request-deadline';
+import {REMINDER_CAPACITY_CODE,ReminderCapacityError} from './reminder-capacity';
 
 export type PendingReminder=PushSubscriptionJSON & {endpoint:string;keys:{p256dh:string;auth:string}};
 const bounded=<T>(run:(signal:AbortSignal)=>Promise<T>,timeoutMs=8000)=>withRideDeadline(new AbortController().signal,run,timeoutMs);
 export async function postPush(action:string,subscription:PushSubscriptionJSON,timeoutMs=8000){
  return bounded(async signal=>{
   const response=await fetch('/api/game-notifications',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,subscription}),signal});
-  if(!response.ok)throw Error('Notification service unavailable');
+  if(!response.ok){
+   if(action==='enable'&&response.status===409){
+    const rejected=await response.json().catch(()=>null) as {code?:unknown}|null;
+    if(rejected?.code===REMINDER_CAPACITY_CODE)throw new ReminderCapacityError();
+   }
+   throw Error('Notification service unavailable');
+  }
   const body=await response.json() as {active?:unknown};
   if(typeof body.active!=='boolean')throw Error('Invalid notification status');
   return {active:body.active};
@@ -23,6 +30,14 @@ export function readPendingReminders(value:string|null):PendingReminder[]{
  catch{return [];}
 }
 type Manager=Pick<PushManager,'getSubscription'>;
+/** A confirmed capacity rejection never created a server registration.
+ * Remove the exact local subscription and confirm the browser state within
+ * a deadline; a hanging/rejected unsubscribe is not reported as success. */
+export async function discardCapacitySubscription(manager:Manager,sub:PushSubscription,timeoutMs=8000){
+ try{await bounded(()=>sub.unsubscribe(),timeoutMs);}catch{/* verify separately */}
+ try{return (await bounded(()=>manager.getSubscription(),timeoutMs))===null;}catch{return false;}
+}
+
 type Options={timeoutMs?:number;post?:(sub:PendingReminder)=>Promise<{active:boolean}>};
 /** Capture exact cleanup credentials before unsubscribing, then perform local
  * and server operations independently. A failed remote request must not
