@@ -3,8 +3,9 @@ import {memo,useEffect,useRef,useState} from 'react';
 import {usePathname} from 'next/navigation';
 
 import {observeInstallEvidence,type InstallPrompt} from './install-evidence';
+import {postPush,readPendingReminders,turnOffReminders,type PendingReminder} from './reminder-opt-out';
 type Platform='ios'|'android'|'mac'|'desktop';
-const INSTALLED='namooru-game-installed-v1', DISMISS='namooru-install-dismissed-v1', NOTIFY_DISMISS='namooru-notify-dismissed-v1', HEARTBEAT='namooru-push-heartbeat-v1';
+const INSTALLED='namooru-game-installed-v1', DISMISS='namooru-install-dismissed-v1', NOTIFY_DISMISS='namooru-notify-dismissed-v1', HEARTBEAT='namooru-push-heartbeat-v1', OPT_OUT='namooru-push-opt-out-v1', CLEANUP='namooru-push-cleanup-v1', LOCAL_PENDING='namooru-push-local-pending-v1';
 const DAY=86400000;
 const read=(key:string)=>{try{return localStorage.getItem(key)}catch{return null}};
 const write=(key:string,value:string)=>{try{localStorage.setItem(key,value)}catch{}};
@@ -23,11 +24,6 @@ function installedMode(){
 }
 function supportsPush(){return window.isSecureContext&&'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window}
 async function waitForWorker(){return Promise.race([navigator.serviceWorker.ready,new Promise<never>((_,reject)=>setTimeout(()=>reject(Error('Worker unavailable')),15000))])}
-async function postPush(action:string,subscription:PushSubscription){
- const response=await fetch('/api/game-notifications',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,subscription:subscription.toJSON()})});
- if(!response.ok)throw Error('Notification service unavailable');
- return response.json() as Promise<{active:boolean}>;
-}
 function keyBytes(key:string){const base=key.replace(/-/g,'+').replace(/_/g,'/');return Uint8Array.from(atob(base+'='.repeat((4-base.length%4)%4)),c=>c.charCodeAt(0))}
 function InstallApp({onDialogOpen}:{onDialogOpen?:()=>void}){
  const game=usePathname()==='/play';
@@ -36,7 +32,16 @@ function InstallApp({onDialogOpen}:{onDialogOpen?:()=>void}){
  const [offer,setOffer]=useState(false),[notifyOffer,setNotifyOffer]=useState(false);
  const [pushSupported,setPushSupported]=useState(false),[active,setActive]=useState(false);
  const [permission,setPermission]=useState<NotificationPermission>('default');
- const [message,setMessage]=useState(''),[busy,setBusy]=useState(false);
+ const [message,setMessage]=useState(''),[busy,setBusy]=useState(false),[cleanupRequired,setCleanupRequired]=useState(false);
+ const operation=useRef(0),working=useRef(false),optedOut=useRef(false),pendingCleanup=useRef<PendingReminder[]>([]);
+ function saveCleanup(value:PendingReminder[]){
+  pendingCleanup.current=value;
+  // Retain only the exact credentials needed by the existing disable API,
+  // until it confirms cleanup. The payload is never logged or sent elsewhere.
+  if(value.length)write(CLEANUP,JSON.stringify(value));else forget(CLEANUP);
+ }
+ function begin(){if(working.current)return false;working.current=true;operation.current++;setBusy(true);return true;}
+ function finish(){working.current=false;setBusy(false);}
  const deferred=useRef<InstallPrompt|null>(null),help=useRef<HTMLDialogElement>(null),notify=useRef<HTMLDialogElement>(null);
  const installEvidence=useRef<ReturnType<typeof observeInstallEvidence>|null>(null);
  useEffect(()=>{
@@ -70,25 +75,37 @@ function InstallApp({onDialogOpen}:{onDialogOpen?:()=>void}){
   if(!installed||!supportsPush())return;
   setPushSupported(true);setPermission(Notification.permission);
   let cancelled=false,checking=false;
+  pendingCleanup.current=readPendingReminders(read(CLEANUP));
+  optedOut.current=read(OPT_OUT)==='1'||pendingCleanup.current.length>0;
+  setCleanupRequired(pendingCleanup.current.length>0||read(LOCAL_PENDING)==='1');
   // A resumed installed window counts as a return, not just a fresh page load.
   // Refresh the existing subscription only, never create one in the background.
   async function refresh(){
-   if(checking||cancelled||document.visibilityState==='hidden')return;
-   checking=true;
+   if(checking||cancelled||working.current||document.visibilityState==='hidden')return;
+   checking=true;const revision=operation.current;
+   const stale=()=>cancelled||working.current||operation.current!==revision;
    try{
     const reg=await waitForWorker(),sub=await reg.pushManager.getSubscription();
-    if(cancelled)return;
+    if(stale())return;
     setPermission(Notification.permission);
+    if(optedOut.current||read(OPT_OUT)==='1'){
+     setActive(false);setNotifyOffer(false);
+     if(!sub)forget(LOCAL_PENDING);else write(LOCAL_PENDING,'1');
+     const pending=!!sub||pendingCleanup.current.length>0;
+     setCleanupRequired(pending);
+     if(pending)setMessage(sub?'Reminder opt-out needs another attempt.':'Reminders are off on this device. Server cleanup is pending.');
+     return;
+    }
     if(Notification.permission==='granted'&&sub){
      if(!later(HEARTBEAT,1)){
-      const status=await postPush('visit',sub);if(cancelled)return;
+      const status=await postPush('visit',sub.toJSON());if(stale()||optedOut.current||read(OPT_OUT)==='1')return;
       setActive(status.active);if(status.active)write(HEARTBEAT,String(Date.now()));
      }else setActive(true);
     }else {
      setActive(false);
      if(Notification.permission==='default'&&!later(NOTIFY_DISMISS,30))setNotifyOffer(true);
     }
-   }catch{if(!cancelled)setMessage('Could not check reminders. You can try again in Notifications.')}
+   }catch{if(!stale())setMessage('Could not check reminders. You can try again in Notifications.')}
    finally{checking=false}
   }
   void refresh();
@@ -107,8 +124,8 @@ function InstallApp({onDialogOpen}:{onDialogOpen?:()=>void}){
   if(!help.current?.open)help.current?.showModal();
  }
  async function enable(){
-  if(busy||!supportsPush())return;
-  setBusy(true);setMessage('');setNotifyOffer(false);write(NOTIFY_DISMISS,String(Date.now()));
+  if(cleanupRequired||!supportsPush()||!begin())return;
+  setMessage('');setNotifyOffer(false);write(NOTIFY_DISMISS,String(Date.now()));
   try{
    // Invocation stays inside the user's click, as iOS and other browsers require.
    const decision=await Notification.requestPermission();setPermission(decision);
@@ -119,21 +136,27 @@ function InstallApp({onDialogOpen}:{onDialogOpen?:()=>void}){
    const reg=await waitForWorker();
    let sub=await reg.pushManager.getSubscription();
    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(publicKey)});
-   try{await postPush('enable',sub)}catch(error){await sub.unsubscribe().catch(()=>{});throw error}
-   setActive(true);write(HEARTBEAT,String(Date.now()));setMessage('Ride reminders enabled. At most one a week, only when you have been away.');
+   try{if(!(await postPush('enable',sub.toJSON())).active)throw Error('Enable not confirmed')}catch(error){await sub.unsubscribe().catch(()=>{});throw error}
+   optedOut.current=false;forget(OPT_OUT);setActive(true);write(HEARTBEAT,String(Date.now()));setMessage('Ride reminders enabled. At most one a week, only when you have been away.');
    // A single confirmation, explicitly triggered by enabling notifications.
    await reg.showNotification('namooru-RCB · You’re set',{body:'Your next ride awaits. Reminders are on, and you can turn them off anytime.',icon:'/pwa/icon-192.png',tag:'namooru-notification-confirm',data:{url:'/play'}}).catch(()=>{});
   }catch{setActive(false);setMessage('Reminders could not be enabled. Try again later.')}
-  finally{setBusy(false)}
+  finally{finish()}
  }
  async function disable(){
-  if(busy)return;setBusy(true);setMessage('');
+  if(!begin())return;
+  optedOut.current=true;write(OPT_OUT,'1');write(LOCAL_PENDING,'1');write(HEARTBEAT,'0');write(NOTIFY_DISMISS,String(Date.now()));
+  setNotifyOffer(false);setMessage('');setCleanupRequired(true);
   try{
-   const reg=await waitForWorker(),sub=await reg.pushManager.getSubscription();
-   if(sub){await postPush('disable',sub).catch(()=>{});await sub.unsubscribe()}
-   setActive(false);write(HEARTBEAT,'0');write(NOTIFY_DISMISS,String(Date.now()));setMessage('Ride reminders are off.');
-  }catch{setMessage('Could not turn reminders off. Revoke notification permission in device settings.')}
-  finally{setBusy(false)}
+   const reg=await waitForWorker();
+   const result=await turnOffReminders(reg.pushManager,pendingCleanup.current,saveCleanup);
+   if(result.localOff)forget(LOCAL_PENDING);
+   setActive(!result.localOff);setCleanupRequired(!result.localOff||result.cleanup.length>0);
+   if(!result.localOff)setMessage('Could not confirm reminders are off on this device. Retry opt-out or revoke notification permission in device settings.');
+   else if(result.cleanup.length)setMessage('Reminders are off on this device. Server cleanup is pending. Retry cleanup when connected.');
+   else setMessage('Ride reminders are off.');
+  }catch{setMessage('Could not confirm reminders are off. Retry opt-out or revoke notification permission in device settings.')}
+  finally{finish()}
  }
  if(!game||!ready)return null;
  if(installed){
@@ -144,7 +167,7 @@ function InstallApp({onDialogOpen}:{onDialogOpen?:()=>void}){
    <dialog ref={notify} className="app-install-help" aria-labelledby="game-notify-heading">
     <h2 id="game-notify-heading">Ride reminders</h2><p>Get occasional suggestions for places to explore, even when the game is closed. No more than one reminder a week, and no more than two until you return.</p>
     <p className="quiet">Only your browser’s notification subscription and last game visit are stored. No GPS or personal details.</p>
-    {permission==='denied'?<p>Notifications are blocked. To enable them, open your browser or device notification settings.</p>:<button type="button" className="primary" disabled={busy} onClick={()=>void(active?disable():enable())}>{busy?'Please wait…':active?'Turn off reminders':'Enable notifications'}</button>}
+    {cleanupRequired?<button type="button" className="primary" disabled={busy} onClick={()=>void disable()}>{busy?'Please wait…':'Retry opt-out'}</button>:permission==='denied'?<p>Notifications are blocked. To enable them, open your browser or device notification settings.</p>:<button type="button" className="primary" disabled={busy} onClick={()=>void(active?disable():enable())}>{busy?'Please wait…':active?'Turn off reminders':'Enable notifications'}</button>}
     {message&&<p role="status">{message}</p>}<form method="dialog"><button type="submit">Done</button></form>
    </dialog>
   </div>
