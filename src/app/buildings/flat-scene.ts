@@ -1,3 +1,4 @@
+import {checkAccessResponse,isAccessExpired} from '../../auth/client-access';
 import type {Feature,Manifest,Status,View,Point} from './city-scene';
 const shades={tag:'#9adab9',levels:'#76aeb7',estimated:'#557783'};
 const border='#263e48', accent='#daffa9';
@@ -10,7 +11,7 @@ function contained(r:Point[],x:number,z:number) {
  }
  return hit;
 }
-export function flatScene(canvas:HTMLCanvasElement,m:Manifest,report:(s:Status)=>void,pick:(v:Feature|null)=>void){
+export function flatScene(canvas:HTMLCanvasElement,m:Manifest,report:(s:Status)=>void,pick:(v:Feature|null)=>void,onAccessExpired?:()=>void){
  const context=canvas.getContext('2d');if(!context)throw Error('Canvas is unavailable');
  const ctx=context;
  const tileIndex=new Map(m.tiles.filter(t=>tileId.test(t.id)).map(t=>[t.id,t]));
@@ -27,7 +28,7 @@ export function flatScene(canvas:HTMLCanvasElement,m:Manifest,report:(s:Status)=
  }
  for(const p of m.boundary??[])ringPath(outline,p);
  for(const t of index){const x=t.p[0]*m.tileSize,z=t.p[1]*m.tileSize;grid.rect(x,z,m.tileSize,m.tileSize);}
- let view:View={x:0,z:0,span:2650,flat:true},selected:Feature|null=null,wanted:string[]=[],overview=false,disposed=false,raf=0,last='',w=1,h=1;
+ let view:View={x:0,z:0,span:2650,flat:true},selected:Feature|null=null,wanted:string[]=[],overview=false,disposed=false,expired=false,raf=0,last='',w=1,h=1;
  function draw(){
   raf=0;if(disposed)return;
   const d=Math.min(devicePixelRatio??1,1.5),s=h/Math.max(1,view.span);
@@ -49,30 +50,37 @@ export function flatScene(canvas:HTMLCanvasElement,m:Manifest,report:(s:Status)=
   const s={shown:[...loaded.values()].reduce((n,b)=>n+b.records.length,0),loading:pending.size,failed:failed.size,overview};
   const key=JSON.stringify(s);if(key!==last){last=key;report(s);}
  }
+ function expireAccess(){
+  if(disposed||expired)return;
+  expired=true;for(const c of pending.values())c.abort();pending.clear();
+  failed.clear();onAccessExpired?.();status();
+ }
  function fetchTiles(){
-  if(disposed)return;
+  if(disposed||expired)return;
   for(const id of wanted){
    if(pending.size>=3)break;
    if(loaded.has(id)||pending.has(id)||failed.has(id))continue;
    const c=new AbortController();pending.set(id,c);
    const timeout=setTimeout(()=>c.abort(),12500);
    fetch('/api/buildings?tile='+encodeURIComponent(id),{cache:'no-store',signal:c.signal}).then(async r=>{
+    if(disposed||expired||c.signal.aborted)return;
+    checkAccessResponse(r);
     if(!r.ok)throw Error('Unavailable tile');
     const tile=await r.json();
-    if(disposed||!wanted.includes(id)||pending.get(id)!==c||c.signal.aborted)return;
+    if(disposed||expired||!wanted.includes(id)||pending.get(id)!==c||c.signal.aborted)return;
     if(tile.id!==id||!Array.isArray(tile.buildings)||tile.buildings.length!==tileIndex.get(id)?.count)throw Error('Unexpected tile');
     const geometries={tag:new Path2D(),levels:new Path2D(),estimated:new Path2D()};
     const records:Feature[]=tile.buildings;
     for(const b of records)b.rings.forEach((r,i)=>ringPath(geometries[b.basis]??geometries.estimated,r,i>0));
     loaded.set(id,{records,geometries});invalidate();
-   }).catch(()=>{if(!disposed&&wanted.includes(id))failed.add(id);}).finally(()=>{
+   }).catch(error=>{if(isAccessExpired(error)){expireAccess();return;}if(!disposed&&!expired&&wanted.includes(id))failed.add(id);}).finally(()=>{
     clearTimeout(timeout);if(pending.get(id)===c)pending.delete(id);
     if(!disposed){fetchTiles();status();}
    });
   }
   status();
  }
- function viewTo(v:View){
+ function viewTo(v:View){if(disposed||expired)return;
   view=v;overview=v.span>7200;
   const range=Math.min(v.span*.65,m.tileSize*1.85)+m.tileSize*.73;
   wanted=overview?[]:index.map(t=>({id:t.id,d:Math.hypot((t.p[0]+.5)*m.tileSize-v.x,(t.p[1]+.5)*m.tileSize-v.z)})).filter(t=>t.d<=range).sort((a,b)=>a.d-b.d).slice(0,12).map(t=>t.id);
@@ -97,7 +105,7 @@ export function flatScene(canvas:HTMLCanvasElement,m:Manifest,report:(s:Status)=
   }
   selected=found;pick(found);invalidate();
  }
- function retry(){failed.clear();fetchTiles();}
+ function retry(){if(disposed||expired)return;failed.clear();fetchTiles();}
  function destroy(){disposed=true;cancelAnimationFrame(raf);obs.disconnect();for(const c of pending.values())c.abort();pending.clear();loaded.clear();}
  return {viewTo,click,clear,retry,destroy};
 }

@@ -1,6 +1,8 @@
 'use client';
 import {useEffect,useRef,useState,type PointerEvent,type KeyboardEvent,type FormEvent} from 'react';
 import {flatScene} from './flat-scene';
+import {checkAccessResponse,isAccessExpired} from '../../auth/client-access';
+import {buildingsAccessHref,parseBuildingsView} from './access-view';
 import {cityScene,validManifest,type Manifest,type View,type Status,type Feature,type Point} from './city-scene';
 
 const start:View={x:0,z:0,span:2650,flat:false};
@@ -24,7 +26,8 @@ function inside(ring:Point[],x:number,z:number){
 export default function BuildingsScreen(){
  const canvas=useRef<HTMLCanvasElement>(null),flatCanvas=useRef<HTMLCanvasElement>(null),engine=useRef<ReturnType<typeof cityScene>|null>(null);
  const [meta,setMeta]=useState<Manifest|null>(null),[error,setError]=useState(''),[attempt,retry]=useState(0);
- const [fallback,setFallback]=useState(false);
+ const [fallback,setFallback]=useState(false),[renewal,setRenewal]=useState('');
+ const expiredRef=useRef(false);
  const [view,setView]=useState<View>(start),[status,setStatus]=useState<Status>({shown:0,loading:0,failed:0,overview:false});
  const [chosen,choose]=useState<Feature|null>(null),[message,setMessage]=useState(''),[location,setLocation]=useState('');
  const vref=useRef(view),pointers=useRef(new Map<number,{x:number;y:number}>()),drag=useRef(0);
@@ -34,6 +37,7 @@ export default function BuildingsScreen(){
   return x>=w&&x<=e&&z>=n&&z<=s&&(!m.boundary?.length||m.boundary.some(r=>inside(r,x,z)));
  }
  function change(next:View,clear=true){
+  if(expiredRef.current)return;
   const b=meta?.bounds;
   if(b){next={...next,x:Math.max(b[0],Math.min(b[2],next.x)),z:Math.max(b[1],Math.min(b[3],next.z)),span:Math.max(320,Math.min(Math.max(b[2]-b[0],b[3]-b[1])*2.5,next.span))};}
   else next={...next,span:Math.max(320,Math.min(45000,next.span))};
@@ -42,26 +46,39 @@ export default function BuildingsScreen(){
   engine.current?.viewTo(next);
  }
  useEffect(()=>{
-  const ac=new AbortController();setError('');let app:ReturnType<typeof cityScene>|undefined;
-  fetch('/api/buildings',{cache:'no-store',signal:ac.signal}).then(async r=>{if(!r.ok)throw Error('The building index did not load.');const m=await r.json();if(!validManifest(m))throw Error('The building index format is invalid.');if(ac.signal.aborted)return;setMeta(m);
+  const ac=new AbortController();setError('');expiredRef.current=false;setRenewal('');let app:ReturnType<typeof cityScene>|undefined;
+  let manifest:Manifest|undefined;
+  function expire(){
+   if(ac.signal.aborted||expiredRef.current)return;
+   expiredRef.current=true;ac.abort();pointers.current.clear();choose(null);setError('');
+   const v=vref.current,loc=manifest?toLatLon(manifest.origin,v.x,v.z):undefined;
+   setRenewal(buildingsAccessHref(window.location.search,loc?{lat:loc[0],lon:loc[1],span:v.span,flat:v.flat}:undefined));
+  }
+  fetch('/api/buildings',{cache:'no-store',signal:ac.signal}).then(async r=>{checkAccessResponse(r);if(!r.ok)throw Error('The building index did not load.');const m=await r.json();if(!validManifest(m))throw Error('The building index format is invalid.');if(ac.signal.aborted)return;manifest=m;setMeta(m);
    if(!canvas.current||!flatCanvas.current)return;
    let flat=false;
    try{
     if(!canvas.current.getContext('webgl2'))throw Error('WebGL is unavailable');
-    app=cityScene(canvas.current,m,setStatus,choose);
+    app=cityScene(canvas.current,m,setStatus,choose,expire);
    }catch{
-    app=flatScene(flatCanvas.current,m,setStatus,choose);
+    app=flatScene(flatCanvas.current,m,setStatus,choose,expire);
     flat=true;
    }
    setFallback(flat);
    if(flat){vref.current={...vref.current,flat:true};setView(vref.current);}
-   const p=new URLSearchParams(window.location.search),lat=p.get('lat'),lon=p.get('lon');
-   if(lat&&lon){
-    const c=toWorld(m.origin,Number(lat),Number(lon));
-    if(permitted(m,c.x,c.z)){vref.current={...start,...c,flat};setView(vref.current);}
+   const requested=parseBuildingsView(window.location.search);
+   if(requested){
+    const c=toWorld(m.origin,requested.lat,requested.lon);
+    const [w,n,e,s]=m.bounds;
+    // Existing location links must be within the city. A renewed camera may
+    // have been panned to the bounding rectangle outside the polygon.
+    if(permitted(m,c.x,c.z)||(requested.span!==undefined&&c.x>=w-.15&&c.x<=e+.15&&c.z>=n-.15&&c.z<=s+.15)){
+     const span=Math.max(320,Math.min(Math.max(e-w,s-n)*2.5,requested.span??start.span));
+     vref.current={x:Math.max(w,Math.min(e,c.x)),z:Math.max(n,Math.min(s,c.z)),span,flat:flat||!!requested.flat};setView(vref.current);
+    }
    }
    engine.current=app;app.viewTo(vref.current);
-  }).catch(e=>{if(!ac.signal.aborted)setError(e instanceof Error?e.message:'The building index did not load.');});
+  }).catch(e=>{if(isAccessExpired(e)){expire();return;}if(!ac.signal.aborted)setError(e instanceof Error?e.message:'The building index did not load.');});
   return()=>{ac.abort();app?.destroy();engine.current=null;};
  },[attempt]);
  useEffect(()=>{
@@ -79,7 +96,7 @@ export default function BuildingsScreen(){
  function submit(e:FormEvent){e.preventDefault();const match=/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(location);jump(match?Number(match[1]):NaN,match?Number(match[2]):NaN);}
  function overview(){if(meta){const [w,n,e,s]=meta.bounds,c=fallback?flatCanvas.current:canvas.current,a=(c?.clientWidth??700)/Math.max(1,c?.clientHeight??430);change({...vref.current,x:(w+e)/2,z:(n+s)/2,span:1.08*Math.max(s-n,(e-w)/Math.max(.4,a)),flat:true});}}
  const zoom=(ratio:number)=>change({...vref.current,span:vref.current.span*ratio});
- function onKey(e:KeyboardEvent<HTMLCanvasElement>){
+ function onKey(e:KeyboardEvent<HTMLCanvasElement>){if(expiredRef.current)return;
   const q=vref.current,d=q.span*.12;
   switch(e.key){
    case 'ArrowLeft':change({...q,x:q.x-d});break;case 'ArrowRight':change({...q,x:q.x+d});break;
@@ -89,13 +106,13 @@ export default function BuildingsScreen(){
    case 'Escape':engine.current?.clear();break;default:return;
   }e.preventDefault();
  }
- function down(e:PointerEvent<HTMLCanvasElement>){if(e.pointerType==='mouse'&&e.button!==0)return;if(!pointers.current.size)drag.current=0;e.currentTarget.setPointerCapture(e.pointerId);pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});}
- function move(e:PointerEvent<HTMLCanvasElement>){const old=pointers.current.get(e.pointerId);if(!old)return;const all=pointers.current,next={x:e.clientX,y:e.clientY},other=[...all].find(([id])=>id!==e.pointerId)?.[1];all.set(e.pointerId,next);const q=vref.current,k=q.span/Math.max(1,e.currentTarget.clientHeight);
+ function down(e:PointerEvent<HTMLCanvasElement>){if(expiredRef.current)return;if(e.pointerType==='mouse'&&e.button!==0)return;if(!pointers.current.size)drag.current=0;e.currentTarget.setPointerCapture(e.pointerId);pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});}
+ function move(e:PointerEvent<HTMLCanvasElement>){if(expiredRef.current)return;const old=pointers.current.get(e.pointerId);if(!old)return;const all=pointers.current,next={x:e.clientX,y:e.clientY},other=[...all].find(([id])=>id!==e.pointerId)?.[1];all.set(e.pointerId,next);const q=vref.current,k=q.span/Math.max(1,e.currentTarget.clientHeight);
   const dx=next.x-old.x,dy=next.y-old.y;drag.current+=Math.abs(dx)+Math.abs(dy);
   if(other){const d=Math.hypot(old.x-other.x,old.y-other.y),nd=Math.hypot(next.x-other.x,next.y-other.y);if(d>10&&nd>10)zoom(d/nd);return;}
   if(drag.current>3)change({...q,x:q.x-dx*k,z:q.z-dy*k*(q.flat?1:1.17)});
  }
- function up(e:PointerEvent<HTMLCanvasElement>){const has=pointers.current.has(e.pointerId);pointers.current.delete(e.pointerId);if(has&&!pointers.current.size&&drag.current<7&&e.type==='pointerup')engine.current?.click(e.clientX,e.clientY);}
+ function up(e:PointerEvent<HTMLCanvasElement>){if(expiredRef.current)return;const has=pointers.current.has(e.pointerId);pointers.current.delete(e.pointerId);if(has&&!pointers.current.size&&drag.current<7&&e.type==='pointerup')engine.current?.click(e.clientX,e.clientY);}
  const latlon=meta?toLatLon(meta.origin,view.x,view.z):null;
  const parts=meta?.buildingParts??0,total=meta?meta.outlineCount??Math.max(0,meta.count-parts):null;
  const areas=meta?landmarks.filter(([,lat,lon])=>{const p=toWorld(meta.origin,lat,lon);return permitted(meta,p.x,p.z);}):[];
@@ -104,19 +121,20 @@ export default function BuildingsScreen(){
   <div className="cb-stats"><div><span>Building outlines</span><strong>{total===null?'…':fmt(total)}</strong></div><div><span>Additional mapped parts</span><strong>{meta?fmt(parts):'…'}</strong></div><div><span>Map tiles</span><strong>{meta?fmt(meta.tiles.length):'…'}</strong></div><div className="cb-area"><span>Coverage boundary</span><strong>{meta?.region??'Loading dataset'}</strong></div></div>
   <section className="cb-workspace" aria-label="Bengaluru building explorer">
    <div className="cb-tools">
-    <label htmlFor="cb-jump">Jump to an area</label><select id="cb-jump" disabled={!meta} value="" onChange={e=>{const p=areas.find(([name])=>name===e.target.value);if(p)jump(p[1],p[2]);}}><option value="" disabled>Choose an area</option>{areas.map(([name])=><option key={name}>{name}</option>)}</select>
-    <form onSubmit={submit}><label htmlFor="cb-geo">Coordinates</label><input id="cb-geo" placeholder="12.9716, 77.5946" value={location} onChange={e=>setLocation(e.target.value)} disabled={!meta}/><button disabled={!meta}>Go</button></form>
-    <div className="cb-switch"><button onClick={overview} disabled={!meta}>City overview</button>{!fallback&&<button type="button" onClick={()=>change({...vref.current,flat:!vref.current.flat})} aria-pressed={view.flat} disabled={!meta}>{view.flat?'Switch to 3D':'Top-down view'}</button>}</div>
+    <label htmlFor="cb-jump">Jump to an area</label><select id="cb-jump" disabled={!meta||!!renewal} value="" onChange={e=>{const p=areas.find(([name])=>name===e.target.value);if(p)jump(p[1],p[2]);}}><option value="" disabled>Choose an area</option>{areas.map(([name])=><option key={name}>{name}</option>)}</select>
+    <form onSubmit={submit}><label htmlFor="cb-geo">Coordinates</label><input id="cb-geo" placeholder="12.9716, 77.5946" value={location} onChange={e=>setLocation(e.target.value)} disabled={!meta||!!renewal}/><button disabled={!meta||!!renewal}>Go</button></form>
+    <div className="cb-switch"><button onClick={overview} disabled={!meta||!!renewal}>City overview</button>{!fallback&&<button type="button" onClick={()=>change({...vref.current,flat:!vref.current.flat})} aria-pressed={view.flat} disabled={!meta||!!renewal}>{view.flat?'Switch to 3D':'Top-down view'}</button>}</div>
    </div>
    {message&&<p className="cb-message" role="status">{message}</p>}
    <div className="cb-stage">
     <canvas hidden={fallback} ref={canvas} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onKeyDown={onKey} tabIndex={0} aria-label="Interactive city building map" aria-describedby="cb-map-help"/>
     <canvas hidden={!fallback} ref={flatCanvas} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onKeyDown={onKey} tabIndex={0} aria-label="Interactive 2D city building map" aria-describedby="cb-map-help"/>
     <div className="cb-hud" aria-hidden="true"><span><b>↑</b> NORTH{fallback?' · 2D MAP':''}</span><span>{latlon?`${latlon[0].toFixed(4)}, ${latlon[1].toFixed(4)}`:'—'}</span></div>
-    <div className="cb-zoom"><button type="button" aria-label="Zoom in" disabled={!meta} onClick={()=>zoom(.75)}>+</button><button type="button" aria-label="Zoom out" disabled={!meta} onClick={()=>zoom(1.33)}>−</button></div>
-    <div className="cb-current" role="status">{error?'Map unavailable':!meta?'Loading Bengaluru…':status.overview?'City overview · zoom in for buildings':status.loading?`Loading nearby buildings… · ${fmt(status.shown)} drawn`:`${fmt(status.shown)} building outlines and parts drawn nearby`}</div>
-    {(error||status.failed>0)&&<div className="cb-retry"><p>{error||'Some nearby tiles did not load.'}</p><button onClick={()=>error?retry(n=>n+1):engine.current?.retry()}>Try again</button></div>}
-    {chosen&&<aside className="cb-inspector" aria-label="Selected building"><div><span>{chosen.part?'BUILDING PART':'BUILDING OUTLINE'}</span><button type="button" aria-label="Clear selected building" onClick={()=>engine.current?.clear()}>×</button></div><h2>{chosen.n||`OpenStreetMap ${chosen.type} ${chosen.id}`}</h2><p>{Math.round(chosen.h*10)/10} m · {labels[chosen.basis]??'Estimated height'}</p>{chosen.roof&&<p>Mapped roof: {chosen.roof}</p>}{chosen.material&&<p>Mapped material: {chosen.material}</p>}<a href={'https://www.openstreetmap.org/'+chosen.type+'/'+chosen.id} target="_blank" rel="noreferrer">Open source geometry ↗</a></aside>}
+    <div className="cb-zoom"><button type="button" aria-label="Zoom in" disabled={!meta||!!renewal} onClick={()=>zoom(.75)}>+</button><button type="button" aria-label="Zoom out" disabled={!meta||!!renewal} onClick={()=>zoom(1.33)}>−</button></div>
+    <div className="cb-current" role="status">{renewal?'Map paused · access expired':error?'Map unavailable':!meta?'Loading Bengaluru…':status.overview?'City overview · zoom in for buildings':status.loading?`Loading nearby buildings… · ${fmt(status.shown)} drawn`:`${fmt(status.shown)} building outlines and parts drawn nearby`}</div>
+    {renewal&&<div className="cb-retry" role="alert"><p>Map access expired. Re-enter the passcode to return to this view.</p><a className="cb-link" href={renewal}>Re-enter passcode</a></div>}
+    {!renewal&&(error||status.failed>0)&&<div className="cb-retry"><p>{error||'Some nearby tiles did not load.'}</p><button onClick={()=>error?retry(n=>n+1):engine.current?.retry()}>Try again</button></div>}
+    {!renewal&&chosen&&<aside className="cb-inspector" aria-label="Selected building"><div><span>{chosen.part?'BUILDING PART':'BUILDING OUTLINE'}</span><button type="button" aria-label="Clear selected building" onClick={()=>engine.current?.clear()}>×</button></div><h2>{chosen.n||`OpenStreetMap ${chosen.type} ${chosen.id}`}</h2><p>{Math.round(chosen.h*10)/10} m · {labels[chosen.basis]??'Estimated height'}</p>{chosen.roof&&<p>Mapped roof: {chosen.roof}</p>}{chosen.material&&<p>Mapped material: {chosen.material}</p>}<a href={'https://www.openstreetmap.org/'+chosen.type+'/'+chosen.id} target="_blank" rel="noreferrer">Open source geometry ↗</a></aside>}
    </div>
    <div className="cb-legend"><div aria-label="Height provenance"><span><i className="tag"/> Mapped height tag</span><span><i className="levels"/> Inferred from floors</span><span><i className="estimated"/> Estimated</span></div><p id="cb-map-help">Drag or use arrows · Scroll, pinch, or use +/− to zoom · Select a building or press Enter to inspect the center</p><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></div>
   </section>
