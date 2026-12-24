@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""Bounded functional tests of the production build, on a disposable gated localhost.
+No real notification or weather provider calls, credentials or production traffic.
+A browser without WebGL must show the documented fallback, not claim a 3D pass.
+"""
+import argparse
+import base64
+import hashlib
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import tempfile
+import time
+from urllib.error import URLError
+from urllib.parse import quote, urlsplit, parse_qs
+from urllib.request import urlopen
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+TIMEOUT = 75_000
+
+
+def b64(data):
+    return base64.urlsafe_b64encode(data).decode().rstrip('=')
+
+
+def start_server():
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+    base = f'http://127.0.0.1:{port}'
+    code = secrets.token_hex(18)
+    salt = secrets.token_bytes(24)
+    verifier = hashlib.scrypt(code.encode(), salt=salt, n=32768, r=8, p=1,
+                              dklen=32, maxmem=96 * 1024 * 1024)
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(('RIDE_ACCESS_', 'GAME_PUSH_', 'BLOB_', 'VERCEL'))
+           and k not in {'CRON_SECRET', 'RIDE_BENCHMARK_PASSCODE'}}
+    env.update(RIDE_ACCESS_REQUIRED='1', RIDE_ACCESS_VERIFIER=f'{b64(salt)}.{b64(verifier)}',
+               RIDE_ACCESS_SIGNING_KEY=b64(secrets.token_bytes(32)), NODE_ENV='production')
+    log = tempfile.TemporaryFile()
+    server = subprocess.Popen(['node', 'node_modules/next/dist/bin/next', 'start',
+                               '--hostname', '127.0.0.1', '--port', str(port)],
+                              cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
+    try:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and server.poll() is None:
+            try:
+                with urlopen(base + '/access', timeout=1) as r:
+                    if r.status == 200:
+                        return server, log, base, code
+            except (URLError, TimeoutError):
+                time.sleep(.2)
+        raise RuntimeError('Production fixture server did not become ready')
+    except BaseException:
+        stop_server(server, log)
+        raise
+
+
+def stop_server(server, log):
+    server.terminate()
+    try:
+        server.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        server.kill()
+        server.wait(timeout=5)
+    log.close()
+
+
+class Fixture:
+    def __init__(self, browser, base, code, *, no_webgl=False):
+        self.base, self.code = base, code
+        self.context = browser.new_context(viewport={'width': 1366, 'height': 850},
+                                           service_workers='block', reduced_motion='reduce')
+        if no_webgl:
+            self.context.add_init_script("""
+                const original = HTMLCanvasElement.prototype.getContext;
+                HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+                  if (type === 'webgl2' || type === 'webgl') return null;
+                  return original.call(this, type, ...args);
+                };
+            """)
+        self.page = self.context.new_page()
+        self.page.set_default_timeout(TIMEOUT)
+        self.errors = []
+        self.page.on('pageerror', lambda e: self.errors.append(str(e)))
+        self.fault = None
+        self.counts = {}
+        self.context.route('**/*', self.route)
+
+    def route(self, route):
+        url = urlsplit(route.request.url)
+        if f'{url.scheme}://{url.netloc}' != self.base:
+            route.abort()
+            return
+        if url.path in {'/api/game-notifications', '/api/ride-weather'}:
+            route.fulfill(status=503, body='Local test fixture: upstream disabled')
+            return
+        self.counts[url.path] = self.counts.get(url.path, 0) + 1
+        status = self.fault(url) if self.fault else None
+        if status:
+            route.fulfill(status=status, body='Local test fixture: request failed')
+        else:
+            route.continue_()
+
+    def enter(self, target):
+        self.page.goto(self.base + '/access?next=' + quote(target, safe=''))
+        self.submit()
+
+    def submit(self):
+        self.page.get_by_label('Passcode').fill(self.code)
+        self.page.get_by_role('button', name='Enter the city').click()
+
+    def close(self):
+        self.context.close()
+        assert not self.errors, f'Unexpected browser errors: {self.errors}'
+
+
+def ride_ready(page, require_3d):
+    page.wait_for_function("""() => {
+      const button=document.querySelector('button[aria-label="Find a place"]');
+      return (button && !button.disabled) ||
+        Array.from(document.querySelectorAll('.ride-overlay h2')).some(e=>e.textContent.includes('WebGL 2 is unavailable'));
+    }""", timeout=TIMEOUT)
+    ready = page.get_by_role('button', name='Find a place').is_enabled()
+    if not ready:
+        assert not require_3d, 'Required WebGL ride did not initialize'
+        assert page.get_by_text('WebGL 2 is unavailable.', exact=False).is_visible()
+        return False
+    canvas = page.locator('.ride-canvas')
+    assert canvas.is_visible()
+    camera=page.get_by_role('button', name='Camera:', exact=False)
+    before=camera.inner_text()
+    camera.click()
+    page.wait_for_function("(before)=>!Array.from(document.querySelectorAll('.ride-tools button')).some(b=>b.textContent.trim()===before.trim())",arg=before,timeout=TIMEOUT)
+    assert camera.inner_text()!=before
+    return True
+
+
+def test_home(browser, base, code):
+    f = Fixture(browser, base, code)
+    try:
+        f.enter('/')
+        assert f.page.get_by_role('heading', name='The city is your road.').is_visible()
+        assert f.page.get_by_role('link', name='Start free ride', exact=False).is_visible()
+        print('home: gated landing and ride entry', flush=True)
+    finally:
+        f.close()
+
+
+def test_ride(browser, base, code, world, require_3d):
+    f = Fixture(browser, base, code)
+    try:
+        if world == 'central':
+            f.fault = lambda u: 503 if u.path == '/ride/world.json' else None
+        target = '/play' if world == 'city' else '/play?world=' + world
+        f.enter(target)
+        if world == 'central':
+            f.page.get_by_role('button', name='Retry', exact=True).wait_for()
+            f.fault = None
+            f.page.get_by_role('button', name='Retry', exact=True).click()
+        if ride_ready(f.page, require_3d):
+            print(f'ride {world}: rendered and camera control works' +
+                  (' after injected fetch failure/retry' if world == 'central' else ''), flush=True)
+        else:
+            print(f'ride {world}: WebGL unavailable; documented fallback verified (no 3D pass)', flush=True)
+    finally:
+        f.close()
+
+
+def test_atlas(browser, base, code, film, require_3d):
+    f = Fixture(browser, base, code)
+    try:
+        f.enter('/cinematic' if film else '/explore')
+        frame = f.page.frame_locator('iframe.atlas-frame')
+        watch = frame.locator('#signal-watch')
+        fallback = frame.locator('#fallback')
+        # The first rendered frame enables the Watch action even in Explore.
+        f.page.wait_for_function("""() => {
+          const doc=document.querySelector('iframe.atlas-frame')?.contentDocument;
+          const watch=doc?.getElementById('signal-watch');
+          return !!(watch && !watch.disabled || doc?.getElementById('fallback')?.hidden===false);
+        }""", timeout=TIMEOUT)
+        if fallback.is_visible():
+            assert not require_3d, 'Required WebGL atlas did not initialize'
+            assert 'WebGL 2 is unavailable' in frame.locator('#fallback-reason').inner_text()
+            print(('film' if film else 'atlas') + ': explicit WebGL fallback (no 3D pass)', flush=True)
+        else:
+            assert watch.is_enabled()
+            if film:
+                watch.click()
+                assert frame.locator('#signal-time').is_visible()
+                assert frame.locator('#signal-clock').is_visible()
+            else:
+                assert frame.locator('#viewport canvas').is_visible()
+                assert frame.locator('#postcard').is_enabled()
+            print(('film' if film else 'atlas') + ': first rendered frame and controls', flush=True)
+    finally:
+        f.close()
+
+
+def test_buildings(browser, base, code, no_webgl, require_3d):
+    f = Fixture(browser, base, code, no_webgl=no_webgl)
+    try:
+        f.enter('/buildings')
+        jump = f.page.get_by_label('Jump to an area')
+        f.page.wait_for_function("""() => {
+          const jump=document.querySelector('#cb-jump');
+          return jump && !jump.disabled;
+        }""", timeout=TIMEOUT)
+        flat = f.page.locator('canvas[aria-label="Interactive 2D city building map"]').is_visible()
+        assert not no_webgl or flat
+        assert not require_3d or no_webgl or not flat
+        def drawn():
+            f.page.wait_for_function("""() => {
+              const status=document.querySelector('.cb-current')?.textContent || '';
+              return status.includes('drawn nearby') && !status.startsWith('0 ');
+            }""", timeout=TIMEOUT)
+        drawn()
+        f.fault = lambda u: 503 if u.path == '/api/buildings' and 'tile=' in u.query else None
+        jump.select_option(label='Whitefield')
+        retry = f.page.get_by_role('button', name='Try again')
+        retry.wait_for()
+        f.fault = None
+        retry.click()
+        drawn()
+        f.fault = lambda u: 401 if u.path == '/api/buildings' and 'tile=' in u.query else None
+        jump.select_option(label='Yelahanka')
+        renew = f.page.get_by_role('link', name='Re-enter passcode')
+        renew.wait_for()
+        assert jump.is_disabled()
+        assert retry.count() == 0
+        target = parse_qs(urlsplit(renew.get_attribute('href')).query)['next'][0]
+        query = parse_qs(urlsplit(target).query)
+        assert abs(float(query['lat'][0]) - 13.1) < .00001
+        assert abs(float(query['lon'][0]) - 77.595) < .00001
+        assert query['span'] == ['2450']
+        f.fault = None
+        renew.click()
+        f.submit()
+        drawn()
+        assert '13.1000, 77.5950' in f.page.locator('.cb-hud').inner_text()
+        print(f'buildings {"2D" if flat else "3D"}: render, 503 retry, 401 renewal restores view', flush=True)
+    finally:
+        f.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
+    parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
+    parser.add_argument('--case', choices=['home','city','central','west','atlas','film','buildings3d','buildings2d'],
+                        help='Run just one case when investigating a failed check')
+    args = parser.parse_args()
+    with sync_playwright() as p:
+        options = {'headless': True}
+        if args.executable:
+            options['executable_path'] = args.executable
+        if args.browser == 'chromium':
+            options['args'] = ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle',
+                               '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio']
+        browser = getattr(p, args.browser).launch(**options)
+        require_3d = args.browser == 'chromium'
+        cases = {
+            'home': lambda b,u,c:test_home(b,u,c),
+            'city': lambda b,u,c:test_ride(b,u,c,'city',require_3d),
+            'central': lambda b,u,c:test_ride(b,u,c,'central',require_3d),
+            'west': lambda b,u,c:test_ride(b,u,c,'west',require_3d),
+            'atlas': lambda b,u,c:test_atlas(b,u,c,False,require_3d),
+            'film': lambda b,u,c:test_atlas(b,u,c,True,require_3d),
+            'buildings3d': lambda b,u,c:test_buildings(b,u,c,False,require_3d),
+            'buildings2d': lambda b,u,c:test_buildings(b,u,c,True,require_3d),
+        }
+        try:
+            for name, case in cases.items():
+                if args.case and args.case != name:
+                    continue
+                # Each case gets fresh server state, including its own access
+                # limiter and keys, without bypassing the protected entry path.
+                server, log, base, code = start_server()
+                try:
+                    case(browser, base, code)
+                finally:
+                    stop_server(server, log)
+        finally:
+            browser.close()
+
+
+if __name__ == '__main__':
+    main()
