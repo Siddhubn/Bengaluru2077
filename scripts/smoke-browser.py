@@ -843,11 +843,103 @@ def test_buildings(browser, base, code, no_webgl, require_3d):
         f.close()
 
 
+def test_building_context(browser,base,code,require_3d):
+    f=Fixture(browser,base,code)
+    try:
+        # Require actual draw commands after restoration, not just a HUD flag.
+        f.context.add_init_script("""
+            window.buildingDraws=0;
+            if(window.WebGL2RenderingContext)for(const method of ['drawArrays','drawElements','drawArraysInstanced','drawElementsInstanced']){
+                const proto=WebGL2RenderingContext.prototype,original=proto[method];
+                if(typeof original==='function')proto[method]=function(...args){
+                    const result=original.apply(this,args);
+                    if(!this.isContextLost())window.buildingDraws++;
+                    return result;
+                };
+            }
+        """)
+        f.enter('/buildings?lat=12.9716&lon=77.5946&span=1800')
+        page=f.page
+        status=page.locator('.cb-current')
+        canvas=page.locator('canvas[aria-label="Interactive city building map"]')
+        flat=page.locator('canvas[aria-label="Interactive 2D city building map"]')
+        def drawn():
+            page.wait_for_function("""()=>{const d=document.querySelector('.cb-current').dataset;
+                return d.graphics==='ready'&&Number(d.drawnCount)>0&&Number(d.selectedTiles)>0&&d.readyTiles===d.selectedTiles}""",timeout=TIMEOUT)
+        drawn()
+        if flat.is_visible():
+            assert not require_3d
+            print('buildings context: initial 2D fallback rendered (no 3D pass)',flush=True)
+            return
+        extension=canvas.evaluate("""el=>{const gl=el.getContext('webgl2');
+            window.contextFixture=gl.getExtension('WEBGL_lose_context');return !!window.contextFixture}""")
+        assert extension,'WebGL context-loss extension unavailable for real renderer test'
+        # Select an actual outline; the current city-centre viewport has
+        # many mapped records. Use the first selectable center-near point.
+        inspector=page.get_by_role('complementary',name='Selected building')
+        box=canvas.bounding_box()
+        for dx,dy in [(0,0),(-.1,0),(.1,0),(0,-.1),(0,.1),(-.15,-.15),(.15,.15)]:
+            canvas.click(position={'x':box['width']*(.5+dx),'y':box['height']*(.5+dy)})
+            if inspector.is_visible():break
+        expect(inspector).to_be_visible()
+        selected=inspector.get_by_role('link',name='Open source geometry',exact=False).get_attribute('href')
+        center=page.locator('.cb-hud').inner_text().splitlines()[-1]
+        span=status.get_attribute('data-view-span')
+        count=status.get_attribute('data-drawn-count')
+        draws=lambda:page.evaluate('()=>window.buildingDraws')
+        assert draws()>0
+        requests=f.counts.get('/api/buildings',0)
+        def lose():
+            canvas.evaluate("el=>{window.contextFixture=el.getContext('webgl2').getExtension('WEBGL_lose_context');window.contextFixture.loseContext()}")
+            expect(status).to_have_attribute('data-graphics','lost',timeout=TIMEOUT)
+            assert canvas.evaluate("el=>el.getContext('webgl2').isContextLost()")
+            expect(status).to_have_attribute('data-ready-tiles','0')
+            expect(status).to_have_attribute('data-drawn-count','0')
+            expect(status).to_contain_text('3D graphics unavailable')
+            expect(page.get_by_role('button',name='Use 2D map')).to_be_visible()
+            assert inspector.get_by_role('link',name='Open source geometry',exact=False).get_attribute('href')==selected
+        for _ in range(2):
+            lose()
+            stopped=draws();page.wait_for_timeout(200);assert draws()==stopped
+            canvas.evaluate('()=>window.contextFixture.restoreContext()')
+            drawn()
+            assert draws()>stopped,'ready reported without new GPU draw commands'
+            assert f.counts.get('/api/buildings',0)==requests,'restoration unnecessarily refetched loaded tiles'
+            assert not canvas.evaluate("el=>el.getContext('webgl2').isContextLost()")
+            assert status.get_attribute('data-drawn-count')==count
+            assert page.locator('.cb-hud').inner_text().splitlines()[-1]==center
+            assert status.get_attribute('data-view-span')==span
+            assert inspector.get_by_role('link',name='Open source geometry',exact=False).get_attribute('href')==selected
+            expect(page.get_by_role('button',name='Use 2D map')).to_be_hidden()
+        # The third graphics reset is intentionally left lost. A 2D fallback
+        # must keep current center, span, and selected building on the same page.
+        lose()
+        page.get_by_role('button',name='Use 2D map').click()
+        expect(flat).to_be_visible();expect(canvas).to_be_hidden()
+        drawn()
+        assert page.locator('.cb-hud').inner_text().splitlines()[-1]==center
+        assert status.get_attribute('data-view-span')==span
+        assert inspector.get_by_role('link',name='Open source geometry',exact=False).get_attribute('href')==selected
+        expect(flat).to_be_focused()
+        # A late restoration from the destroyed WebGL engine cannot change
+        # state or take ownership back from the functioning 2D view.
+        page.wait_for_timeout(200)
+        page.evaluate('()=>window.contextFixture.restoreContext()')
+        page.wait_for_timeout(400)
+        expect(flat).to_be_visible();expect(status).to_have_attribute('data-graphics','ready')
+        flat.press('ArrowRight')
+        expect(page.locator('.cb-hud')).not_to_contain_text(center)
+        drawn()
+        print('buildings context: two real WebGL resets restore fresh frames; permanent loss switches to preserved 2D view',flush=True)
+    finally:
+        f.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['home','city','central','west','weather','bmtc','ride-modal','ride-modal-mobile','atlas','film','atlas-manifest','atlas-worker','film-worker','buildings3d','buildings2d'],
+    parser.add_argument('--case', choices=['home','city','central','west','weather','bmtc','ride-modal','ride-modal-mobile','atlas','film','atlas-manifest','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -875,6 +967,7 @@ def main():
             'film-worker': lambda b,u,c:test_worker_recovery(b,u,c,True,require_3d),
             'buildings3d': lambda b,u,c:test_buildings(b,u,c,False,require_3d),
             'buildings2d': lambda b,u,c:test_buildings(b,u,c,True,require_3d),
+            'buildings-context': lambda b,u,c:test_building_context(b,u,c,require_3d),
         }
         try:
             for name, case in cases.items():

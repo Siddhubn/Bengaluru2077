@@ -13,7 +13,8 @@ export function validManifest(m:unknown):m is Manifest {
  const a=m as Manifest,b=a.bounds;
  return Array.isArray(b)&&b.length===4&&b.every(Number.isFinite)&&b[0]<b[2]&&b[1]<b[3]&&Array.isArray(a.origin)&&a.origin.length===2&&a.origin.every(Number.isFinite)&&Number.isFinite(a.count)&&typeof a.region==='string'&&typeof a.source==='string'&&Number.isFinite(a.tileSize)&&a.tileSize>=400&&a.tileSize<=5000&&Array.isArray(a.tiles)&&a.tiles.length<10000&&a.tiles.every(v=>v&&idPattern.test(v.id)&&Number.isInteger(v.count)&&v.count>0);
 }
-export type Status={shown:number;loading:number;failed:number;overview:boolean;visibleTiles:number;selectedTiles:number;readyTiles:number;overviewReason:OverviewReason};
+export type GraphicsState='initializing'|'ready'|'lost'|'restoring';
+export type Status={graphics:GraphicsState;shown:number;loading:number;failed:number;overview:boolean;visibleTiles:number;selectedTiles:number;readyTiles:number;overviewReason:OverviewReason};
 export function cityScene(canvas:HTMLCanvasElement,m:Manifest,report:(v:Status)=>void,pick:(v:Feature|null)=>void,onAccessExpired?:()=>void){
  const r=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});r.setPixelRatio(Math.min(devicePixelRatio,1.5));
  const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,1,250000);
@@ -42,17 +43,18 @@ export function cityScene(canvas:HTMLCanvasElement,m:Manifest,report:(v:Status)=
  const loaded=new Map<string,Batch>();
  const colors={tag:new T.Color('#8bcba8'),levels:new T.Color('#6e9ca8'),estimated:new T.Color('#567581')};
  let view:View={x:0,z:0,span:2600,flat:false},wanted:string[]=[],disposed=false,expired=false,invalid=true,updated='',width=1,height=1,raf=0;
+ let graphics:GraphicsState='initializing';
  let zoomedOut=false,hasView=false,visibleTiles=0,overviewReason:OverviewReason=null;const ray=new T.Raycaster(),vec=new T.Vector2();
  const retry=()=>{if(disposed||expired)return;failed.clear();requestTiles();};
- function status(){const v={shown:[...loaded.values()].filter(b=>b.mesh).reduce((a,b)=>a+b.cuts.length,0),loading:pending.size+[...loaded.values()].filter(b=>!b.mesh).length,failed:failed.size,overview:zoomedOut,visibleTiles,selectedTiles:wanted.length,readyTiles:[...loaded.values()].filter(b=>b.mesh).length,overviewReason};const key=JSON.stringify(v);if(key!==updated){updated=key;report(v);}}
+ function status(){if(disposed)return;const meshes=[...loaded.values()].filter(b=>b.mesh),drawn=graphics==='ready';const v={graphics,shown:drawn?meshes.reduce((a,b)=>a+b.cuts.length,0):0,loading:pending.size+[...loaded.values()].filter(b=>!b.mesh).length,failed:failed.size,overview:zoomedOut,visibleTiles,selectedTiles:wanted.length,readyTiles:drawn?meshes.length:0,overviewReason};const key=JSON.stringify(v);if(key!==updated){updated=key;report(v);}}
  function deleteTile(id:string){const mesh=loaded.get(id)?.mesh;if(mesh){mesh.removeFromParent();mesh.geometry.dispose();invalid=true;}loaded.delete(id);}
  function expireAccess(){
   if(disposed||expired)return;
-  expired=true;for(const c of pending.values())c.abort();pending.clear();
+  expired=true;cancelAnimationFrame(raf);raf=0;for(const c of pending.values())c.abort();pending.clear();
   failed.clear();onAccessExpired?.();status();
  }
  function requestTiles(){
-  if(disposed||expired)return;
+  if(disposed||expired||graphics==='lost')return;
   for(const id of wanted){
    if(pending.size>=3)break;
    if(loaded.has(id)||pending.has(id)||failed.has(id))continue;
@@ -80,7 +82,7 @@ export function cityScene(canvas:HTMLCanvasElement,m:Manifest,report:(v:Status)=
   for(const [id,c] of pending)if(!wanted.includes(id))c.abort();
   for(const id of loaded.keys())if(!wanted.includes(id))deleteTile(id);
   for(const id of failed)if(!wanted.includes(id))failed.delete(id);
-  requestTiles();
+  requestTiles();status();
  }
  function append(batch:Batch,b:Feature){
   if(!['way','relation'].includes(b.type)||!Number.isFinite(b.id)||!Number.isFinite(b.h)||!Array.isArray(b.rings)||!b.rings.length)return;
@@ -100,14 +102,38 @@ export function cityScene(canvas:HTMLCanvasElement,m:Manifest,report:(v:Status)=
   if(eaves>base+.05)for(const ring of a)for(let i=0;i<ring.length;i++){const p=ring[i],q=ring[(i+1)%ring.length];v(p,base,wall);v(p,eaves,wall);v(q,eaves,wall);v(p,base,wall);v(q,eaves,wall);v(q,base,wall);}
   batch.cuts.push({end:batch.p.length/9,b});
  }
+ function schedule(){if(!disposed&&!expired&&graphics!=='lost'&&!raf)raf=requestAnimationFrame(paint);}
+ function markLost(){
+  if(disposed||expired||graphics==='lost')return;
+  graphics='lost';invalid=true;cancelAnimationFrame(raf);raf=0;
+  // Keep completed CPU/mesh resources and the camera/selection. Cancel only
+  // in-flight work while the GPU is unavailable; restore will reselect tiles.
+  for(const c of pending.values())c.abort();
+  status();
+ }
+ function contextLost(event:Event){event.preventDefault();markLost();}
+ function contextRestored(){
+  if(disposed||expired||graphics!=='lost')return;
+  // Three's own restore handler reinitializes its WebGL caches first.
+  graphics='restoring';invalid=true;status();
+  try{size();schedule();}catch{markLost();}
+ }
  function paint(){
-  if(disposed)return;raf=requestAnimationFrame(paint);let t=112,limit=performance.now()+5;
+  raf=0;if(disposed||expired||graphics==='lost')return;
+  if(r.getContext().isContextLost()){markLost();return;}
+  let t=112,limit=performance.now()+5;
   for(const b of loaded.values()){
    if(b.mesh||t<=0||performance.now()>limit)continue;
    while(b.cursor<b.records.length&&t>0&&performance.now()<=limit){append(b,b.records[b.cursor++]);t--;}
    if(b.cursor===b.records.length){const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(b.p,3));g.setAttribute('color',new T.Float32BufferAttribute(b.c,3));g.computeVertexNormals();b.mesh=new T.Mesh(g,material);scene.add(b.mesh);b.p=[];b.c=[];b.records=[];invalid=true;}
   }
-  if(invalid){r.render(scene,camera);invalid=false;status();}
+  if(invalid){
+   try{r.render(scene,camera);}catch{markLost();return;}
+   if(r.getContext().isContextLost()){markLost();return;}
+   // A restored context is not ready until a fresh render actually succeeds.
+   graphics='ready';invalid=false;status();
+  }
+  schedule();
  }
  function projection(){
   const half=view.span/2,aspect=width/height;
@@ -116,17 +142,24 @@ export function cityScene(canvas:HTMLCanvasElement,m:Manifest,report:(v:Status)=
   camera.lookAt(view.x,0,view.z);camera.updateProjectionMatrix();camera.updateMatrixWorld();invalid=true;
  }
  function viewTo(v:View){if(disposed||expired)return;view=v;hasView=true;projection();selectTiles();}
- function size(){const a=canvas.getBoundingClientRect();width=Math.max(1,a.width);height=Math.max(1,a.height);r.setSize(width,height,false);projection();if(hasView&&!disposed&&!expired)selectTiles();}
+ function size(){if(disposed||expired)return;const a=canvas.getBoundingClientRect();width=Math.max(1,a.width);height=Math.max(1,a.height);if(graphics!=='lost')r.setSize(width,height,false);projection();if(hasView&&!disposed&&!expired)selectTiles();}
  const resize=new ResizeObserver(size);resize.observe(canvas);size();
- function clear(){if(hilite){hilite.removeFromParent();hilite.geometry.dispose();hilite=undefined;invalid=true;}pick(null);}
+ function select(target:Feature|null){
+  if(hilite){hilite.removeFromParent();hilite.geometry.dispose();hilite=undefined;}
+  if(target){const g=new T.BufferGeometry().setFromPoints(target.rings[0].map(([x,z])=>new T.Vector3(x,Math.min(351,target.h+.5),z)));hilite=new T.LineLoop(g,hiliteMat);hilite.renderOrder=2;scene.add(hilite);}
+  invalid=true;pick(target);
+ }
+ function clear(){select(null);}
  function click(px:number,py:number){
+  if(disposed||expired||graphics!=='ready')return;
   const a=canvas.getBoundingClientRect();vec.set((px-a.x)/a.width*2-1,1-(py-a.y)/a.height*2);ray.setFromCamera(vec,camera);
   const b=[...loaded.values()].filter(v=>v.mesh), hit=ray.intersectObjects(b.map(v=>v.mesh!),false)[0];
-  clear();if(!hit)return;
+  if(!hit){clear();return;}
   const record=b.find(v=>v.mesh===hit.object), face=hit.faceIndex??-1;
   const target=record?.cuts.find(v=>v.end>face)?.b;
-  if(target){const g=new T.BufferGeometry().setFromPoints(target.rings[0].map(([x,z])=>new T.Vector3(x,Math.min(351,target.h+.5),z)));hilite=new T.LineLoop(g,hiliteMat);hilite.renderOrder=2;scene.add(hilite);invalid=true;pick(target);}
+  select(target??null);
  }
- function destroy(){disposed=true;cancelAnimationFrame(raf);resize.disconnect();for(const c of pending.values())c.abort();pending.clear();for(const id of loaded.keys())deleteTile(id);scene.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.Line){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});material.dispose();hiliteMat.dispose();r.dispose();}
- raf=requestAnimationFrame(paint);return {viewTo,click,clear,retry,destroy};
+ function destroy(){if(disposed)return;disposed=true;cancelAnimationFrame(raf);canvas.removeEventListener('webglcontextlost',contextLost);canvas.removeEventListener('webglcontextrestored',contextRestored);resize.disconnect();for(const c of pending.values())c.abort();pending.clear();for(const id of loaded.keys())deleteTile(id);scene.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.Line){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});material.dispose();hiliteMat.dispose();r.dispose();}
+ canvas.addEventListener('webglcontextlost',contextLost);canvas.addEventListener('webglcontextrestored',contextRestored);
+ schedule();return {viewTo,click,clear,select,retry,destroy};
 }
