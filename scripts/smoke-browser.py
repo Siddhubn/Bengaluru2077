@@ -31,12 +31,12 @@ def b64(data):
     return base64.urlsafe_b64encode(data).decode().rstrip('=')
 
 
-def start_server():
+def start_server(passcode=None):
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
     base = f'http://127.0.0.1:{port}'
-    code = secrets.token_hex(18)
+    code = passcode if passcode is not None else secrets.token_hex(18)
     salt = secrets.token_bytes(24)
     verifier = hashlib.scrypt(code.encode(), salt=salt, n=32768, r=8, p=1,
                               dklen=32, maxmem=96 * 1024 * 1024)
@@ -87,11 +87,11 @@ def is_local_blob(raw, base):
 
 
 class Fixture:
-    def __init__(self, browser, base, code, *, no_webgl=False, mobile=False, motion='reduce'):
+    def __init__(self, browser, base, code, *, no_webgl=False, mobile=False, motion='reduce', user_agent=None):
         self.base, self.code = base, code
         self.context = browser.new_context(viewport={'width': 900, 'height': 420} if mobile else {'width': 1366, 'height': 850},
                                            has_touch=mobile,
-                                           user_agent='Mozilla/5.0 (Linux; Android 14; Mobile)' if mobile else None,
+                                           user_agent=user_agent or ('Mozilla/5.0 (Linux; Android 14; Mobile)' if mobile else None),
                                            service_workers='block', reduced_motion=motion)
         if no_webgl:
             self.context.add_init_script("""
@@ -169,6 +169,77 @@ def ride_ready(page, require_3d):
     page.wait_for_function("(before)=>!Array.from(document.querySelectorAll('.ride-tools button')).some(b=>b.textContent.trim()===before.trim())",arg=before,timeout=TIMEOUT)
     assert camera.inner_text()!=before
     return True
+
+
+def test_access_keyboard(browser):
+    # Representative touch viewport/user-agent flows in the browser engines,
+    # not a claim to have exercised a physical Android/iOS software keyboard
+    # or a native password-manager UI. All passwords are disposable.
+    profiles={
+        'Android':'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Mobile Safari/537.36',
+        'iOS':'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1',
+    }
+    for profile,agent in profiles.items():
+        for kind in ('numeric','mixed'):
+            passcode='0'+''.join(str(secrets.randbelow(10)) for _ in range(9)) if kind=='numeric' else 'Aa'+secrets.token_hex(12)+' +&!#'
+            server,log,base,code=start_server(passcode)
+            f=Fixture(browser,base,code,mobile=True,user_agent=agent)
+            try:
+                page=f.page
+                page.set_viewport_size({'width':390,'height':844})
+                entry=base+'/access?next=%2F'
+                page.goto(entry)
+                field=page.get_by_label('Passcode',exact=True)
+                button=page.get_by_role('button',name='Enter the city')
+                assert page.evaluate('navigator.userAgent')==agent
+                assert page.evaluate('innerWidth')==390 and page.evaluate('innerHeight')==844
+                # Chromium exposes emulated touch hardware. Desktop Firefox
+                # and WebKit may report no hardware even in a has_touch context;
+                # still test the real mobile-profile HTML and all input paths.
+                touch_reported=page.evaluate('navigator.maxTouchPoints')>0
+                if browser.browser_type.name=='chromium':
+                    assert touch_reported,'Chromium touch fixture not active'
+                for attr,value in [('type','password'),('inputmode','text'),('autocomplete','current-password'),('autocapitalize','none'),('maxlength','128')]:
+                    expect(field).to_have_attribute(attr,value)
+                assert field.get_attribute('required') is not None
+                assert field.get_attribute('pattern') is None
+                # Empty input is natively invalid, wrong input gets a server
+                # 401 without creating a session or revealing the verifier.
+                assert not field.evaluate('(el)=>el.checkValidity()')
+                field.fill('incorrect disposable fixture')
+                with page.expect_response(lambda r:urlsplit(r.url).path=='/access' and r.request.method=='POST') as invalid:
+                    button.click()
+                assert invalid.value.status==401
+                expect(page.get_by_role('alert')).to_have_text('Incorrect passcode.')
+                assert not any(c['name'].startswith(('namooru_access','__Host-namooru_access')) for c in f.context.cookies())
+                for method in ('type','insert','fill'):
+                    page.goto(entry)
+                    expect(field).to_be_visible()
+                    field.focus()
+                    if method=='type':
+                        field.press_sequentially(code)
+                    elif method=='insert':
+                        if browser.browser_type.name=='chromium':
+                            # Browser clipboard paste, isolated from real user
+                            # data. Other engines use multi-character input.
+                            f.context.grant_permissions(['clipboard-read','clipboard-write'])
+                            page.evaluate('value=>navigator.clipboard.writeText(value)',code)
+                            page.keyboard.press('Control+V')
+                        else:
+                            page.keyboard.insert_text(code)
+                    else:
+                        # Simulate a password manager inserting the complete
+                        # value, not an actual native manager interaction.
+                        field.fill(code)
+                    assert field.input_value()==code,'password entry truncated or coerced'
+                    with page.expect_response(lambda r:urlsplit(r.url).path=='/access' and r.request.method=='POST') as response:
+                        button.click()
+                    assert response.value.status==303
+                    expect(page.get_by_role('heading',name='The city is your road.')).to_be_visible(timeout=TIMEOUT)
+                print(f'access keyboard: {profile} mobile-profile ({'touch reported' if touch_reported else 'no touch hardware reported'}) {kind} login; typing, {"browser clipboard paste" if browser.browser_type.name=="chromium" else "multi-character insertion"}, fill and invalid rejection passed',flush=True)
+            finally:
+                f.close()
+                stop_server(server,log)
 
 
 def test_home(browser, base, code):
@@ -1389,7 +1460,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['home','city','central','west','ride-return','weather','bmtc','ride-modal','ride-modal-mobile','atlas','film','film-readiness','atlas-manifest','atlas-discover','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
+    parser.add_argument('--case', choices=['access-keyboard','home','city','central','west','ride-return','weather','bmtc','ride-modal','ride-modal-mobile','atlas','film','film-readiness','atlas-manifest','atlas-discover','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -1402,6 +1473,7 @@ def main():
         browser = getattr(p, args.browser).launch(**options)
         require_3d = args.browser == 'chromium'
         cases = {
+            'access-keyboard': lambda b,u,c:test_access_keyboard(b),
             'home': lambda b,u,c:test_home(b,u,c),
             'city': lambda b,u,c:test_ride(b,u,c,'city',require_3d),
             'central': lambda b,u,c:test_ride(b,u,c,'central',require_3d),
@@ -1427,6 +1499,11 @@ def main():
         try:
             for name, case in cases.items():
                 if args.case and args.case != name:
+                    continue
+                # The keyboard case provisions separate numeric/mixed
+                # credentials per mobile profile and owns its own servers.
+                if name=='access-keyboard':
+                    case(browser,None,None)
                     continue
                 # Each case gets fresh server state, including its own access
                 # limiter and keys, without bypassing the protected entry path.
