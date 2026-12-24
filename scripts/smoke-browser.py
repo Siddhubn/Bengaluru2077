@@ -266,6 +266,7 @@ def test_ride(browser, base, code, world, require_3d):
             f.fault = None
             f.page.get_by_role('button', name='Retry', exact=True).click()
         if ride_ready(f.page, require_3d):
+            expect(f.page.get_by_test_id('ride-link-notice')).to_have_count(0)
             f.page.get_by_role('button',name='Street details',exact=True).click()
             panel=f.page.get_by_role('region',name='Street infrastructure')
             expect(panel).to_be_visible()
@@ -300,6 +301,93 @@ def test_ride(browser, base, code, world, require_3d):
                   (' after injected fetch failure/retry' if world == 'central' else ''), flush=True)
         else:
             print(f'ride {world}: WebGL unavailable; documented fallback verified (no 3D pass)', flush=True)
+    finally:
+        f.close()
+
+
+def test_ride_deep_links(browser,base,code,require_3d):
+    # Old canonical-looking start and untrusted building parameter. The
+    # notice must identify the actual safe default, not echo either input.
+    f=Fixture(browser,base,code)
+    try:
+        f.enter('/play?start=grade-999999900&building='+quote('<svg/onload=alert(1)>',safe=''))
+        page=f.page
+        if not ride_ready(page,require_3d):
+            print('ride deep links: explicit WebGL fallback (no 3D pass)',flush=True)
+            return
+        notice=page.get_by_test_id('ride-link-notice')
+        expect(notice).to_contain_text('Linked start and building view are unavailable.')
+        expect(notice).to_contain_text('Your ride started at Vidhana Soudha.')
+        assert '999999900' not in notice.inner_text() and '<svg' not in notice.inner_text()
+        expect(page.get_by_label('Start',exact=True)).to_have_value('vidhana')
+        expect(notice.get_by_role('link',name='Explore buildings')).to_have_attribute('href','/buildings')
+        # Use the actual notice action and trigger re-entry while the chosen
+        # valid destination is priming. The URL must use only that canonical ID.
+        def whitefield_fault(url,status):
+            tile=parse_qs(url.query).get('tile',[''])[0]
+            return status if url.path=='/api/ride-city' and re.match(r'^2[789]_',tile) else None
+        f.fault=lambda url:whitefield_fault(url,401)
+        notice.get_by_role('button',name='Find another place').click()
+        picker=page.get_by_role('dialog',name='Find a place')
+        expect(picker).to_be_visible()
+        field=picker.get_by_label('Search locations')
+        field.fill('whitefield')
+        field.press('Enter')
+        renewal=page.get_by_role('alertdialog',name='Ride access expired')
+        expect(renewal).to_be_visible(timeout=TIMEOUT)
+        link=renewal.get_by_role('link',name='Re-enter passcode')
+        target=parse_qs(urlsplit(link.get_attribute('href')).query)['next'][0]
+        assert target=='/play?start=whitefield',target
+        f.fault=None
+        link.click()
+        f.submit()
+        assert ride_ready(page,require_3d)
+        expect(page.get_by_label('Start',exact=True)).to_have_value('whitefield')
+        expect(page.get_by_test_id('ride-link-notice')).to_have_count(0)
+        print('ride deep links: stale start and invalid building show safe default, Find a place and canonical re-entry work',flush=True)
+    finally:
+        f.close()
+
+    # Valid requested start that cannot be loaded may fall back only when the
+    # default area successfully primes, and the user's location is disclosed.
+    f=Fixture(browser,base,code)
+    try:
+        f.fault=lambda url:whitefield_fault(url,503)
+        f.enter('/play?start=whitefield')
+        assert ride_ready(f.page,require_3d)
+        notice=f.page.get_by_test_id('ride-link-notice')
+        expect(notice).to_contain_text('Linked start could not load.')
+        expect(notice).to_contain_text('Your ride started at Vidhana Soudha.')
+        expect(f.page.get_by_label('Start',exact=True)).to_have_value('vidhana')
+        notice.get_by_role('button',name='Dismiss link notice').click()
+        expect(notice).to_have_count(0)
+        print('ride deep links: unavailable known start uses independently primed default with explicit notice',flush=True)
+    finally:
+        f.close()
+
+    f=Fixture(browser,base,code)
+    try:
+        f.enter('/play?building=999999900')
+        assert ride_ready(f.page,require_3d)
+        expect(f.page.get_by_test_id('ride-link-notice')).to_contain_text('Linked building view is unavailable. Your ride started at Vidhana Soudha.')
+        expect(f.page.get_by_label('Start',exact=True)).to_have_value('vidhana')
+        expect(f.page.get_by_role('region',name='Building view')).to_have_count(0)
+        print('ride deep links: unknown building alone stays in normal ride with feedback',flush=True)
+    finally:
+        f.close()
+
+    f=Fixture(browser,base,code)
+    try:
+        # The existing camera smoke would exit the building banner, so
+        # observe the actual deep-linked view directly before using controls.
+        grade='grade-172895661-alternate-1'
+        f.enter('/play?start='+grade+'&building=5284317')
+        page=f.page
+        expect(page.get_by_role('button',name='Find a place')).to_be_enabled(timeout=TIMEOUT)
+        expect(page.get_by_label('Start',exact=True)).to_have_value(grade)
+        expect(page.get_by_role('region',name='Building view').get_by_role('heading',name='Vidhana Soudha')).to_be_visible(timeout=TIMEOUT)
+        expect(page.get_by_test_id('ride-link-notice')).to_have_count(0)
+        print('ride deep links: exact alternate grade and valid building view remain intact',flush=True)
     finally:
         f.close()
 
@@ -1490,7 +1578,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['access-keyboard','home','city','central','west','ride-return','weather','bmtc','ride-modal','ride-modal-mobile','atlas','film','film-readiness','atlas-manifest','atlas-discover','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
+    parser.add_argument('--case', choices=['access-keyboard','home','city','central','west','ride-deep-links','ride-return','weather','bmtc','ride-modal','ride-modal-mobile','atlas','film','film-readiness','atlas-manifest','atlas-discover','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -1508,6 +1596,7 @@ def main():
             'city': lambda b,u,c:test_ride(b,u,c,'city',require_3d),
             'central': lambda b,u,c:test_ride(b,u,c,'central',require_3d),
             'west': lambda b,u,c:test_ride(b,u,c,'west',require_3d),
+            'ride-deep-links': lambda b,u,c:test_ride_deep_links(b,u,c,require_3d),
             'ride-return': lambda b,u,c:test_ride_return(b,u,c,require_3d),
             'weather': lambda b,u,c:test_weather_freshness(b,u,c,require_3d),
             'bmtc': lambda b,u,c:test_bmtc_recovery(b,u,c,require_3d),
