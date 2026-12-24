@@ -4,7 +4,7 @@ import {OrbitControls} from './OrbitControls.js';
 import {ORIGIN,project,inverse,distance,polygonArea,inside} from './geo.js';
 import {GeometryWorkerError,workerClient} from './tile-store.js?v=nav2';
 import {material,modes,palette,shared,palettes} from './shaders.js?v=nav2';
-import {parseCoordinates, measurePath, measurePolygon, measurementGeoJSON, discoverNearby} from './twin-analysis.js';
+import {parseCoordinates, measurePath, measurePolygon, measurementGeoJSON, discoverSnapshot} from './twin-analysis.js';
 import {createSectorPanel} from './twin-sector-panel.js';
 import {createTwinCamera,encodeTwinView,readTwinView} from './twin-camera.js';
 import {createWeatherFeed,formatLocalTime,localSunHour,solarPosition,WEATHER_ATTRIBUTION} from './twin-weather.js';
@@ -54,7 +54,7 @@ const selected={key:null,index:-1};
 const linkedFeature=/^(way|relation)\/(\d{1,13})$/.exec(q.get('feature')??'');
 let linkedFeaturePending=Boolean(linkedFeature);
 const cache=new Map(), busy=new Map(), tileErrors=new Map(), effects=new Map();
-let detailTiles=[],overviewTiles=[],labelsIndex=[],stationsIndex=[],searchIndex=[],placeIndexReady=false,fullIndex;
+let detailTiles=[],overviewTiles=[],labelsIndex=[],stationsIndex=[],searchIndex=[],placeIndexReady=false,fullIndex,placeIndexPhase='partial',discoverQuery;
 let renderScale=0, surfaceWidth=0,surfaceHeight=0, lastCameraMove=-Infinity,lastLabels=-Infinity, labelsDirty=true;
 let requestedTile=null, desiredTiles=new Set(), visibleTiles=new Set(), waitingFor='',firstLoadTile,peekTimer;
 let workFrameMs=0,drawInterval=0,lastDrawAt=0,fastIntervals=0,quickRender=false,softwareGpu=false,nextPrefetch=0;
@@ -619,19 +619,35 @@ function drawScenario(){
   $('scenario-undo').disabled=!sketches.undoable;$('scenario-redo').disabled=!sketches.redoable;
   $('scenario-reset').disabled=!count;$('scenario-export').disabled=!count;
 }
-async function discover(){
-  if(!placeIndexReady)await loadFullIndex();
-  if(accessExpired)return;
-  const list=$('discover-list'),center=orbit?worldPoint(orbit.target.x,orbit.target.z):stage.place??location0;
+function renderDiscover(){
+  if(!discoverQuery||accessExpired)return;
+  const list=$('discover-list'),{center,options}=discoverQuery;
+  const result=discoverSnapshot(atlas.places,center,options,placeIndexPhase);
+  put('discover-status',result.status);$('discover-status').hidden=false;
+  if(!result.retry&&document.activeElement===$('discover-retry'))$('discover-run').focus({preventScroll:true});
+  $('discover-retry').hidden=!result.retry;
+  const activeId=list.contains(document.activeElement)?document.activeElement.dataset.placeId:null;
   list.replaceChildren();
-  const items=discoverNearby(atlas.places,center,{
-    radiusM:Number($('discover-radius').value),category:$('discover-category').value||undefined,limit:8
-  });
-  if(!items.length)list.append(textEl('li','No indexed places within this radius.'));
-  for(const p of items){
+  if(result.empty)list.append(textEl('li',result.empty));
+  for(const p of result.items){
     const item=document.createElement('li'),button=textEl('button',p.name+' · '+Math.round(p.distanceM)+' m');
-    button.type='button';button.onclick=()=>locate(p);item.append(button);list.append(item);
+    button.type='button';button.dataset.placeId=p.id;button.onclick=()=>locate(p);item.append(button);list.append(item);
   }
+  if(activeId)([...list.querySelectorAll('button')].find(b=>b.dataset.placeId===activeId)??$('discover-run')).focus({preventScroll:true});
+}
+function placeIndexPhaseChanged(phase){
+  placeIndexPhase=phase;document.body.dataset.placeIndex=phase;renderDiscover();
+}
+function discover(){
+  if(accessExpired||!atlas)return;
+  // Keep the query that the user actually submitted, rather than rerunning
+  // it at a moving camera centre when a slow background request completes.
+  const center=orbit?worldPoint(orbit.target.x,orbit.target.z):stage.place??location0;
+  discoverQuery={center:{lat:center.lat,lon:center.lon},options:{
+    radiusM:Number($('discover-radius').value),category:$('discover-category').value||undefined,limit:8
+  }};
+  if(!placeIndexReady)void loadFullIndex();
+  renderDiscover();
 }
 function matches(){
   const key=($('search')?.value??'').trim().toLowerCase();
@@ -979,22 +995,25 @@ async function fetchIndex(file){
   checkAtlasAccess(response);
   if(!response.ok)throw new Error('Manifest unavailable');
   const a=await response.json();
-  if(!a.tiles?.length||!Array.isArray(a.places))throw new Error('Invalid manifest');
+  if(!a.tiles?.length||!Array.isArray(a.places)||!a.places.every(p=>p&&typeof p.name==='string'&&
+    Number.isFinite(p.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p.lon)&&Math.abs(p.lon)<=180&&
+    (p.kn==null||typeof p.kn==='string')&&(p.category==null||typeof p.category==='string')))throw new Error('Invalid manifest');
   return a;
 }
 function loadFullIndex(){
   if(accessExpired||placeIndexReady)return Promise.resolve();
   if(fullIndex)return fullIndex;
+  placeIndexPhaseChanged('loading');
   fullIndex=fetchIndex('./atlas-data.json').then(a=>{
     if(accessExpired)return;
     if(atlas.version&&a.version!==atlas.version)throw new Error('Inconsistent atlas revision');
     setPlaceIndex(a.places);placeIndexReady=true;
-    document.body.dataset.placeIndex='full';
+    placeIndexPhaseChanged('full');
     if($('search')?.value&&$('search')===document.activeElement)matches();
     map2d();lastMove=clock();
   }).catch(error=>{
-    if(expireAtlas(error)||accessExpired)return;
-    document.body.dataset.placeIndex='unavailable';
+    if(expireAtlas(error)||accessExpired||placeIndexReady)return;
+    placeIndexPhaseChanged('unavailable');
     if(!$('results').hidden&&!$('results').querySelector('button'))
       $('results').replaceChildren(textEl('li','The full place index is unavailable. Curated places and coordinates still work.'));
   }).finally(()=>{fullIndex=null;});
@@ -1011,10 +1030,10 @@ async function start(){
   detailTiles=atlas.tiles.filter(t=>!t.overview);
   overviewTiles=atlas.tiles.filter(t=>t.overview);
   setPlaceIndex(atlas.places);
-  if(placeIndexReady)document.body.dataset.placeIndex='full';
+  if(placeIndexReady)placeIndexPhaseChanged('full');
   central=atlas.tiles.find(t=>t.id==='central')??atlas.tiles.find(t=>!t.overview)??atlas.tiles[0];
   put('snapshot-date',atlas.snapshot);
-  loadSearch();createSectorPanel(atlas,{onAccessExpired:expireAtlas,accessSignal:accessController.signal});setupConditions();on('discover-run','click',discover);setMode(mode);setHour(when);
+  loadSearch();createSectorPanel(atlas,{onAccessExpired:expireAtlas,accessSignal:accessController.signal});setupConditions();on('discover-run','click',discover);on('discover-retry','click',()=>void loadFullIndex());setMode(mode);setHour(when);
   $('minimap')?.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){e.preventDefault();$('place')?.focus();} });
   try{
     let preset='';try{preset=localStorage.getItem('bluru2077-quality')??'';}catch{}
