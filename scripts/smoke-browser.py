@@ -6,6 +6,8 @@ A browser without WebGL must show the documented fallback, not claim a 3D pass.
 import argparse
 import base64
 import hashlib
+import json
+from datetime import datetime, timezone
 import os
 import re
 from pathlib import Path
@@ -107,6 +109,7 @@ class Fixture:
         self.page.on('console', lambda msg: self.console_errors.append(msg.text[:500]) if msg.type == 'error' else None)
         self.page.on('requestfailed', lambda req: self.failed_requests.append((urlsplit(req.url).scheme, urlsplit(req.url).path, req.failure)))
         self.fault = None
+        self.weather_response = None
         self.counts = {}
         # Some WebKit versions expose Blob.stream()'s internally generated
         # URLs to Playwright. Do not intercept blobs created by this exact
@@ -117,6 +120,11 @@ class Fixture:
         url = urlsplit(route.request.url)
         if f'{url.scheme}://{url.netloc}' != self.base:
             route.abort()
+            return
+        if url.path=='/api/ride-weather' and self.weather_response:
+            self.counts[url.path]=self.counts.get(url.path,0)+1
+            status,body=self.weather_response(url)
+            route.fulfill(status=status,body=json.dumps(body),content_type='application/json',headers={'Retry-After':'60'} if status in (429,503) else {})
             return
         if url.path in {'/api/game-notifications', '/api/ride-weather'}:
             route.fulfill(status=503, body='Local test fixture: upstream disabled')
@@ -190,6 +198,108 @@ def test_ride(browser, base, code, world, require_3d):
                   (' after injected fetch failure/retry' if world == 'central' else ''), flush=True)
         else:
             print(f'ride {world}: WebGL unavailable; documented fallback verified (no 3D pass)', flush=True)
+    finally:
+        f.close()
+
+
+def test_weather_freshness(browser,base,code,require_3d):
+    f=Fixture(browser,base,code)
+    try:
+        # Only the isolated weather API returns synthetic samples. No provider
+        # call or device geolocation. Advance the two clocks used by the client
+        # without advancing physics steps or waiting for real 45-minute ages.
+        f.context.add_init_script("""
+            const wall=Date.now.bind(Date),mono=performance.now.bind(performance);
+            window.weatherClock={offset:0};
+            Date.now=()=>wall()+window.weatherClock.offset;
+            Object.defineProperty(performance,'now',{value:()=>mono()+window.weatherClock.offset});
+        """)
+        offset=0
+        mode={'status':200,'wet':True}
+        cells=[]
+        def response(url):
+            query=parse_qs(url.query)
+            assert set(query)=={'cell'} and len(query['cell'])==1
+            cell=query['cell'][0]
+            assert re.fullmatch(r'-?[0-8]_-?[0-8]',cell)
+            cells.append(cell)
+            if mode['status']!=200:
+                return mode['status'],{'error':'fixture unavailable'}
+            wet=mode['wet']
+            return 200,{'cellId':cell,'observedAt':datetime.fromtimestamp(time.time()+offset/1000,timezone.utc).isoformat(),
+                        'intervalSeconds':900,'temperatureC':23,'cloudCoverPct':90 if wet else 0,
+                        'precipitationMm':1 if wet else 0,'rainMm':1 if wet else 0,'weatherCode':61 if wet else 0,
+                        'windKph':6,'windDirectionDeg':90,'relativeHumidityPct':80,'visibilityM':10000,
+                        'condition':'rain' if wet else 'clear','isWet':wet,'isFoggy':False,'source':'Open-Meteo','stale':False}
+        f.weather_response=response
+        f.enter('/play')
+        if not ride_ready(f.page,require_3d):
+            print('ride weather: explicit WebGL fallback (no 3D pass)',flush=True)
+            return
+        page=f.page
+        canvas=page.locator('.ride-canvas')
+        label=page.locator('.sector-tag small')
+        def advance(ms):
+            nonlocal offset
+            offset+=ms
+            page.evaluate('(v)=>window.weatherClock.offset=v',offset)
+        def state(freshness,condition,grip):
+            expect(canvas).to_have_attribute('data-weather-freshness',freshness,timeout=TIMEOUT)
+            expect(canvas).to_have_attribute('data-weather-condition',condition,timeout=TIMEOUT)
+            expect(canvas).to_have_attribute('data-weather-grip',str(grip),timeout=TIMEOUT)
+            print(f'ride weather: {freshness} {condition}, grip {grip}',flush=True)
+        state('fresh','rain',.71)
+        expect(label).to_contain_text('rain')
+        original_cell=cells[-1]
+        mode['status']=503;advance(601_000)
+        state('stale','rain',.71)
+        expect(label).to_contain_text('stale estimate')
+        assert cells[-1]==original_cell
+        mode['status']=429
+        count=len(cells);advance(36*60_000)
+        state('unavailable','unavailable',1)
+        deadline=time.monotonic()+TIMEOUT/1000
+        while len(cells)==count and time.monotonic()<deadline:
+            page.wait_for_timeout(100)
+        assert len(cells)>count, 'expired sample did not refresh'
+        page.wait_for_timeout(750) # the error body is intentionally aborted; do not await it
+        expect(label).to_contain_text('weather unavailable')
+        assert canvas.get_attribute('data-solar-phase') in ('day','night','twilight')
+        mode.update(status=200,wet=False);advance(61_000)
+        state('fresh','clear',1)
+        expect(label).not_to_contain_text('stale')
+        # Manual modes own the conditions independently of stale/live samples
+        # and suppress requests until Live is chosen again.
+        page.get_by_role('button',name='Setup').click()
+        environment=page.get_by_label('Environment')
+        environment.select_option('Wet');state('manual','rain',.71)
+        count=len(cells);advance(11*60_000)
+        page.wait_for_timeout(500)
+        assert len(cells)==count
+        environment.select_option('Night');state('manual','unavailable',1)
+        environment.select_option('Day');state('manual','unavailable',1)
+        environment.select_option('Live');state('fresh','clear',1)
+        page.get_by_role('button',name='Close setup').click()
+        page.get_by_label('Start',exact=True).select_option('egl-bmtc')
+        expect(page.get_by_label('Start',exact=True)).to_have_value('egl-bmtc',timeout=TIMEOUT)
+        page.wait_for_function("""()=>{const c=document.querySelector('.ride-canvas').dataset;
+            return Math.abs(Number(c.riderX)-4880.45)<80&&Math.abs(Number(c.riderZ)-2269.99)<80}""",timeout=TIMEOUT)
+        # Cell transition's 1.3s settle interval still uses the monotonic clock.
+        target='1_1'
+        deadline=time.monotonic()+TIMEOUT/1000
+        while (not cells or cells[-1]!=target) and time.monotonic()<deadline:
+            page.wait_for_timeout(100)
+        assert cells[-1]==target and original_cell!=target
+        state('fresh','clear',1)
+        mode['status']=401;advance(601_000)
+        renewal=page.get_by_role('alertdialog',name='Ride access expired')
+        renewal.wait_for(timeout=TIMEOUT)
+        link=renewal.get_by_role('link',name='Re-enter passcode')
+        next_url=parse_qs(urlsplit(link.get_attribute('href')).query)['next'][0]
+        assert parse_qs(urlsplit(next_url).query)['start']==['egl-bmtc']
+        count=len(cells);advance(601_000);page.wait_for_timeout(500)
+        assert len(cells)==count
+        print('ride weather: rain, stale 503, expired 429, dry recovery, manual modes, new cell and 401 renewal',flush=True)
     finally:
         f.close()
 
@@ -737,7 +847,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['home','city','central','west','bmtc','ride-modal','ride-modal-mobile','atlas','film','atlas-manifest','atlas-worker','film-worker','buildings3d','buildings2d'],
+    parser.add_argument('--case', choices=['home','city','central','west','weather','bmtc','ride-modal','ride-modal-mobile','atlas','film','atlas-manifest','atlas-worker','film-worker','buildings3d','buildings2d'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -754,6 +864,7 @@ def main():
             'city': lambda b,u,c:test_ride(b,u,c,'city',require_3d),
             'central': lambda b,u,c:test_ride(b,u,c,'central',require_3d),
             'west': lambda b,u,c:test_ride(b,u,c,'west',require_3d),
+            'weather': lambda b,u,c:test_weather_freshness(b,u,c,require_3d),
             'bmtc': lambda b,u,c:test_bmtc_recovery(b,u,c,require_3d),
             'ride-modal': lambda b,u,c:test_ride_modal(b,u,c,False,require_3d),
             'ride-modal-mobile': lambda b,u,c:test_ride_modal(b,u,c,True,require_3d),

@@ -9,7 +9,8 @@ import {createRideSound} from '../../ride/sound';
 import {detectRideDevice,rideNeedsRotation,usesLandscapeRide,touchDriveInputs,rideGamepadGate,usesTouchControls,type DriveAction,type RideControlMode} from '../../ride/input-device';
 import {createRideAreaTracker,rideRoadLabel} from '../../ride/ride-location-hud';
 import {getBengaluruClock} from '../../ride/bengaluru-clock';
-import {weatherCellId,type LiveWeather} from '../../ride/live-weather';
+import type {LiveWeather} from '../../ride/live-weather';
+import {createRideWeatherClient,rideWeatherGrip,rideWeatherFreshness} from '../../ride/ride-weather-client';
 import {isAboveGroundBuilding} from '../../ride/building-location';
 import type {BikeInput,BikePose,RideBlockReason,BikeSurfaceKind} from '../../ride/physics';
 import type {Point, Sector} from '../../ride/scene';
@@ -255,30 +256,15 @@ export default function RideScreen(){
    let mode=0,halt=false,site:number|null=null,shown=mapChoice.current??!(deviceRef.current.compact||usesLandscapeRide(deviceRef.current)),goal:string='',path:Point[]|undefined, routeDistance=0,prev=performance.now(),lastUI=0,snap=true;
    let lastRoute=0,jump=0,loadingStart=false,clockUpdate=0,clock=getBengaluruClock(),jumpController:AbortController|undefined;
    showMap(shown);
-   let weatherSample:LiveWeather|undefined,lastCell='',lastWeather=0,weatherRequest=0,weatherCandidate='',candidateAt=0;
-   const weatherUpdates=(x:number,z:number,now:number)=>{
-    if(sessionExpired)return;
-    if(settings.current.weather!=='Live'){lastCell='';lastWeather=0;weatherCandidate='';return;}
-    const cell=weatherCellId(x,z);
-    if(!cell)return;
-    if(cell!==weatherCandidate){weatherCandidate=cell;candidateAt=now;}
-    if(cell===lastCell&&now-lastWeather<600000)return;
-    if(lastCell&&cell!==lastCell&&now-candidateAt<1300)return;
-    const first=cell!==lastCell,id=++weatherRequest;lastCell=cell;lastWeather=now;
-    if(first){weatherSample=undefined;setLocalWeather(null);render?.setLiveWeather();sim.setSurfaceGrip(1);}
-    void fetch('/api/ride-weather?cell='+encodeURIComponent(cell),{cache:'no-store',signal:abort.signal}).then(async r=>{
-      checkAccessResponse(r);if(!r.ok)throw Error('Weather unavailable');
-      const sample=await r.json() as LiveWeather;
-      if(sample.cellId!==cell||sample.source!=='Open-Meteo'||!Number.isFinite(sample.temperatureC))throw Error('Invalid weather response');
-      if(stop||sessionExpired||id!==weatherRequest||settings.current.weather!=='Live')return;
-      weatherSample=sample;setLocalWeather(sample);render?.setLiveWeather(sample);sim.setSurfaceGrip(sample.isWet?.71:1);
-    }).catch(error=>{
-      if(stop||sessionExpired||id!==weatherRequest)return;
-      if(isAccessExpired(error)){expire();return;}
-      if(first){setLocalWeather(null);render?.setLiveWeather();}
-      lastWeather=now-545000;
-    });
+   let weatherSample:LiveWeather|undefined;
+   const applyWeatherGrip=()=>{
+    const mode=settings.current.weather,grip=rideWeatherGrip(mode,weatherSample);
+    sim.setSurfaceGrip(grip);c.dataset.weatherGrip=String(grip);
+    c.dataset.weatherFreshness=rideWeatherFreshness(mode,weatherSample);
    };
+   const weatherController=createRideWeatherClient({parent:abort.signal,onAccessExpired:expire,publish:sample=>{
+    weatherSample=sample;setLocalWeather(sample??null);render?.setLiveWeather(sample);applyWeatherGrip();
+   }});
    const sound=createRideSound(setAudio,()=>setAudioUnavailable(true));
    let storage:Storage|undefined;
    try{storage=window.localStorage;const savedV3=storage.getItem('blr-ride-prefs-3'),savedV2=storage.getItem('blr-ride-prefs-2'),raw=savedV3??savedV2??storage.getItem('blr-ride-prefs-1');if(raw){
@@ -293,7 +279,7 @@ export default function RideScreen(){
    };
    function apply(){
     const a=settings.current;
-    render?.setQuality(a.quality,deviceRef.current.constrained);render?.setWeather(a.weather);render?.setColor(a.paint);sim.setPreset(a.handling as Parameters<typeof sim.setPreset>[0]);sim.setSurfaceGrip(a.weather==='Wet'||a.weather==='Live'&&weatherSample?.isWet ? .71:1);
+    weatherController.setMode(a.weather);render?.setQuality(a.quality,deviceRef.current.constrained);render?.setWeather(a.weather);render?.setColor(a.paint);sim.setPreset(a.handling as Parameters<typeof sim.setPreset>[0]);applyWeatherGrip();
     setPrefs({...a});
    }
    apply();
@@ -369,9 +355,10 @@ export default function RideScreen(){
     if(!visible){clear();if(benchmark){benchmarkEpoch++;benchmarkPrevious=undefined;}}
     if(visible!==visibleAudio){visibleAudio=visible;sound.setVisible(visible);}
    };
-   const lost=(e:Event)=>{e.preventDefault();clear();cancelAnimationFrame(frame);sound.setVisible(false);setReady(false);setMessage('The graphics context was lost. Restart the ride to recover.');};
+   const lost=(e:Event)=>{e.preventDefault();clear();weatherController.dispose();cancelAnimationFrame(frame);sound.setVisible(false);setReady(false);setMessage('The graphics context was lost. Restart the ride to recover.');};
    c.addEventListener('webglcontextlost',lost);window.addEventListener('keydown',keydown);window.addEventListener('keyup',keyup);window.addEventListener('blur',clear);window.addEventListener('focusin',focusInput);document.addEventListener('visibilitychange',visibility);
    cleanup=()=>{
+    weatherController.dispose();delete c.dataset.weatherGrip;delete c.dataset.weatherFreshness;
     jumpController?.abort();const active=render;render=undefined;active?.dispose();sim.dispose();sound.dispose();
     c.removeEventListener('webglcontextlost',lost);window.removeEventListener('keydown',keydown);window.removeEventListener('keyup',keyup);window.removeEventListener('blur',clear);window.removeEventListener('focusin',focusInput);document.removeEventListener('visibilitychange',visibility);cmd.current=()=>{};clear();
    };
@@ -401,9 +388,9 @@ export default function RideScreen(){
      input.brake=(held.has('ArrowDown')||held.has('Space'))?1:pad?.buttons[6]?.value??0;
      input.reverse=held.has('KeyB')?1:pad?.buttons[2]?.pressed?1:0;
     }
-    const p=ridden?sim.update(dt,input):sim.getState();
+    const currentPose=sim.getState();weatherController.update(currentPose.x,currentPose.z);
+    const p=ridden?sim.update(dt,input):currentPose;
     if(benchmark){benchmark.gauge('ride.inputThrottle',input.throttle);benchmark.gauge('ride.speedKph',Math.abs(p.speed)*3.6);benchmark.rideFrame(ridden?p:undefined,now,benchmarkEpoch);}
-    weatherUpdates(p.x,p.z,now);
     const environment=settings.current.weather;
     const rain=environment==='Wet'?.6:environment==='Live'&&weatherSample?.isWet
       ?Math.max(.24,Math.min(1,(weatherSample.rainMm||weatherSample.precipitationMm)/2)):0;
@@ -419,14 +406,14 @@ export default function RideScreen(){
       if(map.current&&shown){const cityMap=render.cityMap(p.x,p.z);fill(map.current,data,p,path,cityMap?.outlines??render.sceneryForMap(p.x,p.z),cityMap);}
     }
     if(benchmark)benchmark.sample('frame.cpuWork',performance.now()-benchmarkStart);
-    }catch{cancelAnimationFrame(frame);sound.setVisible(false);setReady(false);setMessage('The ride stopped unexpectedly. Reload the sector to recover.');}
+    }catch{weatherController.dispose();cancelAnimationFrame(frame);sound.setVisible(false);setReady(false);setMessage('The ride stopped unexpectedly. Reload the sector to recover.');}
    }
    setWorld(data);setReady(true);setMessage('');setPlaces(spawn.id);
    const requested=new URLSearchParams(window.location.search).get('building');
    if(requested&&buildingShowcase.includes(Number(requested))) cmd.current('building',requested);
    frame=requestAnimationFrame(loop);
   };
-  setAccessRenewal('');setWorld(null);setReady(false);setPaused(false);setLandmarkView('');setCamera(0);showMap(true);setDestination('');setRoute('');setAudio(false);setAudioUnavailable(false);setMessage('Loading world and physics…');
+  setAccessRenewal('');setWorld(null);setReady(false);setPaused(false);setLandmarkView('');setCamera(0);showMap(true);setDestination('');setRoute('');setLocalWeather(null);setAudio(false);setAudioUnavailable(false);setMessage('Loading world and physics…');
   read().catch(e=>{if(!stop){if(isAccessExpired(e)){expire();return;}release();if(!sessionExpired)setMessage(e instanceof Error?e.message:'Could not start the ride.');}});
   return ()=>{stop=true;abort.abort();cancelAnimationFrame(frame);release();if(benchmark)delete window.__namooruRideBenchmark;benchmarkRef.current=null;};
  },[attempt]);
@@ -460,7 +447,7 @@ export default function RideScreen(){
   onKeyUp={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();syncPressed(buttons.current.end('key-'+action));}}}
   onBlur={()=>syncPressed(buttons.current.end('key-'+action))}
  ><DriveControlFace action={action}/></button>;
- const environmentLabel=prefs.weather==='Live'?(pose.light||'Live Bengaluru time')+(localWeather?' · '+localWeather.condition.replaceAll('-',' ')+' · '+Math.round(localWeather.temperatureC)+'°C'+(localWeather.stale?' (last update)':''):' · weather unavailable'):prefs.weather==='Wet'?'Simulated wet road':prefs.weather==='Night'?'Simulated night':cityMode?'Mapped streets · simulated street life':'OSM roads · interpreted scenery';
+ const environmentLabel=prefs.weather==='Live'?(pose.light||'Live Bengaluru time')+(localWeather?' · '+localWeather.condition.replaceAll('-',' ')+' · '+Math.round(localWeather.temperatureC)+'°C'+(localWeather.stale?' (stale estimate)':''):' · weather unavailable'):prefs.weather==='Wet'?'Simulated wet road':prefs.weather==='Night'?'Simulated night':cityMode?'Simulated daylight · mapped streets · simulated street life':'Simulated daylight · interpreted scenery';
  const rideNotice=startError||(pose.tiles==='spawning'?'Loading your start…':pose.blockedBy?boundaryLabels[pose.blockedBy]:'');
  const useTool=(action:'map'|'camera'|'sound')=>{cmd.current(action);if(compact&&action!=='sound')closeTools();};
  const pauseButton=<button type="button" className="cockpit-pause" title={paused?'Resume':'Pause'} aria-label={paused?'Resume ride':'Pause ride'} onClick={()=>{if(toolsShown)closeTools();cmd.current('pause');}} disabled={!ready} ><RideGlyph name={paused?'play':'pause'}/>{!mobileRide&&<span>{paused?'Resume':'Pause'}</span>}</button>;
