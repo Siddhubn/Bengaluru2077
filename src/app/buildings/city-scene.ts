@@ -1,5 +1,6 @@
 import {isAccessExpired} from '../../auth/client-access';
 import {requestBuildingTile} from './tile-request';
+import {planViewportTiles,BUILDING_CAMERA_TILT,type OverviewReason} from './viewport-tiles';
 import * as T from 'three';
 import {buildingRoof} from '../../ride/building-volumes';
 export type Point=[number,number];
@@ -12,7 +13,7 @@ export function validManifest(m:unknown):m is Manifest {
  const a=m as Manifest,b=a.bounds;
  return Array.isArray(b)&&b.length===4&&b.every(Number.isFinite)&&b[0]<b[2]&&b[1]<b[3]&&Array.isArray(a.origin)&&a.origin.length===2&&a.origin.every(Number.isFinite)&&Number.isFinite(a.count)&&typeof a.region==='string'&&typeof a.source==='string'&&Number.isFinite(a.tileSize)&&a.tileSize>=400&&a.tileSize<=5000&&Array.isArray(a.tiles)&&a.tiles.length<10000&&a.tiles.every(v=>v&&idPattern.test(v.id)&&Number.isInteger(v.count)&&v.count>0);
 }
-export type Status={shown:number;loading:number;failed:number;overview:boolean};
+export type Status={shown:number;loading:number;failed:number;overview:boolean;visibleTiles:number;selectedTiles:number;readyTiles:number;overviewReason:OverviewReason};
 export function cityScene(canvas:HTMLCanvasElement,m:Manifest,report:(v:Status)=>void,pick:(v:Feature|null)=>void,onAccessExpired?:()=>void){
  const r=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});r.setPixelRatio(Math.min(devicePixelRatio,1.5));
  const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,1,250000);
@@ -41,9 +42,9 @@ export function cityScene(canvas:HTMLCanvasElement,m:Manifest,report:(v:Status)=
  const loaded=new Map<string,Batch>();
  const colors={tag:new T.Color('#8bcba8'),levels:new T.Color('#6e9ca8'),estimated:new T.Color('#567581')};
  let view:View={x:0,z:0,span:2600,flat:false},wanted:string[]=[],disposed=false,expired=false,invalid=true,updated='',width=1,height=1,raf=0;
- let zoomedOut=false;const ray=new T.Raycaster(),vec=new T.Vector2();
+ let zoomedOut=false,hasView=false,visibleTiles=0,overviewReason:OverviewReason=null;const ray=new T.Raycaster(),vec=new T.Vector2();
  const retry=()=>{if(disposed||expired)return;failed.clear();requestTiles();};
- function status(){const v={shown:[...loaded.values()].filter(b=>b.mesh).reduce((a,b)=>a+b.cuts.length,0),loading:pending.size+[...loaded.values()].filter(b=>!b.mesh).length,failed:failed.size,overview:zoomedOut};const key=JSON.stringify(v);if(key!==updated){updated=key;report(v);}}
+ function status(){const v={shown:[...loaded.values()].filter(b=>b.mesh).reduce((a,b)=>a+b.cuts.length,0),loading:pending.size+[...loaded.values()].filter(b=>!b.mesh).length,failed:failed.size,overview:zoomedOut,visibleTiles,selectedTiles:wanted.length,readyTiles:[...loaded.values()].filter(b=>b.mesh).length,overviewReason};const key=JSON.stringify(v);if(key!==updated){updated=key;report(v);}}
  function deleteTile(id:string){const mesh=loaded.get(id)?.mesh;if(mesh){mesh.removeFromParent();mesh.geometry.dispose();invalid=true;}loaded.delete(id);}
  function expireAccess(){
   if(disposed||expired)return;
@@ -73,9 +74,9 @@ export function cityScene(canvas:HTMLCanvasElement,m:Manifest,report:(v:Status)=
   }status();
  }
  function selectTiles(){
-  zoomedOut=view.span>7200;gridMesh.visible=zoomedOut;glowMesh.visible=zoomedOut;
-  const limit=m.tileSize*1.85, edge=Math.min(view.span*.65,limit);
-  wanted=zoomedOut?[]:tiles.map(t=>({id:t.id,d:Math.hypot((t.xy[0]+.5)*m.tileSize-view.x,(t.xy[1]+.5)*m.tileSize-view.z)})).filter(v=>v.d<=edge+m.tileSize*.73).sort((a,b)=>a.d-b.d).slice(0,12).map(v=>v.id);
+  const plan=planViewportTiles(m,view,width,height);
+  wanted=plan.wanted;visibleTiles=plan.visible.length;overviewReason=plan.overviewReason;
+  zoomedOut=overviewReason!==null;gridMesh.visible=zoomedOut;glowMesh.visible=zoomedOut;
   for(const [id,c] of pending)if(!wanted.includes(id))c.abort();
   for(const id of loaded.keys())if(!wanted.includes(id))deleteTile(id);
   for(const id of failed)if(!wanted.includes(id))failed.delete(id);
@@ -111,11 +112,11 @@ export function cityScene(canvas:HTMLCanvasElement,m:Manifest,report:(v:Status)=
  function projection(){
   const half=view.span/2,aspect=width/height;
   camera.left=-half*aspect;camera.right=half*aspect;camera.top=half;camera.bottom=-half;
-  camera.position.set(view.x,Math.max(3500,view.span),view.z+(view.flat?.01:Math.max(3500,view.span)*.61));
+  camera.position.set(view.x,Math.max(3500,view.span),view.z+(view.flat?.01:Math.max(3500,view.span)*BUILDING_CAMERA_TILT));
   camera.lookAt(view.x,0,view.z);camera.updateProjectionMatrix();camera.updateMatrixWorld();invalid=true;
  }
- function viewTo(v:View){if(disposed||expired)return;view=v;projection();selectTiles();}
- function size(){const a=canvas.getBoundingClientRect();width=Math.max(1,a.width);height=Math.max(1,a.height);r.setSize(width,height,false);projection();}
+ function viewTo(v:View){if(disposed||expired)return;view=v;hasView=true;projection();selectTiles();}
+ function size(){const a=canvas.getBoundingClientRect();width=Math.max(1,a.width);height=Math.max(1,a.height);r.setSize(width,height,false);projection();if(hasView&&!disposed&&!expired)selectTiles();}
  const resize=new ResizeObserver(size);resize.observe(canvas);size();
  function clear(){if(hilite){hilite.removeFromParent();hilite.geometry.dispose();hilite=undefined;invalid=true;}pick(null);}
  function click(px:number,py:number){

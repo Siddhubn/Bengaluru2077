@@ -358,8 +358,11 @@ def test_buildings(browser, base, code, no_webgl, require_3d):
             pass
         def drawn():
             f.page.wait_for_function("""() => {
-              const status=document.querySelector('.cb-current')?.textContent || '';
-              return status.includes('drawn nearby') && !status.startsWith('0 ');
+              const node=document.querySelector('.cb-current');
+              const status=node?.textContent || '';
+              return status.includes('drawn nearby') && !status.startsWith('0 ') &&
+                Number(node.dataset.selectedTiles)>0 && node.dataset.selectedTiles===node.dataset.readyTiles;
+
             }""", timeout=TIMEOUT)
         drawn()
         assert f.page.get_by_role('button',name='Try again').count()==0, 'Obsolete cancellation was reported as failure'
@@ -388,6 +391,42 @@ def test_buildings(browser, base, code, no_webgl, require_3d):
         drawn()
         assert '13.1000, 77.5950' in f.page.locator('.cb-hud').inner_text()
         print(f'buildings {"2D" if flat else "3D"}: render, 503 retry, 401 renewal restores view', flush=True)
+        # Exercise real viewport resizing, partial detail and both overview
+        # thresholds, without increasing the twelve-tile budget.
+        status=f.page.locator('.cb-current')
+        f.page.set_viewport_size({'width':1800,'height':600})
+        jump.select_option(label='City centre')
+        expect(status).to_have_attribute('data-coverage','partial',timeout=TIMEOUT)
+        drawn()
+        assert int(status.get_attribute('data-visible-tiles'))>12
+        assert status.get_attribute('data-selected-tiles')=='12'
+        assert 'Partial coverage' in status.inner_text()
+        for _ in range(2):
+            f.page.get_by_role('button',name='Zoom out',exact=True).click()
+        expect(status).to_have_attribute('data-overview-reason','budget',timeout=TIMEOUT)
+        expect(status).to_have_attribute('data-selected-tiles','0')
+        assert 'Wide-view overview' in status.inner_text()
+        f.page.set_viewport_size({'width':390,'height':850})
+        expect(status).to_have_attribute('data-overview-reason','',timeout=TIMEOUT)
+        drawn()
+        for _ in range(2):
+            f.page.get_by_role('button',name='Zoom out',exact=True).click()
+        expect(status).to_have_attribute('data-overview-reason','span',timeout=TIMEOUT)
+        expect(status).to_have_attribute('data-ready-tiles','0')
+        for _ in range(5):
+            f.page.get_by_role('button',name='Zoom in',exact=True).click()
+        expect(status).to_have_attribute('data-overview-reason','',timeout=TIMEOUT)
+        drawn()
+        assert status.get_attribute('data-visible-tiles')==status.get_attribute('data-selected-tiles')
+        assert status.get_attribute('data-ready-tiles')==status.get_attribute('data-selected-tiles')
+        assert 'Partial coverage' not in status.inner_text()
+        canvas=f.page.locator('canvas[aria-label="Interactive 2D city building map"]' if flat else 'canvas[aria-label="Interactive city building map"]')
+        before=f.page.locator('.cb-hud').inner_text()
+        canvas.press('ArrowRight')
+        expect(f.page.locator('.cb-hud')).not_to_have_text(before,timeout=TIMEOUT)
+        drawn()
+        assert int(status.get_attribute('data-selected-tiles'))<=12
+        print(f'buildings {"2D" if flat else "3D"}: wide/portrait resize, partial count, overview thresholds and pan',flush=True)
     finally:
         f.close()
 

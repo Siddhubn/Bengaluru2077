@@ -11,6 +11,8 @@ The pinned run produced **742,491 mapped building outlines** and **404 distinct 
 - **Batch rules**: visit source building and building-part polygons, including multipolygons and holes. Keep areas whose representative point falls inside the city boundary; clip straddling polygons to the boundary. Exclude non-building values such as planned, demolished, and building=no. Identical outer outlines in the same category are deduplicated, preferring relations when a closed way and multipolygon duplicate one another. An ID can appear more than once where it represents disconnected polygons. Counts are area records, not a physical census.
 - **Rendering**: stream nearby grid cells in 3D. Select a building to see its source ID, height basis and available tags. Documented roof geometry uses supported mapped shapes; ordinary façades and any untagged height are approximations. No street photos, building interiors, or external map provider are used.
 
+Both 3D and 2D select indexed tiles intersecting the current viewport, including a conservative edge margin for footprints crossing their owner tile. Detail is bounded to 12 tiles and three concurrent requests. A larger view displays the rendered/eligible tile count and an explicit partial-coverage notice; views beyond 7,200m vertical span or with more than 48 relevant tiles use the overview until zoomed in. Resizing recalculates the selection, so a gap in a partial view is not evidence of missing source buildings.
+
 ## Reproduce and verify
 
 ```sh

@@ -1,5 +1,6 @@
 import {isAccessExpired} from '../../auth/client-access';
 import {requestBuildingTile} from './tile-request';
+import {planViewportTiles,type OverviewReason} from './viewport-tiles';
 import type {Feature,Manifest,Status,View,Point} from './city-scene';
 const shades={tag:'#9adab9',levels:'#76aeb7',estimated:'#557783'};
 const border='#263e48', accent='#daffa9';
@@ -29,7 +30,7 @@ export function flatScene(canvas:HTMLCanvasElement,m:Manifest,report:(s:Status)=
  }
  for(const p of m.boundary??[])ringPath(outline,p);
  for(const t of index){const x=t.p[0]*m.tileSize,z=t.p[1]*m.tileSize;grid.rect(x,z,m.tileSize,m.tileSize);}
- let view:View={x:0,z:0,span:2650,flat:true},selected:Feature|null=null,wanted:string[]=[],overview=false,disposed=false,expired=false,raf=0,last='',w=1,h=1;
+ let view:View={x:0,z:0,span:2650,flat:true},selected:Feature|null=null,wanted:string[]=[],overview=false,hasView=false,visibleTiles=0,overviewReason:OverviewReason=null,disposed=false,expired=false,raf=0,last='',w=1,h=1;
  function draw(){
   raf=0;if(disposed)return;
   const d=Math.min(devicePixelRatio??1,1.5),s=h/Math.max(1,view.span);
@@ -48,7 +49,7 @@ export function flatScene(canvas:HTMLCanvasElement,m:Manifest,report:(s:Status)=
  function invalidate(){if(!disposed&&!raf)raf=requestAnimationFrame(draw);}
  function status(){
   if(disposed)return;
-  const s={shown:[...loaded.values()].reduce((n,b)=>n+b.records.length,0),loading:pending.size,failed:failed.size,overview};
+  const s={shown:[...loaded.values()].reduce((n,b)=>n+b.records.length,0),loading:pending.size,failed:failed.size,overview,visibleTiles,selectedTiles:wanted.length,readyTiles:loaded.size,overviewReason};
   const key=JSON.stringify(s);if(key!==last){last=key;report(s);}
  }
  function expireAccess(){
@@ -81,18 +82,18 @@ export function flatScene(canvas:HTMLCanvasElement,m:Manifest,report:(s:Status)=
   }
   status();
  }
- function viewTo(v:View){if(disposed||expired)return;
-  view=v;overview=v.span>7200;
-  const range=Math.min(v.span*.65,m.tileSize*1.85)+m.tileSize*.73;
-  wanted=overview?[]:index.map(t=>({id:t.id,d:Math.hypot((t.p[0]+.5)*m.tileSize-v.x,(t.p[1]+.5)*m.tileSize-v.z)})).filter(t=>t.d<=range).sort((a,b)=>a.d-b.d).slice(0,12).map(t=>t.id);
+ function selectTiles(){
+  const plan=planViewportTiles(m,{...view,flat:true},w,h);
+  wanted=plan.wanted;visibleTiles=plan.visible.length;overviewReason=plan.overviewReason;overview=overviewReason!==null;
   for(const [id,c] of pending)if(!wanted.includes(id))c.abort();
   for(const id of loaded.keys())if(!wanted.includes(id))loaded.delete(id);
   for(const id of failed)if(!wanted.includes(id))failed.delete(id);
   fetchTiles();invalidate();
  }
+ function viewTo(v:View){if(disposed||expired)return;view=v;hasView=true;selectTiles();}
  function size(){
   const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio??1,1.5);w=Math.max(1,r.width);h=Math.max(1,r.height);
-  canvas.width=Math.ceil(w*d);canvas.height=Math.ceil(h*d);invalidate();
+  canvas.width=Math.ceil(w*d);canvas.height=Math.ceil(h*d);if(hasView&&!disposed&&!expired)selectTiles();else invalidate();
  }
  const obs=new ResizeObserver(size);obs.observe(canvas);size();
  function clear(){selected=null;pick(null);invalidate();}
