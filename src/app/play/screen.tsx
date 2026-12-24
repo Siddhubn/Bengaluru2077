@@ -3,6 +3,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {createRideBenchmark,buildRideBenchmarkReport,type RideBenchmark} from '../../ride/ride-benchmark';
 import {cityRideContact} from '../../ride/city-ride-contact';
 import {streetDetailsScope,type CityStreetSnapshot,type RideWorldMode} from '../../ride/street-details-scope';
+import {selectLinkedStart,prepareLinkedStart,resolveLinkedBuilding,rideLinkNotice} from '../../ride/deep-link';
 import {createRideReturnGate,type RideReturnPhase} from '../../ride/ride-return';
 import {withRideDeadline} from '../../ride/request-deadline';
 import {checkAccessResponse,isAccessExpired,rideAccessHref} from '../../auth/client-access';
@@ -128,6 +129,7 @@ export default function RideScreen(){
  const [pose,setPose]=useState<Display>(initial),[camera,setCamera]=useState(0),[paused,setPaused]=useState(false),[mapShown,showMap]=useState(true);
  const [localWeather,setLocalWeather]=useState<LiveWeather|null>(null);
  const [west,setWest]=useState(false),[cityMode,setCity]=useState(true),[startError,setStartError]=useState('');
+ const [linkNotice,setLinkNotice]=useState<ReturnType<typeof rideLinkNotice>>(null);
  const [returnPhase,setReturnPhase]=useState<RideReturnPhase>('idle');
  const [toolsShown,showTools]=useState(false),[locationsShown,showLocations]=useState(false);
  const [rotationRequired,setRotationRequired]=useState(false);
@@ -205,7 +207,7 @@ export default function RideScreen(){
    sessionExpired=true;cancelAnimationFrame(frame);
    try{pauseForAccess();}catch{}
    abort.abort();try{release();}catch{}
-   setReady(false);setWorld(null);setCitySnapshot(null);setPaused(true);setReturnPhase('idle');setStartError('');setMessage('');setLocalWeather(null);
+   setReady(false);setWorld(null);setCitySnapshot(null);setPaused(true);setReturnPhase('idle');setStartError('');setLinkNotice(null);setMessage('');setLocalWeather(null);
    showTools(false);showLocations(false);showGarage(false);showDetails(false);menu.current=false;
    setAccessRenewal(rideAccessHref(window.location.search,reentryStart));
   }
@@ -238,9 +240,10 @@ export default function RideScreen(){
    const geo=city??createRoadIndex(data);
    const areaTracker=createRideAreaTracker();
    const navigatorGraph=city?null:createRideNavigator(data);
-   let spawn=data.landmarks.find(s=>s.id===(params.get('start')??data.defaultSpawn))??data.landmarks[0];
-   reentryStart=spawn.id;
-   if(city)spawn=await readySpawn(city,spawn);
+   const selection=selectLinkedStart(data.landmarks,data.defaultSpawn,params.get('start'));
+   const initial=await prepareLinkedStart(selection,spot=>city?readySpawn(city,spot,abort.signal):Promise.resolve(spot),
+    id=>{reentryStart=id;},abort.signal);
+   let spawn=initial.spawn;
    benchmark?.sample('launch.spawnReady',performance.now());
    if(stop||sessionExpired){release();return;}
    let render:ReturnType<typeof createScene>|undefined;
@@ -300,6 +303,11 @@ export default function RideScreen(){
     // physics until a rendered frame confirms the local world is ready.
     render?.viewBuilding(null);site=null;setLandmarkView('');
    };
+   const inspectBuilding=(id:number)=>{
+    const found=data.buildings.find(b=>b.id===id&&!b.part);
+    if(!found||!render?.viewBuilding(id))return false;
+    site=id;halt=true;clear();snap=true;setPaused(true);setLandmarkView(buildingName(found));return true;
+   };
    cmd.current=(action,value)=>{
     if(action==='clear-input'){clear();return;}
     if(sessionExpired)return;
@@ -310,9 +318,7 @@ export default function RideScreen(){
     if(site!==null&&loadingStart&&['building','reset','pause','camera'].includes(action))return;
     if(action==='building'){
      if(loadingStart)return;
-     const id=Number(value),found=data.buildings.find(b=>b.id===id&&!b.part);
-     if(!found||!render?.viewBuilding(id))return;
-     site=id;halt=true;clear();snap=true;setPaused(true);setLandmarkView(buildingName(found));
+     if(inspectBuilding(Number(value)))setLinkNotice(null);
      return;
     }
     if(site!==null && (['reset','pause','camera'].includes(action)||(!city&&action==='spawn'))){
@@ -343,7 +349,7 @@ export default function RideScreen(){
         :'This start is currently blocked. Your ride is still here. Try again or choose another start.');
        c.focus({preventScroll:true});return;
       }
-      spawn=land;reentryStart=land.id;areaTracker.reset();setPlaces(land.id);setStartError('');snap=true;clear();updateRoute();
+      spawn=land;reentryStart=land.id;areaTracker.reset();setPlaces(land.id);setStartError('');setLinkNotice(null);snap=true;clear();updateRoute();
       // An explicitly chosen new start does not need the old, unavailable
       // neighborhood. After relocation, gate the new local rendered world.
       if(city&&(site!==null||returnGate.phase!=='idle')){afterReturn=undefined;beginReturn();}
@@ -444,11 +450,12 @@ export default function RideScreen(){
     }catch{weatherController.dispose();cancelAnimationFrame(frame);sound.setVisible(false);setReady(false);setMessage('The ride stopped unexpectedly. Reload the sector to recover.');}
    }
    setWorld(data);setCitySnapshot(city?.snapshotStats??null);setReady(true);setMessage('');setPlaces(spawn.id);
-   const requested=new URLSearchParams(window.location.search).get('building');
-   if(requested&&buildingShowcase.includes(Number(requested))) cmd.current('building',requested);
+   const requested=params.get('building'),building=resolveLinkedBuilding(requested,buildingShowcase,data.buildings);
+   const buildingUnavailable=requested!==null&&(!building||!inspectBuilding(building.id));
+   setLinkNotice(rideLinkNotice(initial.issue,buildingUnavailable,spawn.name));
    frame=requestAnimationFrame(loop);
   };
-  setAccessRenewal('');setWorld(null);setCitySnapshot(null);setReady(false);setPaused(false);setReturnPhase('idle');setLandmarkView('');setCamera(0);showMap(true);setDestination('');setRoute('');setLocalWeather(null);setAudio(false);setAudioUnavailable(false);setMessage('Loading world and physics…');
+  setAccessRenewal('');setWorld(null);setCitySnapshot(null);setLinkNotice(null);setReady(false);setPaused(false);setReturnPhase('idle');setLandmarkView('');setCamera(0);showMap(true);setDestination('');setRoute('');setLocalWeather(null);setAudio(false);setAudioUnavailable(false);setMessage('Loading world and physics…');
   read().catch(e=>{if(!stop){if(isAccessExpired(e)){expire();return;}release();if(!sessionExpired)setMessage(e instanceof Error?e.message:'Could not start the ride.');}});
   return ()=>{stop=true;abort.abort();cancelAnimationFrame(frame);release();if(benchmark)delete window.__namooruRideBenchmark;benchmarkRef.current=null;};
  },[attempt]);
@@ -483,7 +490,8 @@ export default function RideScreen(){
   onBlur={()=>syncPressed(buttons.current.end('key-'+action))}
  ><DriveControlFace action={action}/></button>;
  const environmentLabel=prefs.weather==='Live'?(pose.light||'Live Bengaluru time')+(localWeather?' · '+localWeather.condition.replaceAll('-',' ')+' · '+Math.round(localWeather.temperatureC)+'°C'+(localWeather.stale?' (stale estimate)':''):' · weather unavailable'):prefs.weather==='Wet'?'Simulated wet road':prefs.weather==='Night'?'Simulated night':cityMode?'Simulated daylight · mapped streets · simulated street life':'Simulated daylight · interpreted scenery';
- const rideNotice=startError||(pose.tiles==='spawning'?'Loading your start…':pose.blockedBy?boundaryLabels[pose.blockedBy]:'');
+ const rideNotice=startError||(pose.tiles==='spawning'?'Loading your start…':pose.blockedBy?boundaryLabels[pose.blockedBy]:'')||linkNotice?.text;
+ const showLinkNotice=!!linkNotice&&rideNotice===linkNotice.text;
  const useTool=(action:'map'|'camera'|'sound')=>{cmd.current(action);if(compact&&action!=='sound')closeTools();};
  const pauseButton=<button type="button" className="cockpit-pause" title={paused?'Resume':'Pause'} aria-label={paused?'Resume ride':'Pause ride'} onClick={()=>{if(toolsShown)closeTools();cmd.current('pause');}} disabled={!ready||returnPhase!=='idle'} ><RideGlyph name={paused?'play':'pause'}/>{!mobileRide&&<span>{paused?'Resume':'Pause'}</span>}</button>;
  return <div className="ride" data-input={touchControls?"touch":"keyboard"} data-device-os={device.os} data-compact={compact} data-mobile-ride={mobileRide} data-rotation-required={rotationRequired} data-panel-open={toolsShown||garage||mapDetails||locationsShown} data-modal-open={modalOpen} data-paused={paused} data-return-phase={returnPhase} data-map-open={mapShown} onPointerDown={e=>{if(!rotation.current&&e.target===canvas.current)canvas.current?.focus();}}>
@@ -544,7 +552,7 @@ export default function RideScreen(){
     {!mobileRide&&<button type="button" className="touch-recover" aria-label="Recover here" disabled={returnPhase!=='idle'} onClick={()=>cmd.current('reset')}>↻</button>}
     <div className="touch-pedals">{touch('brake-reverse','Brake or hold to reverse')}{touch('go','Accelerate')}</div>
    </section>}
-   {rideNotice&&<p className="ride-boundary" data-actionable={pose.tiles==='spawning'} role="status">{rideNotice}{pose.tiles==='spawning'&&<> <button type="button" onClick={()=>cmd.current('cancel-start')}>Cancel start</button></>}</p>}</>}
+   {rideNotice&&<p className="ride-boundary" data-testid={showLinkNotice?'ride-link-notice':undefined} data-actionable={pose.tiles==='spawning'||showLinkNotice} role="status">{rideNotice}{pose.tiles==='spawning'&&<> <button type="button" onClick={()=>cmd.current('cancel-start')}>Cancel start</button></>}{showLinkNotice&&<><button type="button" disabled={returnPhase==='loading'} onClick={()=>openPanel('locations')}>Find another place</button>{linkNotice?.buildingUnavailable&&<Link href="/buildings">Explore buildings</Link>}<button type="button" aria-label="Dismiss link notice" onClick={()=>{setLinkNotice(null);canvas.current?.focus({preventScroll:true});}}>Dismiss</button></>}</p>}</>}
   {message&&<section className="ride-overlay" role="status"><p className="game-overline"><span className="hud-dot"/> NAMOORU-RCB / FREE RIDE</p><h2>{message.startsWith('Loading')?'The city awaits.':message}</h2>{message.startsWith('Loading')&&<div className="game-loading-track" aria-hidden="true"><span/></div>}{message.startsWith('Loading')?<><p>{message}</p><button type="button" onClick={()=>retry(a=>a+1)}>Restart loading</button></>:<><button className="primary" onClick={()=>retry(a=>a+1)}>Retry</button> <Link href={cityMode?"/play?world=central":"/explore"}>{cityMode?"Try the Central ride":"Open the atlas"}</Link></>}</section>}
   {ready&&returnPhase!=='idle'&&<section className="ride-overlay game-pause" aria-label="Returning to ride" role="status"><p className="game-overline"><span className="hud-dot"/> FREE RIDE / RETURNING</p><h2>{returnPhase==='loading'?'Loading your ride…':'Could not load your ride.'}</h2><p>Your bike is right where you left it. {returnPhase==='loading'?'Restoring the nearby streets and scenery before driving resumes.':'Check your connection and retry.'}</p>{returnPhase==='loading'?<div className="game-loading-track" aria-hidden="true"><span/></div>:<div className="game-pause-actions"><button type="button" className="primary" disabled={pose.tiles==='spawning'} onClick={()=>cmd.current('retry-return')}>Retry return</button><button type="button" disabled={pose.tiles==='spawning'} onClick={()=>openPanel('locations')}>Choose another start</button></div>}</section>}
   {paused&&ready&&returnPhase==='idle'&&(landmarkView?<section className="building-view-banner" aria-label="Building view"><small>BUILDING VIEW · RIDER PAUSED</small><h2>{landmarkView}</h2><button onClick={()=>cmd.current('pause')}>Back to the ride</button></section>:!(garage||mapDetails||toolsShown||locationsShown)&&<section className="ride-overlay game-pause" aria-label="Ride paused"><p className="game-overline"><span className="hud-dot"/> FREE RIDE / PAUSED</p><h2>Take a breather.</h2><p>Your bike is right where you left it.</p><button className="primary game-resume" onClick={()=>cmd.current('pause')}><RideGlyph name="play"/> Resume ride</button><div className="game-pause-actions"><button onClick={()=>openPanel('setup')}><HudIcon name="setup"/> Setup</button><button onClick={()=>openPanel('locations')}><RideGlyph name="search"/> Find a place</button></div></section>)}
