@@ -283,6 +283,88 @@ def test_atlas(browser, base, code, film, require_3d):
         f.close()
 
 
+def test_worker_recovery(browser, base, code, film, require_3d):
+    f=Fixture(browser,base,code)
+    try:
+        # Real worker/real tiles, with a deterministic fatal event on the
+        # requested job. Other app workers and all normal messages are untouched.
+        f.context.add_init_script("""
+            const NativeWorker=window.Worker;
+            const state=window.geometryWorkerFixture={attempts:0,terminated:0,
+                failTile:null,blockNext:false};
+            window.Worker=class extends NativeWorker {
+                constructor(url, options) {
+                    const geometry=String(url).includes('/atlas-stream-worker.js');
+                    if(geometry) {
+                        state.attempts++;
+                        if(state.blockNext) {state.blockNext=false;throw new Error('fixture blocked worker');}
+                    }
+                    super(url,options);
+                    this.geometryFixture=geometry;
+                }
+                postMessage(message,...args) {
+                    if(this.geometryFixture && message.tile?.id===state.failTile) {
+                        state.failTile=null;
+                        setTimeout(()=>this.dispatchEvent(new ErrorEvent('error',{message:'fixture fatal geometry worker'})),0);
+                        return;
+                    }
+                    return super.postMessage(message,...args);
+                }
+                terminate() {
+                    if(this.geometryFixture)state.terminated++;
+                    return super.terminate();
+                }
+            };
+        """)
+        f.enter('/cinematic' if film else '/explore')
+        frame=f.page.frame_locator('iframe.atlas-frame')
+        frame.locator('#signal-watch:enabled, #fallback:not([hidden])').first.wait_for(state='attached')
+        if frame.locator('#fallback').is_visible():
+            assert not require_3d
+            assert 'WebGL 2 is unavailable' in frame.locator('#fallback-reason').inner_text()
+            print(('film' if film else 'atlas')+' worker: explicit WebGL fallback (no 3D pass)',flush=True)
+            return
+        body=frame.locator('body')
+        get_state=lambda:body.evaluate('()=>window.geometryWorkerFixture')
+        assert get_state()['attempts']==1
+        if film:
+            frame.locator('#signal-watch').click()
+            body.evaluate("()=>window.geometryWorkerFixture.failTile='ulsoor'")
+            frame.get_by_role('button',name='Lakes and Green Spaces').click()
+            retry=frame.locator('#signal-retry')
+            status=frame.locator('#signal-state')
+        else:
+            body.evaluate("()=>window.geometryWorkerFixture.failTile='whitefield'")
+            frame.locator('#place').select_option('node-377219489')
+            retry=frame.locator('#retry')
+            status=frame.locator('#status')
+        retry.wait_for(state='visible')
+        expect(status).to_contain_text(re.compile('geometry worker unavailable',re.I))
+        assert get_state()['terminated']==1 and get_state()['attempts']==1
+        assert frame.locator('#viewport canvas').is_visible() and frame.locator('#signal-watch').is_enabled()
+        # Failed replacement still keeps the recovery control visible and tells
+        # the user to reload. A later explicit retry can recover without reload.
+        body.evaluate("()=>window.geometryWorkerFixture.blockNext=true")
+        retry.click()
+        expect(status).to_contain_text(re.compile('reload the atlas',re.I))
+        assert retry.is_visible() and get_state()['attempts']==2
+        retry.click()
+        if film:
+            expect(frame.locator('#signal-time')).to_have_value(re.compile(r'77(?:\.0+)?'),timeout=TIMEOUT)
+            expect(frame.locator('#signal-sector')).to_have_text('Lakes and Green Spaces',timeout=TIMEOUT)
+            assert frame.locator('#signal-play').get_attribute('aria-pressed')=='false'
+        else:
+            expect(status).to_contain_text(re.compile(r'Whitefield.*map ready'),timeout=TIMEOUT)
+            assert frame.locator('#postcard').is_enabled()
+        expect(retry).to_be_hidden(timeout=TIMEOUT)
+        assert get_state()['attempts']==3 and get_state()['terminated']==1
+        assert frame.locator('#viewport canvas').is_visible()
+        assert not frame.locator('#atlas-access-renewal').is_visible()
+        print(('film' if film else 'atlas')+' worker: fatal job, blocked replacement, explicit successful retry',flush=True)
+    finally:
+        f.close()
+
+
 def test_atlas_manifest(browser,base,code,require_3d):
     f=Fixture(browser,base,code)
     try:
@@ -435,7 +517,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['home','city','central','west','atlas','film','atlas-manifest','buildings3d','buildings2d'],
+    parser.add_argument('--case', choices=['home','city','central','west','atlas','film','atlas-manifest','atlas-worker','film-worker','buildings3d','buildings2d'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -455,6 +537,8 @@ def main():
             'atlas': lambda b,u,c:test_atlas(b,u,c,False,require_3d),
             'film': lambda b,u,c:test_atlas(b,u,c,True,require_3d),
             'atlas-manifest': lambda b,u,c:test_atlas_manifest(b,u,c,require_3d),
+            'atlas-worker': lambda b,u,c:test_worker_recovery(b,u,c,False,require_3d),
+            'film-worker': lambda b,u,c:test_worker_recovery(b,u,c,True,require_3d),
             'buildings3d': lambda b,u,c:test_buildings(b,u,c,False,require_3d),
             'buildings2d': lambda b,u,c:test_buildings(b,u,c,True,require_3d),
         }
