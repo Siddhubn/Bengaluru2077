@@ -26,7 +26,14 @@ export function changeSubscription(state:State,action:string,sub:Subscription,no
   state[id]={...old,lastVisit:now,reminders:0};return {active:true,changed:true};
  }
  if(action!=='enable')throw Error('Invalid action');
- if(old&&sameKeys(old.subscription,sub))return {active:true,changed:false};
+ if(old&&sameKeys(old.subscription,sub)){
+  // Explicit enable is evidence that the player returned, even if the
+  // browser kept its old subscription. Unlike a background heartbeat this
+  // need not be throttled. Preserve original consent and the weekly claim
+  // timestamp so concurrent cron claims cannot be repeated.
+  if(now<=old.lastVisit)return {active:true,changed:false};
+  state[id]={...old,lastVisit:now,reminders:0};return {active:true,changed:true};
+ }
  // A new explicit consent is the only path that creates a record.
  if(!old&&Object.keys(state).length>=MAX_SUBSCRIPTIONS)throw Error('Capacity');
  state[id]={subscription:sub,consentAt:now,lastVisit:now,lastSent:0,reminders:0};
