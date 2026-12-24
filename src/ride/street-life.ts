@@ -10,7 +10,7 @@ import {stable} from './streetscape';
 import {angleDiff,driverAcceleration,stopSpeed,trafficLean,trafficProfile,trafficTurn,type Turn} from './traffic-motion';
 import {detailedTraffic,type TrafficQuality} from './vehicle-lod';
 type Lane={way:number;a:WorldPoint;b:WorldPoint;n:number;dx:number;dz:number;offset:number;width:number;limit:number;kind:string;y0:number;y1:number;layered:boolean};
-type Actor={lane:Lane;s:number;speed:number;skin:number;breed:number;phase:number;plan?:{next:Lane;turn:Turn};curve?:number;yaw?:number;lean?:number;pitch?:number;steer?:number;wheelAngle?:number;accel?:number;trip?:{berth:BusBerth<Lane>;dwell:number;served:boolean}};
+type Actor={lane:Lane;s:number;speed:number;skin:number;breed:number;phase:number;plan?:{next:Lane;turn:Turn;revision:number};curve?:number;deadEndIdle?:number;offViewIdle?:number;yaw?:number;lean?:number;pitch?:number;steer?:number;wheelAngle?:number;accel?:number;trip?:{berth:BusBerth<Lane>;dwell:number;served:boolean}};
 const sq=(x:number,z:number)=>x*x+z*z;
 const at=(l:Lane,s:number):WorldPoint=>[l.a[0]+l.dx*s+l.dz*l.offset,l.a[1]+l.dz*s-l.dx*l.offset];
 function curbOffset(actor:Actor,s:number){
@@ -85,6 +85,7 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number,{n
   mesh.setMatrixAt(mesh.count,v.matrix);mesh.setColorAt(mesh.count,color.setHex(c));mesh.count++;
  }
  let generation=-1,siteCoverage='',center:WorldPoint=[Infinity,Infinity],localCars:Lane[]=[],localPeople:Lane[]=[],nearSignals:{mark:RideSignal;x:number;z:number;yaw:number}[]=[];
+ let graphRevision=0,continuations=new Map<Lane,Lane[]>(),busContinuations=new Map<Lane,Lane[]>(),safeExits=new Map<Lane,boolean>(),safeBusExits=new Map<Lane,boolean>();
  let vehicleGraph=new Map<string,Lane[]>(),pedGraph=new Map<string,Lane[]>(),liveCars=new Set<string>(),livePeople=new Set<string>(),clock=0;
  let cars:Actor[]=[],people:Actor[]=[];
  const actorY=(a:Actor,x:number,z:number)=>{
@@ -135,7 +136,7 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number,{n
   }
   berths=matchBusStops(stops.filter(p=>p.bmtc===true&&sq(p.x-x,p.z-z)<190**2).sort((a,b)=>sq(a.x-x,a.z-z)-sq(b.x-x,b.z-z)).slice(0,32),road,
    (x,z)=>!city.isDrivable(x,z,.20));
-  vehicleGraph=linked(road);pedGraph=linked(walk);liveCars=new Set(road.map(key));livePeople=new Set(walk.map(key));
+  vehicleGraph=linked(road);graphRevision++;continuations.clear();busContinuations.clear();pedGraph=linked(walk);liveCars=new Set(road.map(key));livePeople=new Set(walk.map(key));
   localCars=road.filter(l=>l.n>=(l.layered?3.5:8)&&l.kind!=='service');localPeople=walk.filter(l=>l.n>=4);
   nearSignals=signals.sort((a,b)=>sq(a.x-x,a.z-z)-sq(b.x-x,b.z-z)).slice(0,18).flatMap(mark=>{
    const p=city.nearestRoad(mark.x,mark.z,14);if(!p)return [];
@@ -147,13 +148,16 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number,{n
    return [];
   });
  }
- let seed=8031,enabled=false;
+ let seed=8031,enabled=false,stalledNearRider=false;
  function spawn(buffer:Actor[],pool:Lane[],live:Set<string>,cap:number,px:number,pz:number,walk:boolean,py=0,blocked:Actor[]=[]){
   buffer=buffer.filter(a=>{const p=actorAt(a);return live.has(key(a.lane))&&sq(p[0]-px,p[1]-pz)<245**2;});
   const rnd=stable(seed++),grade=!walk?pool.filter(p=>p.layered):[];
   for(let i=0;i<80&&pool.length&&buffer.length<cap;i++){
    const choices=grade.length&&i%(Math.abs(py)>.65?2:4)===0?grade:pool;
    const lane=choices[Math.floor(rnd()*choices.length)],s=(.20+.60*rnd())*lane.n,[x,z]=at(lane,s),d=sq(x-px,z-pz);
+   // Don't populate proven nearby terminal chains. A distant/other-level
+   // exit or a connected/ambiguous graph is still eligible for normal traffic.
+   if(!walk&&!hasSafeExit(lane,false,px,pz,py))continue;
    if(d<14**2||d>185**2||walk&&city.isDrivable(x,z,-.05)||blocked.some(a=>{const p=actorAt(a);return Math.abs(levelAt(lane,s)-levelAt(a.lane,a.s))<1.45&&sq(x-p[0],z-p[1])<15**2;})||buffer.some(a=>{const p=actorAt(a);return Math.abs(levelAt(lane,s)-levelAt(a.lane,a.s))<1.45&&sq(x-p[0],z-p[1])<(walk?2.8:13)**2;}))continue;
    buffer.push({lane,s,speed:walk?.8:3,skin:Math.floor(rnd()*6),breed:Math.floor(rnd()*10),phase:rnd()*Math.PI*2});
   }
@@ -163,6 +167,46 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number,{n
   return (graph.get(coord(l.b))??[]).filter(q=>Math.abs(q.y0-l.y1)<.55&&coord(q.b)!==coord(l.a)&&q.dx*l.dx+q.dz*l.dz>-.3&&Math.abs(q.offset-l.offset)<3.5&&(!bus||q.width>=6.8))
    .sort((a,b)=>(Number(b.way===l.way)-Number(a.way===l.way))*3+(b.dx-a.dx)*l.dx+(b.dz-a.dz)*l.dz);
  }
+ function turnClear(l:Lane,next:Lane,turn:Turn){
+  return l.layered||next.layered||[.15,.35,.5,.65,.85].every(f=>{
+   const q=turn.sample(f*turn.length);return city.isDrivable(q.x,q.z,.15)&&!city.contactDetail(q.x,q.z,0,true)&&!city.contactMetro(q.x,q.z);
+  });
+ }
+ function planTurn(l:Lane,next:Lane,bus:boolean,available=l.n){
+  const turn=trafficTurn(l,next,bus?6:4.8,available);
+  return turn&&turnClear(l,next,turn)?{next,turn,revision:graphRevision}:undefined;
+ }
+ function validatedNext(l:Lane,bus:boolean){
+  const cache=bus?busContinuations:continuations,known=cache.get(l);
+  if(known)return known;
+  const result=nextLanes(l,vehicleGraph,bus).filter(next=>!!planTurn(l,next,bus));
+  cache.set(l,result);return result;
+ }
+ function hasSafeExit(l:Lane,bus:boolean,px:number,pz:number,py:number){
+  const memo=bus?safeBusExits:safeExits,known=memo.get(l);
+  if(known!==undefined)return known;
+  const result=checkSafeExit(l,bus,px,pz,py);memo.set(l,result);return result;
+ }
+ function checkSafeExit(l:Lane,bus:boolean,px:number,pz:number,py:number){
+  // Bounded optimistic graph walk: reject only a proven terminal chain
+  // entirely in the rider's nearby same-level area. A true cycle, distant
+  // exit or exhausted budget is not proof of a dead end. Converging routes
+  // are not cycles, so a previously proven dead-end branch stays rejected.
+  const visiting=new Set<Lane>(),terminal=new Set<Lane>();
+  let visits=0;
+  function visit(lane:Lane):boolean{
+   if(visiting.has(lane))return true;
+   if(terminal.has(lane))return false;
+   if(++visits>48)return true;
+   const [x,z]=at(lane,lane.n),y=lane.layered?lane.y1:height(x,z);
+   if(sq(x-px,z-pz)>90**2||Math.abs(y-py)>1.35)return true;
+   visiting.add(lane);
+   if(validatedNext(lane,bus).some(visit))return true;
+   visiting.delete(lane);terminal.add(lane);return false;
+  }
+  return visit(l);
+ }
+ const clearIdle=(actor:Actor)=>{actor.deadEndIdle=0;actor.offViewIdle=0;};
  function advanceWalk(a:Actor,dt:number,px:number,pz:number,py:number){
   const l=a.lane,[x,z]=actorAt(a),target=Math.abs(py)<1.1&&sq(x-px,z-pz)<3.5**2?.22:l.limit;
   a.speed+=Math.max(-2*dt,Math.min(1.3*dt,target-a.speed));a.s+=a.speed*dt;
@@ -171,14 +215,15 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number,{n
   a.lane=next;a.s=Math.min(a.s-l.n,next.n-.01);return true;
  }
  type TrafficFrame={x:number;z:number;y:number;yaw:number;speed:number;width:number;length:number};
- function advance(actor:Actor,dt:number,px:number,pz:number,py:number,frame:Map<Actor,TrafficFrame>){
+ type InView=(x:number,y:number,z:number,width:number,length:number)=>boolean;
+ function advance(actor:Actor,dt:number,px:number,pz:number,py:number,frame:Map<Actor,TrafficFrame>,inView?:InView){
   if(dt<=0)return true;
   dt=Math.min(dt,.05);
   const l=actor.lane,own=frame.get(actor)!,{x,z,y,yaw}=own,forward=Math.sin(yaw),alongZ=Math.cos(yaw);
   const trip=actor.trip,p=trafficProfile(kind(actor));
   const dwells=trip&&!trip.served&&trip.dwell>0;
   if(dwells){
-   trip.dwell=Math.max(0,trip.dwell-dt);
+   clearIdle(actor);trip.dwell=Math.max(0,trip.dwell-dt);
    actor.accel=0;actor.lean=0;actor.pitch=0;actor.steer=0;
    if(!trip.dwell){trip.served=true;served.set(trip.berth.stop.id,clock);}
    return true;
@@ -186,23 +231,49 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number,{n
   const remaining=trip&&!trip.served?trip.berth.s-actor.s:Infinity;
   let target=l.limit*(.88+(actor.phase/(Math.PI*2))*.12),stopAt=remaining;
   if(remaining!==Infinity)target=busApproachSpeed(remaining,target);
-  if(!actor.plan&&remaining===Infinity&&l.n-actor.s<Math.max(18,actor.speed*3)){
-   for(const next of nextLanes(l,vehicleGraph,!!trip)){
-    const turn=trafficTurn(l,next,trip?6:4.8,l.n-actor.s);
-    if(!turn||turn.end+0.03<actor.s)continue;
-    if(!l.layered&&!next.layered&&[.15,.35,.5,.65,.85].some(f=>{const q=turn.sample(f*turn.length);return !city.isDrivable(q.x,q.z,.15)||city.contactDetail(q.x,q.z,0,true)||city.contactMetro(q.x,q.z);}))continue;
-    actor.plan={next,turn};break;
+  // A planned connection may have streamed out or become blocked
+  // before the actor enters it. Recheck before turning; an actor already
+  // on a curve finishes its original mapped movement rather than teleport.
+  if(actor.plan&&actor.curve===undefined){
+   const plan=actor.plan;
+   if(plan.revision!==graphRevision){
+    const next=nextLanes(l,vehicleGraph,!!trip).find(q=>key(q)===key(plan.next)&&Math.abs(q.y0-plan.next.y0)<.1&&Math.abs(q.y1-plan.next.y1)<.1);
+    if(!next||!turnClear(l,next,plan.turn))actor.plan=undefined;
+    else plan.revision=graphRevision;
    }
+
+  }
+  if(!actor.plan&&remaining===Infinity&&l.n-actor.s<Math.max(18,actor.speed*3)){
+   let terminal:Actor['plan'];
+   for(const next of nextLanes(l,vehicleGraph,!!trip)){
+    const plan=planTurn(l,next,!!trip,l.n-actor.s);
+    if(!plan||plan.turn.end+.03<actor.s)continue;
+    // Prefer a viable onward lane rather than entering another dead end.
+    if(hasSafeExit(next,!!trip,px,pz,py)){actor.plan=plan;break;}
+    terminal??=plan;
+   }
+   actor.plan??=terminal;
   }
   const plan=actor.plan;
   if(plan){
+   clearIdle(actor);
    const curveLimit=Math.max(1.3,Math.min(plan.next.limit,Math.sqrt(p.lateral*plan.turn.radius)));
    target=Math.min(target,actor.curve!==undefined?curveLimit:Math.sqrt(curveLimit**2+2*p.comfortable*Math.max(0,plan.turn.end-actor.s)));
   }else if(remaining===Infinity){
-   // If the loaded graph ends, brake inside the lane. Retire only out of the rider's near view.
+   // No mapped usable exit: stop and keep trying the actual graph. Neither
+   // a red-light wait nor bus dwell qualifies for the retirement timer.
    stopAt=Math.max(0,l.n-1-actor.s);
-   if(stopAt<.08&&actor.speed<.15&&sq(x-px,z-pz)>75**2)return false;
-  }
+   if(stopAt<.08&&actor.speed<.15){
+    actor.deadEndIdle=(actor.deadEndIdle??0)+dt;
+    const sameLevel=Math.abs(y-py)<=1.35;
+    const separated=!sameLevel||sq(x-px,z-pz)>Math.max(3.5,own.length*.5+1.6)**2;
+    const offView=inView?!inView(x,y,z,own.width,own.length):sq(x-px,z-pz)>75**2;
+    actor.offViewIdle=separated&&offView?(actor.offViewIdle??0)+dt:0;
+    // Only retire a stationary unresolved actor after a continuous
+    // off-camera window. Visible actors keep their ordinary collision.
+    if(actor.deadEndIdle>=6&&actor.offViewIdle>=.8)return false;
+   }else clearIdle(actor);
+  }else clearIdle(actor);
   if((!l.layered||Math.abs(levelAt(l,actor.s))<.45)&&actor.curve===undefined)for(const m of nearSignals){
    const dx=m.mark.x-x,dz=m.mark.z-z,d=dx*forward+dz*alongZ,cross=Math.abs(dx*alongZ-dz*forward);
    if(cross<6&&d>=own.length*.5+.16&&d<38&&signalPhase(clock,m.mark.id)!=='green')stopAt=Math.min(stopAt,Math.max(0,d-own.length*.5-2));
@@ -254,9 +325,9 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number,{n
  let check=0,closeActors=new Set<Actor>();
  let lastSiteList:typeof shelterSites|undefined, lastShelterX=Infinity,lastShelterZ=Infinity,lastShelterTime=-Infinity;
  let stopsDrawn={visible:0,shelters:0,poles:0,labels:0};
- function draw(px:number,pz:number,dt:number,quality:number,on:boolean,py=0,modelQuality:TrafficQuality='Auto'){
+ function draw(px:number,pz:number,dt:number,quality:number,on:boolean,py=0,modelQuality:TrafficQuality='Auto',inView?:InView){
   for(const b of [limbs,heads,bodies,poles,signalLenses])b.count=0;
-  enabled=on;fleet.reset();visible=[];
+  enabled=on;fleet.reset();visible=[];stalledNearRider=false;safeExits.clear();safeBusExits.clear();
   void stopLoader.poll();
   const coverage=city.buildings.size+':'+city.details.size+':'+city.waterCoverage();
   if(berthsDirty||city.serial!==generation||coverage!==siteCoverage||sq(px-center[0],pz-center[1])>40**2){generation=city.serial;siteCoverage=coverage;center=[px,pz];rebuild(px,pz);check=0;}
@@ -283,7 +354,7 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number,{n
    people=spawn(people.slice(0,foot),localPeople,livePeople,foot,px,pz,true,py);
   }
   const positions=new Map(cars.map(a=>{const [x,z]=actorAt(a);return [a,{x,z,y:actorY(a,x,z),yaw:a.yaw??motionYaw(a),speed:a.speed,...vehicleFootprint(kind(a))}] as const;}));
-  cars=cars.filter(a=>advance(a,dt,px,pz,py,positions));
+  cars=cars.filter(a=>advance(a,dt,px,pz,py,positions,inView));
   people=people.filter(a=>advanceWalk(a,dt,px,pz,py));
   const rendered=cars.map(a=>{
    const [x,z]=actorAt(a),y=actorY(a,x,z);
@@ -293,6 +364,7 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number,{n
   closeActors=new Set([...selectedDetail].map(v=>v.a));
   for(const item of rendered){
    const {a,x,y,z}=item,l=a.lane,type=kind(a);
+   if((a.deadEndIdle??0)>=6&&Math.abs(y-py)<=1.35&&sq(x-px,z-pz)<14**2)stalledNearRider=true;
    const shadowed=(Math.abs(l.y1-l.y0)/l.n)<.03;
    const yaw=a.yaw??motionYaw(a);
    fleet.add(type,x,y,z,yaw,a.speed<.8||(a.accel??0)<-.75,!!a.trip?.dwell,selectedDetail.has(item),shadowed,
@@ -355,5 +427,5 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number,{n
   return a?[a.dx*a.speed,a.dz*a.speed] as const:null;
  }
  function dispose(){stopLoader.dispose();fleet.dispose();shelterLayer.dispose();group.removeFromParent();for(const o of [limbs,heads,bodies,poles,signalLenses])o.dispose();material.dispose();ink.dispose();box.dispose();human.dispose();}
- return {group,draw,contact,dispose,get busData(){return stopLoader.status;},get busBerths(){return berths.length;}};
+ return {group,draw,contact,dispose,get busData(){return stopLoader.status;},get busBerths(){return berths.length;},get stalledNearRider(){return stalledNearRider;}};
 }

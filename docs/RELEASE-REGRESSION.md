@@ -30,6 +30,8 @@ Smoke cases: gated landing, Android/iOS mobile-profile numeric and mixed passcod
 
 The reminder policy regression uses synthetic subscriptions only. It checks re-enabling an existing subscription as a return, idempotent repeated enables, heartbeat/cron claim ordering, original consent and weekly-send retention, and the two-reminder cap. The policy tests do not exercise real storage capacity or push delivery.
 
+The street-life graph regression executes the actual bounded simulation and collision contact on local fixtures: no spawn in proven nearby terminal chains, delayed tile reconnection, blocked/revalidated turns, visible stationary collision, off-camera retirement, separate grade layers, normal red-signal waits and full BMTC dwell. A visible stranded vehicle remains collidable; the ride offers a turn-back or Street life option rather than making it disappear in front of the rider. This is functional simulation evidence, not citywide hardware performance certification.
+
 ## Manual verification matrix
 
 For a candidate release, record commit, OS/browser/device, hardware or software renderer, result (pass/fail/not available), and reproducible evidence. A physical-device row stays unverified until tested on that device. Create focused issues for verified defects, not guesses.
