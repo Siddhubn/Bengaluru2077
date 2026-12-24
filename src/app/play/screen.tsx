@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {createRideBenchmark,buildRideBenchmarkReport,type RideBenchmark} from '../../ride/ride-benchmark';
 import {cityRideContact} from '../../ride/city-ride-contact';
+import {withRideDeadline} from '../../ride/request-deadline';
 import {checkAccessResponse,isAccessExpired,rideAccessHref} from '../../auth/client-access';
 import Link from 'next/link';
 import {createRideSound} from '../../ride/sound';
@@ -195,10 +196,12 @@ export default function RideScreen(){
    if(benchmark)window.__namooruRideBenchmark={snapshot:benchmark.snapshot,reset:benchmark.reset};
    setWest(westMode);setCity(citywide);setStartError('');
    const worldPath=westMode?(full?'/ride/world-west.json':'/ride/world-west-stream.json'):'/ride/world.json';
-   let res=await fetch(worldPath,{cache:'no-store',signal:abort.signal});checkAccessResponse(res);
-   if(!res.ok&&westMode&&!full){res=await fetch('/ride/world-west.json',{cache:'no-store',signal:abort.signal});checkAccessResponse(res);}
-   if(!res.ok)throw new Error('World data is unavailable.');
-   const data:Sector=await res.json();
+   const data:Sector=await withRideDeadline(abort.signal,async signal=>{
+    let res=await fetch(worldPath,{cache:'no-store',signal});checkAccessResponse(res);
+    if(!res.ok&&westMode&&!full){res=await fetch('/ride/world-west.json',{cache:'no-store',signal});checkAccessResponse(res);}
+    if(!res.ok)throw new Error('World data is unavailable.');
+    return res.json() as Promise<Sector>;
+   });
    if(!data.landmarks.length||!data.roads.length||!data.buildings.length)throw new Error('The riding sector is incomplete.');
    data.buildings=data.buildings.filter(isAboveGroundBuilding);
    if(data.buildingParts)data.buildingParts=data.buildingParts.filter(isAboveGroundBuilding);
@@ -235,7 +238,7 @@ export default function RideScreen(){
     }});
    if(stop||sessionExpired){sim.dispose();release();return;}
    let mode=0,halt=false,site:number|null=null,shown=mapChoice.current??!(deviceRef.current.compact||usesLandscapeRide(deviceRef.current)),goal:string='',path:Point[]|undefined, routeDistance=0,prev=performance.now(),lastUI=0,snap=true;
-   let lastRoute=0,jump=0,loadingStart=false,clockUpdate=0,clock=getBengaluruClock();
+   let lastRoute=0,jump=0,loadingStart=false,clockUpdate=0,clock=getBengaluruClock(),jumpController:AbortController|undefined;
    showMap(shown);
    let weatherSample:LiveWeather|undefined,lastCell='',lastWeather=0,weatherRequest=0,weatherCandidate='',candidateAt=0;
    const weatherUpdates=(x:number,z:number,now:number)=>{
@@ -303,13 +306,18 @@ export default function RideScreen(){
     if(action==='map-default'&&mapChoice.current===null){shown=value==='true';showMap(shown);}
     if(action==='reset'){benchmarkEpoch++;sim.recoverHere();snap=true;clear();sound.recover();}
     if(action==='sound')void sound.toggle();
+    if(action==='cancel-start'&&loadingStart){
+     jump++;jumpController?.abort();jumpController=undefined;loadingStart=false;reentryStart=spawn.id;clear();
+     setPose(p=>({...p,tiles:'loaded'}));setStartError('Start change cancelled. Your ride is still here.');c.focus({preventScroll:true});return;
+    }
     if(action==='spawn'){
      const spot=data.landmarks.find(s=>s.id===value);if(!spot)return;benchmarkEpoch++;
      const recover=(land:typeof spawn)=>{spawn=land;reentryStart=land.id;areaTracker.reset();setPlaces(land.id);sim.recover(land);snap=true;clear();updateRoute();c.focus({preventScroll:true});};
      if(!city){recover(spot);return;}
-     const request=++jump;reentryStart=spot.id;loadingStart=true;clear();setStartError('');c.focus({preventScroll:true});
-     void readySpawn(city,spot).then(land=>{if(!stop&&!sessionExpired&&request===jump){loadingStart=false;recover(land);}}).catch(error=>{
-      if(!stop&&!sessionExpired&&request===jump){if(isAccessExpired(error)){expire();return;}reentryStart=spawn.id;loadingStart=false;setStartError('Could not load this start. Your ride is still here.');}
+     const request=++jump;jumpController?.abort();const controller=jumpController=new AbortController();
+     reentryStart=spot.id;loadingStart=true;clear();setStartError('');setPose(p=>({...p,tiles:'spawning'}));c.focus({preventScroll:true});
+     void readySpawn(city,spot,controller.signal).then(land=>{if(!stop&&!sessionExpired&&request===jump){jumpController=undefined;loadingStart=false;setPose(p=>({...p,tiles:'loaded'}));recover(land);}}).catch(error=>{
+      if(!stop&&!sessionExpired&&request===jump){jumpController=undefined;if(isAccessExpired(error)){expire();return;}reentryStart=spawn.id;loadingStart=false;setPose(p=>({...p,tiles:'loaded'}));setStartError('Could not load this start. Your ride is still here. Choose a start to retry.');}
      });
     }
     if(action==='goal'){goal=value??'';setDestination(goal);setPose(p=>({...p,progress:Infinity}));updateRoute();c.focus({preventScroll:true});}
@@ -329,7 +337,7 @@ export default function RideScreen(){
    const focusInput=(e:FocusEvent)=>{if(e.target instanceof HTMLElement&&(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.target.isContentEditable))clear();};
    const keyup=(e:KeyboardEvent)=>{held.delete(e.code);};
    let visibleAudio=true;
-   pauseForAccess=()=>{halt=true;loadingStart=false;jump++;clear();sound.setVisible(false);};
+   pauseForAccess=()=>{halt=true;loadingStart=false;jump++;jumpController?.abort();clear();sound.setVisible(false);};
    const visibility=()=>{
     const visible=!document.hidden&&!rotation.current;
     if(!visible){clear();if(benchmark){benchmarkEpoch++;benchmarkPrevious=undefined;}}
@@ -338,7 +346,7 @@ export default function RideScreen(){
    const lost=(e:Event)=>{e.preventDefault();clear();cancelAnimationFrame(frame);sound.setVisible(false);setReady(false);setMessage('The graphics context was lost. Restart the ride to recover.');};
    c.addEventListener('webglcontextlost',lost);window.addEventListener('keydown',keydown);window.addEventListener('keyup',keyup);window.addEventListener('blur',clear);window.addEventListener('focusin',focusInput);document.addEventListener('visibilitychange',visibility);
    cleanup=()=>{
-    const active=render;render=undefined;active?.dispose();sim.dispose();sound.dispose();
+    jumpController?.abort();const active=render;render=undefined;active?.dispose();sim.dispose();sound.dispose();
     c.removeEventListener('webglcontextlost',lost);window.removeEventListener('keydown',keydown);window.removeEventListener('keyup',keyup);window.removeEventListener('blur',clear);window.removeEventListener('focusin',focusInput);document.removeEventListener('visibilitychange',visibility);cmd.current=()=>{};clear();
    };
    let benchmarkPrevious:number|undefined,benchmarkFirst=true;
@@ -487,8 +495,8 @@ export default function RideScreen(){
     {!mobileRide&&<button type="button" className="touch-recover" aria-label="Recover here" onClick={()=>cmd.current('reset')}>↻</button>}
     <div className="touch-pedals">{touch('brake-reverse','Brake or hold to reverse')}{touch('go','Accelerate')}</div>
    </section>}
-   {rideNotice&&<p className="ride-boundary" role="status">{rideNotice}</p>}</>}
-  {message&&<section className="ride-overlay" role="status"><p className="game-overline"><span className="hud-dot"/> NAMOORU-RCB / FREE RIDE</p><h2>{message.startsWith('Loading')?'The city awaits.':message}</h2>{message.startsWith('Loading')&&<div className="game-loading-track" aria-hidden="true"><span/></div>}{message.startsWith('Loading')?<p>{message}</p>:<><button className="primary" onClick={()=>retry(a=>a+1)}>Retry</button> <Link href={cityMode?"/play?world=central":"/explore"}>{cityMode?"Try the Central ride":"Open the atlas"}</Link></>}</section>}
+   {rideNotice&&<p className="ride-boundary" data-actionable={pose.tiles==='spawning'} role="status">{rideNotice}{pose.tiles==='spawning'&&<> <button type="button" onClick={()=>cmd.current('cancel-start')}>Cancel start</button></>}</p>}</>}
+  {message&&<section className="ride-overlay" role="status"><p className="game-overline"><span className="hud-dot"/> NAMOORU-RCB / FREE RIDE</p><h2>{message.startsWith('Loading')?'The city awaits.':message}</h2>{message.startsWith('Loading')&&<div className="game-loading-track" aria-hidden="true"><span/></div>}{message.startsWith('Loading')?<><p>{message}</p><button type="button" onClick={()=>retry(a=>a+1)}>Restart loading</button></>:<><button className="primary" onClick={()=>retry(a=>a+1)}>Retry</button> <Link href={cityMode?"/play?world=central":"/explore"}>{cityMode?"Try the Central ride":"Open the atlas"}</Link></>}</section>}
   {paused&&ready&&(landmarkView?<section className="building-view-banner" aria-label="Building view"><small>BUILDING VIEW · RIDER PAUSED</small><h2>{landmarkView}</h2><button onClick={()=>cmd.current('pause')}>Back to the ride</button></section>:!(garage||mapDetails||toolsShown||locationsShown)&&<section className="ride-overlay game-pause" aria-label="Ride paused"><p className="game-overline"><span className="hud-dot"/> FREE RIDE / PAUSED</p><h2>Take a breather.</h2><p>Your bike is right where you left it.</p><button className="primary game-resume" onClick={()=>cmd.current('pause')}><RideGlyph name="play"/> Resume ride</button><div className="game-pause-actions"><button onClick={()=>openPanel('setup')}><HudIcon name="setup"/> Setup</button><button onClick={()=>openPanel('locations')}><RideGlyph name="search"/> Find a place</button></div></section>)}
   <footer className="ride-credit"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · ODbL · {cityMode?'Simulated traffic and pedestrians':'No live traffic'}{prefs.weather==='Live'&&localWeather&&<> · <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo estimate</a></>}</footer>
   {locationsShown&&!rotationRequired&&world&&ready&&

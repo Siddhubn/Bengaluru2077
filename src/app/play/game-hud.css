@@ -169,3 +169,8 @@ body:has(.ride)>.top nav a[href='/play']{color:#d0f58a;border-bottom:2px solid #
 .ride[data-compact=true][data-mobile-ride=false] .sector-tag{max-width:min(42%,300px)}
 .ride[data-compact=true][data-mobile-ride=false] .ride-setup,.ride[data-compact=true][data-mobile-ride=false] .street-details{top:64px;max-height:calc(100% - 78px)}
 @media(min-width:1050px) and (max-width:1579px){.ride[data-mobile-ride=false] .ride-setup,.ride[data-mobile-ride=false] .street-details{top:108px;max-height:calc(100% - 122px)}}
+
+/* The ordinary boundary notice is transparent to input. A pending start
+   exposes a real, tappable cancel control above the paused drive controls. */
+.ride .ride-boundary[data-actionable=true]{pointer-events:auto;z-index:7;max-width:min(86%,360px);display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px}
+.ride .ride-boundary[data-actionable=true] button{pointer-events:auto;min-height:44px;padding:5px 10px!important;touch-action:manipulation}
