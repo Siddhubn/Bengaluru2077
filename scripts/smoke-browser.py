@@ -70,6 +70,18 @@ def stop_server(server, log):
     log.close()
 
 
+def is_local_blob(raw, base):
+    """A blob URL carries its creator's origin; it is not external HTTP."""
+    try:
+        url = urlsplit(raw)
+        if url.scheme != 'blob':
+            return False
+        creator = urlsplit(url.path)
+        return creator.scheme in ('http', 'https') and f'{creator.scheme}://{creator.netloc}' == base
+    except ValueError:
+        return False
+
+
 class Fixture:
     def __init__(self, browser, base, code, *, no_webgl=False):
         self.base, self.code = base, code
@@ -90,10 +102,13 @@ class Fixture:
         self.failed_requests = []
         self.page.on('pageerror', lambda e: self.errors.append(str(e)))
         self.page.on('console', lambda msg: self.console_errors.append(msg.text[:500]) if msg.type == 'error' else None)
-        self.page.on('requestfailed', lambda req: self.failed_requests.append((urlsplit(req.url).path, req.failure)))
+        self.page.on('requestfailed', lambda req: self.failed_requests.append((urlsplit(req.url).scheme, urlsplit(req.url).path, req.failure)))
         self.fault = None
         self.counts = {}
-        self.context.route('**/*', self.route)
+        # Some WebKit versions expose Blob.stream()'s internally generated
+        # URLs to Playwright. Do not intercept blobs created by this exact
+        # fixture origin; all external network requests remain denied.
+        self.context.route(lambda raw: not is_local_blob(raw, self.base), self.route)
 
     def route(self, route):
         url = urlsplit(route.request.url)
