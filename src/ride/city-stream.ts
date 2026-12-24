@@ -30,8 +30,9 @@ type WaterMask={version:number;origin:WorldPoint;source:{sha256:string;boundaryR
 type Index={gradeStarts?:GradeStart[];version:string;tileSize:number;origin:WorldPoint;bounds:WorldBounds;tiles:string[]};
 // Packed buildings are owned by their representative-point tile; footprints
 // can extend beyond it. The current source has a maximum spill of 213m.
-const COLLISION_BUILDING_MARGIN=216;
-const COLLISION_DETAIL_MARGIN=2.5;
+export const COLLISION_BUILDING_MARGIN=216;
+export const COLLISION_DETAIL_MARGIN=2.5;
+export const LOCAL_ROAD_MARGIN=65;
 const SHAPE=/^-?\d{1,3}_-?\d{1,3}$/;
 export const tileKey=(x:number,z:number,size:number)=>Math.floor(x/size)+'_'+Math.floor(z/size);
 const metroByTile=new Map<string,PierRecord[]>();
@@ -430,11 +431,22 @@ export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchma
  function boundaryStatus(x:number,z:number){
   return insideCityLimit(x,z)?groundStatus(x,z):'city-limit';
  }
+ // Explicit return retry bypasses only the local failed-request backoff;
+ // it does not reset unrelated tiles or expand any cache budget.
+ function retryLocal(x:number,z:number){
+  if(closed||accessExpired)return;
+  for(const {id} of nearby(roadIds,600,x,z,LOCAL_ROAD_MARGIN))cooldown.delete('r'+id);
+  for(const {id} of nearby(buildingIds,1200,x,z,COLLISION_BUILDING_MARGIN))cooldown.delete('b'+id);
+  for(const id of detailNeighbours(x,z,COLLISION_DETAIL_MARGIN))cooldown.delete('d'+id);
+  if(buildingFailed){buildingFailed=false;nextManifest=0;}
+  if(detailFailed){detailFailed=false;nextDetail=0;}
+  if(waterFailed){waterFailed=false;nextWater=0;}
+ }
  function groundStatus(x:number,z:number){
-  const ids=nearby(roadIds,600,x,z,65);
+  const ids=nearby(roadIds,600,x,z,LOCAL_ROAD_MARGIN);
   return ids.some(({id})=>!roads.has(id))?(ids.some(({id})=>cooldown.has('r'+id))?'retry':'loading'):'loaded';
  }
- return {bounds:index.bounds,roads,buildings,details,prime,primeCollision,update,dispose,expireAccess,get accessExpired(){return accessExpired;},nearestRoad,isDrivable,sampleSurface,rideSurfaceAt,citySurfaceAt,buildingAt,buildingCoverage,detailCoverage,waterAt,waterGroups,waterCoverage,openTrenchAt,nearbyDetails,contactDetail,contactMetro,groundStatus,boundaryStatus,insideCity:insideCityLimit,gradeStarts:index.gradeStarts??[],get serial(){return serial;},get buildingsReady(){return buildingIndexed;}};
+ return {bounds:index.bounds,roads,buildings,details,prime,primeCollision,update,retryLocal,dispose,expireAccess,get accessExpired(){return accessExpired;},nearestRoad,isDrivable,sampleSurface,rideSurfaceAt,citySurfaceAt,buildingAt,buildingCoverage,detailCoverage,waterAt,waterGroups,waterCoverage,openTrenchAt,nearbyDetails,contactDetail,contactMetro,groundStatus,boundaryStatus,insideCity:insideCityLimit,gradeStarts:index.gradeStarts??[],get serial(){return serial;},get buildingsReady(){return buildingIndexed;}};
 }
 export type CityStream=Awaited<ReturnType<typeof createCityStream>>;
 const SEEDS:[string,string,string,number,number][]=[
