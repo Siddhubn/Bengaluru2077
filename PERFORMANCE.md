@@ -14,6 +14,8 @@ npm run typecheck
 npm run build
 ```
 
+The [functional regression workflow and manual release matrix](docs/RELEASE-REGRESSION.md) cover pull-request checks and cross-browser smoke testing.
+
 Use `npm run dev` for manual local checks; production-mode access must be configured privately (see [README](README.md)). A successful build or test suite does not establish frame-rate performance on a particular device.
 
 ## Citywide stream

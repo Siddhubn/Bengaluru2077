@@ -1,0 +1,47 @@
+# Functional release regression gates
+
+The repository workflow `Regression gates` runs for pull requests, pushes to main, and manual dispatch. It installs the locked dependency tree with `npm ci` on Node 24.24.0, then checks syntax, types, the full Node regression suite, and a production build. Separate browser jobs test Chromium, Firefox and WebKit against fresh local production-mode servers, using Playwright 1.62.0 on Python 3.12.16. Each job has a time limit; browser cases use bounded waits and isolated contexts. The workflow uses read-only repository permissions, does not use repository secrets, and runs the PR checkout (never `pull_request_target`).
+
+Treat failed checks as blocking review. Repository administrators should make the four stable check names mandatory in the main-branch ruleset after the first successful run. The checked-in workflow itself does not change branch protection:
+
+- Syntax, types, tests and production build
+- Browser smoke (chromium)
+- Browser smoke (firefox)
+- Browser smoke (webkit)
+
+## Reproduce locally
+
+```sh
+npm ci
+npm run check
+npm run typecheck
+npm test
+npm run build
+python -m pip install playwright==1.62.0
+python -m playwright install chromium firefox webkit
+python scripts/smoke-browser.py --browser chromium
+python scripts/smoke-browser.py --browser firefox
+python scripts/smoke-browser.py --browser webkit
+```
+
+On Linux, install the Playwright browser system dependencies first if necessary (`python -m playwright install --with-deps <browser>`). For a separately installed matching browser, the script accepts `--executable /path/to/browser`. The test starts its own loopback server with ephemeral passcode and signing keys, never prints them, and shuts it down afterward. It blocks external browser traffic, notification requests and weather requests; no production endpoint, credential, push provider or real notification is needed.
+
+Smoke cases: gated landing, City/Central/West ride startup and camera control, Central failed world request/retry, atlas and City Signal first render/controls, Buildings normal and forced 2D rendering with 503 retry and 401 re-entry preserving the selected view. Chromium must render the real 3D scenes using software WebGL. Firefox/WebKit may lack WebGL in the runner; a clearly identified WebGL fallback is accepted and logged as **not a 3D pass**. Other initialization errors fail. This is not hardware performance certification or proof of native install or notification delivery.
+
+## Manual verification matrix
+
+For a candidate release, record commit, OS/browser/device, hardware or software renderer, result (pass/fail/not available), and reproducible evidence. A physical-device row stays unverified until tested on that device. Create focused issues for verified defects, not guesses.
+
+| Environment | Functional checks |
+| --- | --- |
+| Desktop Chrome and Edge | Gate/renewal, all three rides, keyboard acceleration/braking/steering/recovery, camera and location controls, resize, all map and film views. |
+| Desktop Firefox | Same flows, browser-specific WebGL and download behavior, gamepad if supported; record genuine unsupported capabilities. |
+| Safari on macOS | Same flows, gesture and WebGL behavior, download controls, Add to Dock if offered. |
+| Android Chrome, physical phone | Portrait/landscape rotation guidance, touch controls and multi-touch, suspend/resume, install/uninstall evidence, safe opt-out in a disposable installed instance. |
+| iOS Safari, physical iPhone/iPad | Landscape layout, touch controls, Add to Home Screen/Open as Web App, suspend/resume, permission behavior and safe opt-out in installed app. |
+| Any supported controller | Connect/disconnect, steering, throttle/brake, pause/recovery; no stuck inputs. |
+| WebGL disabled / context loss | Explicit ride/atlas/film fallback, Buildings 2D mode, context restoration or accurate failure and retry, no misleading ready state. |
+| Reduced motion / accessibility | Keyboard focus, Escape/dialog behavior, readable status notices, reduced-motion film chapter navigation, zoom and touch accessibility. |
+| Sound and notifications | Silent by default, sound only after opt-in; permission granted/denied, reminder enable/opt-out, offline and server failure in an authorized disposable environment. Never send real notifications during smoke tests. |
+
+Performance measurements remain separate in [issue #39](https://github.com/Siddhubn/namooru-RCB/issues/39), and backend concurrency capacity in [issue #68](https://github.com/Siddhubn/namooru-RCB/issues/68). Do not infer those results from a functional test, mobile emulation or software WebGL.
