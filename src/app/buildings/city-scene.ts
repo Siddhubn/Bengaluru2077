@@ -1,3 +1,4 @@
+import {checkAccessResponse,isAccessExpired} from '../../auth/client-access';
 import * as T from 'three';
 import {buildingRoof} from '../../ride/building-volumes';
 export type Point=[number,number];
@@ -11,7 +12,7 @@ export function validManifest(m:unknown):m is Manifest {
  return Array.isArray(b)&&b.length===4&&b.every(Number.isFinite)&&b[0]<b[2]&&b[1]<b[3]&&Array.isArray(a.origin)&&a.origin.length===2&&a.origin.every(Number.isFinite)&&Number.isFinite(a.count)&&typeof a.region==='string'&&typeof a.source==='string'&&Number.isFinite(a.tileSize)&&a.tileSize>=400&&a.tileSize<=5000&&Array.isArray(a.tiles)&&a.tiles.length<10000&&a.tiles.every(v=>v&&idPattern.test(v.id)&&Number.isInteger(v.count)&&v.count>0);
 }
 export type Status={shown:number;loading:number;failed:number;overview:boolean};
-export function cityScene(canvas:HTMLCanvasElement,m:Manifest,report:(v:Status)=>void,pick:(v:Feature|null)=>void){
+export function cityScene(canvas:HTMLCanvasElement,m:Manifest,report:(v:Status)=>void,pick:(v:Feature|null)=>void,onAccessExpired?:()=>void){
  const r=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});r.setPixelRatio(Math.min(devicePixelRatio,1.5));
  const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,1,250000);
  scene.background=new T.Color('#0b141b');scene.add(new T.HemisphereLight(0xd9e9ff,0x748a89,2.15));
@@ -38,23 +39,30 @@ export function cityScene(canvas:HTMLCanvasElement,m:Manifest,report:(v:Status)=
  type Batch={records:Feature[]; cursor:number; p:number[]; c:number[]; cuts:{end:number;b:Feature}[];mesh?:T.Mesh};
  const loaded=new Map<string,Batch>();
  const colors={tag:new T.Color('#8bcba8'),levels:new T.Color('#6e9ca8'),estimated:new T.Color('#567581')};
- let view:View={x:0,z:0,span:2600,flat:false},wanted:string[]=[],disposed=false,invalid=true,updated='',width=1,height=1,raf=0;
+ let view:View={x:0,z:0,span:2600,flat:false},wanted:string[]=[],disposed=false,expired=false,invalid=true,updated='',width=1,height=1,raf=0;
  let zoomedOut=false;const ray=new T.Raycaster(),vec=new T.Vector2();
- const retry=()=>{failed.clear();requestTiles();};
+ const retry=()=>{if(disposed||expired)return;failed.clear();requestTiles();};
  function status(){const v={shown:[...loaded.values()].filter(b=>b.mesh).reduce((a,b)=>a+b.cuts.length,0),loading:pending.size+[...loaded.values()].filter(b=>!b.mesh).length,failed:failed.size,overview:zoomedOut};const key=JSON.stringify(v);if(key!==updated){updated=key;report(v);}}
  function deleteTile(id:string){const mesh=loaded.get(id)?.mesh;if(mesh){mesh.removeFromParent();mesh.geometry.dispose();invalid=true;}loaded.delete(id);}
+ function expireAccess(){
+  if(disposed||expired)return;
+  expired=true;for(const c of pending.values())c.abort();pending.clear();
+  failed.clear();onAccessExpired?.();status();
+ }
  function requestTiles(){
-  if(disposed)return;
+  if(disposed||expired)return;
   for(const id of wanted){
    if(pending.size>=3)break;
    if(loaded.has(id)||pending.has(id)||failed.has(id))continue;
    const c=new AbortController();pending.set(id,c);
    const timer=setTimeout(()=>c.abort(),12000);
    fetch('/api/buildings?tile='+encodeURIComponent(id),{cache:'no-store',signal:c.signal}).then(async resp=>{
+    if(disposed||expired||c.signal.aborted)return;
+    checkAccessResponse(resp);
     if(!resp.ok)throw Error('Tile unavailable');const d=await resp.json();
     if(d.id!==id||!Array.isArray(d.buildings)||d.buildings.length!==index.get(id)?.count)throw Error('Invalid tile');
-    if(!disposed&&pending.get(id)===c&&wanted.includes(id))loaded.set(id,{records:d.buildings,cursor:0,p:[],c:[],cuts:[]});
-   }).catch(()=>{if(!disposed&&pending.get(id)===c&&wanted.includes(id))failed.add(id);}).finally(()=>{
+    if(!disposed&&!expired&&pending.get(id)===c&&wanted.includes(id))loaded.set(id,{records:d.buildings,cursor:0,p:[],c:[],cuts:[]});
+   }).catch(error=>{if(isAccessExpired(error)){expireAccess();return;}if(!disposed&&!expired&&pending.get(id)===c&&wanted.includes(id))failed.add(id);}).finally(()=>{
     clearTimeout(timer);
     if(pending.get(id)===c)pending.delete(id);
     if(!disposed){requestTiles();status();}
@@ -103,7 +111,7 @@ export function cityScene(canvas:HTMLCanvasElement,m:Manifest,report:(v:Status)=
   camera.position.set(view.x,Math.max(3500,view.span),view.z+(view.flat?.01:Math.max(3500,view.span)*.61));
   camera.lookAt(view.x,0,view.z);camera.updateProjectionMatrix();camera.updateMatrixWorld();invalid=true;
  }
- function viewTo(v:View){view=v;projection();selectTiles();}
+ function viewTo(v:View){if(disposed||expired)return;view=v;projection();selectTiles();}
  function size(){const a=canvas.getBoundingClientRect();width=Math.max(1,a.width);height=Math.max(1,a.height);r.setSize(width,height,false);projection();}
  const resize=new ResizeObserver(size);resize.observe(canvas);size();
  function clear(){if(hilite){hilite.removeFromParent();hilite.geometry.dispose();hilite=undefined;invalid=true;}pick(null);}
