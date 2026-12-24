@@ -28,7 +28,7 @@ export default function BuildingsScreen(){
  const [meta,setMeta]=useState<Manifest|null>(null),[error,setError]=useState(''),[attempt,retry]=useState(0);
  const [fallback,setFallback]=useState(false),[renewal,setRenewal]=useState('');
  const expiredRef=useRef(false);
- const [view,setView]=useState<View>(start),[status,setStatus]=useState<Status>({shown:0,loading:0,failed:0,overview:false});
+ const [view,setView]=useState<View>(start),[status,setStatus]=useState<Status>({shown:0,loading:0,failed:0,overview:false,visibleTiles:0,selectedTiles:0,readyTiles:0,overviewReason:null});
  const [chosen,choose]=useState<Feature|null>(null),[message,setMessage]=useState(''),[location,setLocation]=useState('');
  const vref=useRef(view),pointers=useRef(new Map<number,{x:number;y:number}>()),drag=useRef(0);
  const fmt=(n:number)=>format.format(n);
@@ -116,6 +116,15 @@ export default function BuildingsScreen(){
  const latlon=meta?toLatLon(meta.origin,view.x,view.z):null;
  const parts=meta?.buildingParts??0,total=meta?meta.outlineCount??Math.max(0,meta.count-parts):null;
  const areas=meta?landmarks.filter(([,lat,lon])=>{const p=toWorld(meta.origin,lat,lon);return permitted(meta,p.x,p.z);}):[];
+ const limited=status.selectedTiles<status.visibleTiles;
+ const partial=!status.overview&&(limited||status.failed>0);
+ const coverage=status.visibleTiles?` · ${partial?'Partial coverage: ':''}${fmt(status.readyTiles)}/${fmt(status.visibleTiles)} indexed map tiles${limited?' · zoom in for detail':''}${status.failed?' · retry unavailable tiles':''}`:'';
+ const coverageText=renewal?'Map paused · access expired':error?'Map unavailable':!meta?'Loading Bengaluru…':
+  status.overview?`${status.overviewReason==='budget'?'Wide-view overview':'City overview'} · ${fmt(status.visibleTiles)} indexed map tiles in or near view · zoom in for buildings`:
+  !status.visibleTiles?'No indexed building tiles in this view':
+  status.loading?`Loading nearby buildings… · ${fmt(status.shown)} drawn${coverage}`:
+  `${fmt(status.shown)} building outlines and parts drawn nearby${coverage}`;
+
  return <section className="cb-shell">
   <header className="cb-hero"><div><div className="cb-eyebrow"><span aria-hidden="true"/> namooru-RCB / CITY INDEX</div><h1>Bengaluru buildings</h1><p>Explore mapped buildings across Bengaluru. Select an outline to see its OpenStreetMap record and where the height comes from.</p></div><a className="cb-link" href="/play">Back to the ride <span aria-hidden="true">↗</span></a></header>
   <div className="cb-stats"><div><span>Building outlines</span><strong>{total===null?'…':fmt(total)}</strong></div><div><span>Additional mapped parts</span><strong>{meta?fmt(parts):'…'}</strong></div><div><span>Map tiles</span><strong>{meta?fmt(meta.tiles.length):'…'}</strong></div><div className="cb-area"><span>Coverage boundary</span><strong>{meta?.region??'Loading dataset'}</strong></div></div>
@@ -131,7 +140,7 @@ export default function BuildingsScreen(){
     <canvas hidden={!fallback} ref={flatCanvas} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onKeyDown={onKey} tabIndex={0} aria-label="Interactive 2D city building map" aria-describedby="cb-map-help"/>
     <div className="cb-hud" aria-hidden="true"><span><b>↑</b> NORTH{fallback?' · 2D MAP':''}</span><span>{latlon?`${latlon[0].toFixed(4)}, ${latlon[1].toFixed(4)}`:'—'}</span></div>
     <div className="cb-zoom"><button type="button" aria-label="Zoom in" disabled={!meta||!!renewal} onClick={()=>zoom(.75)}>+</button><button type="button" aria-label="Zoom out" disabled={!meta||!!renewal} onClick={()=>zoom(1.33)}>−</button></div>
-    <div className="cb-current" role="status">{renewal?'Map paused · access expired':error?'Map unavailable':!meta?'Loading Bengaluru…':status.overview?'City overview · zoom in for buildings':status.loading?`Loading nearby buildings… · ${fmt(status.shown)} drawn`:`${fmt(status.shown)} building outlines and parts drawn nearby`}</div>
+    <div className="cb-current" role="status" data-visible-tiles={status.visibleTiles} data-selected-tiles={status.selectedTiles} data-ready-tiles={status.readyTiles} data-overview-reason={status.overviewReason??''} data-coverage={partial?'partial':status.overview?'overview':'requested'}>{coverageText}</div>
     {renewal&&<div className="cb-retry" role="alert"><p>Map access expired. Re-enter the passcode to return to this view.</p><a className="cb-link" href={renewal}>Re-enter passcode</a></div>}
     {!renewal&&(error||status.failed>0)&&<div className="cb-retry"><p>{error||'Some nearby tiles did not load.'}</p><button onClick={()=>error?retry(n=>n+1):engine.current?.retry()}>Try again</button></div>}
     {!renewal&&chosen&&<aside className="cb-inspector" aria-label="Selected building"><div><span>{chosen.part?'BUILDING PART':'BUILDING OUTLINE'}</span><button type="button" aria-label="Clear selected building" onClick={()=>engine.current?.clear()}>×</button></div><h2>{chosen.n||`OpenStreetMap ${chosen.type} ${chosen.id}`}</h2><p>{Math.round(chosen.h*10)/10} m · {labels[chosen.basis]??'Estimated height'}</p>{chosen.roof&&<p>Mapped roof: {chosen.roof}</p>}{chosen.material&&<p>Mapped material: {chosen.material}</p>}<a href={'https://www.openstreetmap.org/'+chosen.type+'/'+chosen.id} target="_blank" rel="noreferrer">Open source geometry ↗</a></aside>}
