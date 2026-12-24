@@ -963,6 +963,89 @@ def test_ride_modal(browser,base,code,mobile,require_3d):
         f.close()
 
 
+def test_reminder_capacity(browser,base,code,require_3d):
+    f=Fixture(browser,base,code)
+    try:
+        # Real UI and API handling; never contact a push provider or show an
+        # actual notification. All browser subscription state is disposable.
+        f.context.add_init_script("""
+            const state=window.reminderFixture={local:null,subs:0,unsubs:0,shown:0};
+            const reg={pushManager:{
+              getSubscription:async()=>state.local,
+              subscribe:async()=>{
+                state.subs++;
+                const sub={
+                  toJSON:()=>({endpoint:'https://fcm.googleapis.com/fcm/send/synthetic-capacity-fixture',keys:{p256dh:'fixture',auth:'fixture'}}),
+                  unsubscribe:async()=>{state.unsubs++;state.local=null;return true;}
+                };
+                state.local=sub;return sub;
+              }
+            },showNotification:async()=>{state.shown++;}};
+            Object.defineProperty(navigator,'serviceWorker',{value:{register:async()=>reg,ready:Promise.resolve(reg)}});
+            Object.defineProperty(window,'PushManager',{value:function(){}});
+            Object.defineProperty(window,'Notification',{value:{permission:'granted',requestPermission:async()=>'granted'}});
+            Object.defineProperty(navigator,'standalone',{value:true});
+            try{localStorage.setItem('namooru-game-installed-v1','1');}catch{}
+        """)
+        mode='capacity'
+        actions=[]
+        active=False
+        def route(route):
+            nonlocal active
+            if route.request.method=='GET':
+                status,body=200,{'publicKey':'AQ'}
+            else:
+                payload=route.request.post_data_json
+                action=payload['action'];actions.append(action)
+                if action=='enable' and mode=='capacity':
+                    status,body=409,{'active':False,'code':'reminder-capacity'}
+                elif action=='enable' and mode=='temporary':
+                    status,body=503,{'error':'Reminders unavailable'}
+                else:
+                    if action=='enable':active=True
+                    elif action=='disable':active=False
+                    status,body=200,{'active':active}
+            route.fulfill(status=status,json=body)
+        f.context.route('**/api/game-notifications',route)
+        f.enter('/play')
+        page=f.page
+        rendered=ride_ready(page,require_3d)
+        trigger=page.get_by_role('button',name='Notifications',exact=True)
+        trigger.click()
+        dialog=page.get_by_role('dialog',name='Ride reminders')
+        expect(dialog).to_be_visible()
+        enable=dialog.get_by_role('button',name='Enable notifications')
+        enable.click()
+        expect(dialog.get_by_role('status')).to_contain_text('Ride reminders are currently full')
+        expect(dialog.get_by_role('status')).to_contain_text('keep playing normally')
+        expect(enable).to_be_enabled()
+        assert page.evaluate('()=>({local:!!reminderFixture.local,subs:reminderFixture.subs,unsubs:reminderFixture.unsubs,shown:reminderFixture.shown})')==dict(local=False,subs=1,unsubs=1,shown=0)
+        assert actions==['enable'],actions
+        mode='temporary'
+        enable.click()
+        expect(dialog.get_by_role('status')).to_have_text('Reminders could not be enabled. Try again later.')
+        expect(enable).to_be_enabled()
+        assert page.evaluate('()=>[!!reminderFixture.local,reminderFixture.unsubs,reminderFixture.shown]')==[False,2,0]
+        mode='ok'
+        enable.click()
+        turn_off=dialog.get_by_role('button',name='Turn off reminders')
+        expect(turn_off).to_be_enabled()
+        expect(dialog.get_by_role('status')).to_contain_text('Ride reminders enabled')
+        assert page.evaluate('()=>[!!reminderFixture.local,reminderFixture.shown]')==[True,1]
+        turn_off.click()
+        expect(dialog.get_by_role('status')).to_have_text('Ride reminders are off.')
+        expect(enable).to_be_enabled()
+        assert page.evaluate('()=>[!!reminderFixture.local,reminderFixture.unsubs,reminderFixture.shown]')==[False,3,1]
+        assert actions==['enable','enable','enable','disable'],actions
+        dialog.get_by_role('button',name='Done').click()
+        expect(page.locator('.ride')).to_have_attribute('data-modal-open','false')
+        expect(trigger).to_be_focused()
+        if rendered:expect(page.get_by_role('button',name='Find a place')).to_be_enabled()
+        print('reminder capacity: explicit full warning, generic 503, successful retry and verified opt-out in isolated UI; '+('ride remains playable' if rendered else 'explicit WebGL fallback (no 3D pass)'),flush=True)
+    finally:
+        f.close()
+
+
 def test_atlas(browser, base, code, film, require_3d):
     f = Fixture(browser, base, code)
     try:
@@ -1736,7 +1819,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['access-keyboard','home','city','central','west','ride-deep-links','ride-return','weather','bmtc','cockpit-focus','ride-modal','ride-modal-mobile','atlas','film','film-readiness','atlas-manifest','atlas-discover','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
+    parser.add_argument('--case', choices=['access-keyboard','home','city','central','west','ride-deep-links','ride-return','weather','bmtc','cockpit-focus','ride-modal','ride-modal-mobile','reminder-capacity','atlas','film','film-readiness','atlas-manifest','atlas-discover','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -1761,6 +1844,7 @@ def main():
             'cockpit-focus': lambda b,u,c:test_cockpit_focus(b,u,c,require_3d),
             'ride-modal': lambda b,u,c:test_ride_modal(b,u,c,False,require_3d),
             'ride-modal-mobile': lambda b,u,c:test_ride_modal(b,u,c,True,require_3d),
+            'reminder-capacity': lambda b,u,c:test_reminder_capacity(b,u,c,require_3d),
             'atlas': lambda b,u,c:test_atlas(b,u,c,False,require_3d),
             'film': lambda b,u,c:test_atlas(b,u,c,True,require_3d),
             'film-readiness': lambda b,u,c:test_film_readiness(b,u,c,require_3d),

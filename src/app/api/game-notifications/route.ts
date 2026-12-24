@@ -1,6 +1,7 @@
 import {NextRequest} from 'next/server';
 import {parseSubscription,changeSubscription} from '../../../pwa/push/policy';
 import {pushConfig,updateStore} from '../../../pwa/push/store';
+import {subscriptionReply} from '../../../pwa/push/reply';
 export const runtime='nodejs';
 const headers={'Cache-Control':'private, no-store, max-age=0','X-Robots-Tag':'noindex, nofollow, noarchive'};
 const response=(body:object,status=200)=>Response.json(body,{status,headers});
@@ -23,7 +24,8 @@ export async function POST(request:NextRequest){
   let body;try{body=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{return response({error:'Invalid JSON'},400)}
   const subscription=parseSubscription(body?.subscription),action=body?.action;
   if(!subscription||!['enable','visit','disable'].includes(action))return response({error:'Invalid subscription'},400);
-  const active=await updateStore(state=>{const result=changeSubscription(state,action,subscription,Date.now());return {changed:result.changed,value:result.active}});
-  return response({active});
+  const result=await updateStore(state=>{const result=changeSubscription(state,action,subscription,Date.now());return {changed:result.changed,value:result}});
+  const reply=subscriptionReply(result);
+  return response(reply.body,reply.status);
  }catch{return response({error:'Reminders unavailable'},503)}
 }

@@ -1,5 +1,6 @@
 import {createHash,timingSafeEqual} from 'node:crypto';
-export const DAY=86_400_000, MAX_SUBSCRIPTIONS=250;
+export const DAY=86_400_000, MAX_SUBSCRIPTIONS=250, MAX_CLAIMS_PER_RUN=25, RETENTION_DAYS=90;
+export type SubscriptionChange={active:boolean;changed:boolean;capacity?:true};
 export type Subscription={endpoint:string;keys:{p256dh:string;auth:string}};
 export type Entry={subscription:Subscription;consentAt:number;lastVisit:number;lastSent:number;reminders:number};
 export type State=Record<string,Entry>;
@@ -14,32 +15,45 @@ export function parseSubscription(value:unknown):Subscription|null{
 }
 export const subscriptionId=(s:Subscription)=>createHash('sha256').update(s.endpoint).digest('hex');
 const sameKeys=(a:Subscription,b:Subscription)=>a.endpoint===b.endpoint&&a.keys.auth===b.keys.auth&&a.keys.p256dh===b.keys.p256dh;
-export function changeSubscription(state:State,action:string,sub:Subscription,now:number){
- const id=subscriptionId(sub),old=state[id];
+const expired=(e:Entry,now:number)=>now-e.lastVisit>=RETENTION_DAYS*DAY;
+function pruneExpired(state:State,now:number){
+ let changed=false;
+ for(const [id,e] of Object.entries(state))if(expired(e,now)){delete state[id];changed=true;}
+ return changed;
+}
+export function changeSubscription(state:State,action:string,sub:Subscription,now:number):SubscriptionChange{
+ const id=subscriptionId(sub);
+ let old=state[id];
  if(action==='disable'){
   if(old&&sameKeys(old.subscription,sub)){delete state[id];return {active:false,changed:true}}
   return {active:false,changed:false}
  }
  if(action==='visit'){
   if(!old||!sameKeys(old.subscription,sub))return {active:false,changed:false};
+  if(expired(old,now)){delete state[id];return {active:false,changed:true};}
   if(now-old.lastVisit<DAY)return {active:true,changed:false};
   state[id]={...old,lastVisit:now,reminders:0};return {active:true,changed:true};
  }
  if(action!=='enable')throw Error('Invalid action');
+ // Reclaim logically expired entries in the same CAS transaction as an
+ // explicit enrollment; a visit alone cannot resurrect expired consent.
+ const cleaned=pruneExpired(state,now);old=state[id];
  if(old&&sameKeys(old.subscription,sub)){
   // Explicit enable is evidence that the player returned, even if the
   // browser kept its old subscription. Unlike a background heartbeat this
   // need not be throttled. Preserve original consent and the weekly claim
   // timestamp so concurrent cron claims cannot be repeated.
-  if(now<=old.lastVisit)return {active:true,changed:false};
+  if(now<=old.lastVisit)return {active:true,changed:cleaned};
   state[id]={...old,lastVisit:now,reminders:0};return {active:true,changed:true};
  }
  // A new explicit consent is the only path that creates a record.
- if(!old&&Object.keys(state).length>=MAX_SUBSCRIPTIONS)throw Error('Capacity');
- state[id]={subscription:sub,consentAt:now,lastVisit:now,lastSent:0,reminders:0};
+ if(!old&&Object.keys(state).length>=MAX_SUBSCRIPTIONS)return {active:false,changed:cleaned,capacity:true};
+ // Rotated keys at the same live endpoint are new explicit consent but
+ // cannot circumvent its most recent weekly delivery reservation.
+ state[id]={subscription:sub,consentAt:now,lastVisit:now,lastSent:old?.lastSent??0,reminders:0};
  return {active:true,changed:true};
 }
-export const due=(e:Entry,now:number)=>now-e.lastVisit>=3*DAY&&now-e.lastVisit<90*DAY&&e.reminders<2&&(!e.lastSent||now-e.lastSent>=7*DAY);
+export const due=(e:Entry,now:number)=>now-e.lastVisit>=3*DAY&&now-e.lastVisit<RETENTION_DAYS*DAY&&e.reminders<2&&(!e.lastSent||now-e.lastSent>=7*DAY);
 const ideas=[
  {body:'Take the lakeside route past Hebbal. Bengaluru is waiting.',url:'/play?start=hebbal-lake'},
  {body:'Explore the bustling streets around KR Market on your next ride.',url:'/play?start=kr-market'},
@@ -48,12 +62,15 @@ const ideas=[
  {body:'Pick up the city ride near Indiranagar Metro.',url:'/play?start=indiranagar-metro'},
  {body:'Explore the streets and bus terminals of Majestic.',url:'/play?start=majestic'},
 ];
-export function claimDue(state:State,now:number,limit=25){
+const eligibleAt=(e:Entry)=>Math.max(e.lastVisit+3*DAY,e.lastSent?e.lastSent+7*DAY:0);
+export function claimDue(state:State,now:number,limit=MAX_CLAIMS_PER_RUN){
  const claimed:{id:string;entry:Entry;payload:{title:string;body:string;url:string;tag:string}}[]=[];
- let changed=false;
- for(const [id,e] of Object.entries(state)){
-  if(now-e.lastVisit>=90*DAY){delete state[id];changed=true;continue}
-  if(claimed.length>=limit||!due(e,now))continue;
+ let changed=pruneExpired(state,now);
+ const bounded=Math.min(MAX_CLAIMS_PER_RUN,Math.max(0,Number.isFinite(limit)?Math.floor(limit):0));
+ // Earliest eligible first, deterministic tie-break. A previously skipped
+ // older first reminder cannot be overtaken merely by insertion order.
+ const queue=Object.entries(state).filter(([,e])=>due(e,now)).sort(([a,x],[b,y])=>eligibleAt(x)-eligibleAt(y)||x.consentAt-y.consentAt||a.localeCompare(b));
+ for(const [id,e] of queue.slice(0,bounded)){
   // Reserve before delivery. Concurrent cron invocations or retries never
   // repeat a notification, even when a provider times out after accepting.
   const idea=ideas[(parseInt(id.slice(0,4),16)+e.reminders)%ideas.length];

@@ -1,5 +1,6 @@
 import {get,put,BlobPreconditionFailedError} from '@vercel/blob';
 import type {State} from './policy';
+import {updateRegistry} from './registry-cas';
 const path='game-notifications/subscriptions-v1.json';
 export function pushConfig(){
  const {GAME_PUSH_PUBLIC_KEY:publicKey,GAME_PUSH_PRIVATE_KEY:privateKey,GAME_PUSH_SUBJECT:subject,CRON_SECRET:cronSecret}=process.env;
@@ -17,18 +18,8 @@ async function read(){
 // Compare-and-swap keeps preference updates and cron delivery claims atomic.
 // Fail closed on a missing ETag: never replace an unrelated newer payload.
 export async function updateStore<T>(update:(state:State)=>{changed:boolean;value:T}):Promise<T>{
- for(let attempt=0;attempt<5;attempt++){
-  const {state,etag}=await read(),result=update(state);
-  if(!result.changed)return result.value;
-  try{
-   await put(path,JSON.stringify(state),{access:'private',contentType:'application/json',addRandomSuffix:false,
-    allowOverwrite:etag!==null,...(etag?{ifMatch:etag}:{})});
-   return result.value;
-  }catch(e){
-   // The first writer may race to create the initial blob. Retry by reading
-   // again; a failing store never sends notifications.
-   if(!(e instanceof BlobPreconditionFailedError)&&etag!==null)throw e;
-  }
- }
- throw Error('Store contention');
+ return updateRegistry(read,async(state,etag)=>{
+  await put(path,JSON.stringify(state),{access:'private',contentType:'application/json',addRandomSuffix:false,
+   allowOverwrite:etag!==null,...(etag?{ifMatch:etag}:{})});
+ },(error,etag)=>error instanceof BlobPreconditionFailedError||etag===null,update);
 }
