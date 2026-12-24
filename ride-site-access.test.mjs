@@ -17,6 +17,14 @@ test('server-side verifier accepts the configured passcode, not a guess',async()
  assert.equal(getAccessKeys({}),null);
  assert.equal(await verifyAccessCode('a'.repeat(129),keys),false);
 });
+test('passcode verifier accepts numeric, mixed case, symbols and spaces without format coercion',async()=>{
+ for(const code of ['0123456789','MixedCase +&!# 42']){
+  const fixtureKeys={...keys,verifier:scryptSync(code,salt,32,{N:32768,r:8,p:1,maxmem:96*1024*1024})};
+  assert.equal(await verifyAccessCode(code,fixtureKeys),true);
+  assert.equal(await verifyAccessCode(code.toLowerCase()===code?code.slice(1):code.toLowerCase(),fixtureKeys),false);
+  assert.equal(await verifyAccessCode('',fixtureKeys),false);
+ }
+});
 test('private session expires, rejects tampering, and uses a host-only secure cookie',()=>{
  const now=Date.parse('2026-12-20T00:00:00Z'),token=mintAccessSession(keys,now);
  assert.ok(verifyAccessSession(token,keys,now+1000));
@@ -79,7 +87,15 @@ test('fresh visits and reloads require passcode; login redirect, client routes, 
    assert.equal(r.status,307,path);assert.equal(new URL(r.headers.get('location')).searchParams.get('next'),path);
   }
   const form=GET(new NextRequest(base+'/access?next='+encodeURIComponent(target),{headers:{cookie:oldCookie}}));
-  assert.equal(form.status,200);assert.match(await form.text(),/name="code"/);
+  assert.equal(form.status,200);
+  const html=await form.text(),field=html.match(/<input id="code"[^>]*>/)?.[0];
+  assert.ok(field,'accessible passcode field exists');
+  assert.match(field,/type="password"/);assert.match(field,/name="code"/);
+  assert.match(field,/autocomplete="current-password"/);assert.match(field,/inputmode="text"/);
+  assert.match(field,/autocapitalize="none"/);assert.match(field,/spellcheck="false"/);
+  assert.match(field,/maxlength="128"/);assert.match(field,/ required/);
+  assert.doesNotMatch(field,/inputmode="(?:numeric|decimal)"|pattern=/);
+  assert.match(html,/<label for="code">Passcode<\/label>/);
   const submit=code=>POST(new NextRequest(base+'/access',{method:'POST',headers:{origin:base,host:new URL(base).host,'content-type':'application/x-www-form-urlencoded','sec-fetch-site':'same-origin','x-vercel-forwarded-for':'test-visit-fixture'},body:new URLSearchParams({code,next:target}).toString()}));
   const wrong=await submit('incorrect fixture');assert.equal(wrong.status,401);assert.equal(wrong.headers.has('set-cookie'),false);
   const login=await submit(pass);assert.equal(login.status,303);assert.equal(login.headers.get('location'),target);
