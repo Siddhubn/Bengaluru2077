@@ -1,16 +1,15 @@
 import {createBmtcShelterLayer,type BmtcShelterSite} from './bmtc-shelters';
 import {fitStopShelter,mappedShelterKind} from './bmtc-stop-placement';
 import * as T from 'three';
-import {checkAccessResponse,isAccessExpired} from '../auth/client-access';
+import {createBmtcStopLoader,type MappedStop} from './bmtc-stop-loader';
 import type {CityStream,ContextTile} from './city-stream';
 import type {WorldPoint,RideRoad,RideSignal,RideStructure} from './world';
 import {createVehicleFleet,vehicleFootprint,type VehicleKind} from './vehicle-models';
-import {matchBusStops,busApproachSpeed,passengerAt,BUS_DWELL_SECONDS,type StopPoint,type BusBerth} from './bus-service';
+import {matchBusStops,busApproachSpeed,passengerAt,BUS_DWELL_SECONDS,type BusBerth} from './bus-service';
 import {stable} from './streetscape';
 import {angleDiff,driverAcceleration,stopSpeed,trafficLean,trafficProfile,trafficTurn,type Turn} from './traffic-motion';
 import {detailedTraffic,type TrafficQuality} from './vehicle-lod';
 type Lane={way:number;a:WorldPoint;b:WorldPoint;n:number;dx:number;dz:number;offset:number;width:number;limit:number;kind:string;y0:number;y1:number;layered:boolean};
-type MappedStop=StopPoint&{bmtc?:boolean;kind?:string;nameKn?:string};
 type Actor={lane:Lane;s:number;speed:number;skin:number;breed:number;phase:number;plan?:{next:Lane;turn:Turn};curve?:number;yaw?:number;lean?:number;pitch?:number;steer?:number;wheelAngle?:number;accel?:number;trip?:{berth:BusBerth<Lane>;dwell:number;served:boolean}};
 const sq=(x:number,z:number)=>x*x+z*z;
 const at=(l:Lane,s:number):WorldPoint=>[l.a[0]+l.dx*s+l.dz*l.offset,l.a[1]+l.dz*s-l.dx*l.offset];
@@ -70,7 +69,7 @@ export const lanesForGrade=(s:RideStructure):Lane[]=>s.kind==='road'&&s.profile&
    width:s.width,widthBasis:s.widthBasis,oneway:s.oneway??0,level:s.level,lanes:s.lanes,maxSpeedKph:s.maxSpeedKph},false,s.profile):[];
 function key(l:Lane){return l.way+'|'+coord(l.a)+'|'+coord(l.b)+'|'+l.offset;}
 const kind=(a:Actor):VehicleKind=>a.trip?a.skin%3===0?'bus-ac':'bus':a.breed<3?'auto':a.breed===3?'scooter':a.breed===4?'motorcycle':a.breed<7?'suv':'hatchback';
-export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
+export function streetLife(city:CityStream,height:(x:number,z:number)=>number,{now=()=>performance.now()}:{now?:()=>number}={}){
  const group=new T.Group();
  const material=new T.MeshStandardMaterial({color:0xffffff,roughness:.76,vertexColors:false});
  const ink=new T.MeshBasicMaterial({color:0xffffff});
@@ -97,17 +96,10 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
   return l.layered?levelAt(l,a.s):height(x,z);
  };
  let visible: {x:number;y:number;z:number;dx:number;dz:number;width:number;length:number;speed:number}[]=[];
- let stops:MappedStop[]=[],shelterSites:BmtcShelterSite[]=[],berths:BusBerth<Lane>[]=[],fetchStarted=false,berthsDirty=false;
- const served=new Map<string,number>(), abort=new AbortController();
- function loadStops(){
-  if(fetchStarted)return;
-  fetchStarted=true;
-  void fetch('/ride/bmtc.json',{cache:'no-store',signal:abort.signal}).then(r=>{checkAccessResponse(r);return r.ok?r.json():null}).then(data=>{
-   if(!Array.isArray(data?.stops))return;
-   stops=data.stops.filter((q:MappedStop)=>(q.kind==='platform'||q.kind==='bus_stop')&&Number.isFinite(q.x)&&Number.isFinite(q.z));
-   berthsDirty=true;
-  }).catch(error=>{if(isAccessExpired(error))city.expireAccess();}); // Ordinary optional asset failure leaves ambient street life running.
- }
+ let stops:MappedStop[]=[],shelterSites:BmtcShelterSite[]=[],berths:BusBerth<Lane>[]=[],berthsDirty=false;
+ const served=new Map<string,number>();
+ const stopLoader=createBmtcStopLoader({now,hasExpired:()=>city.accessExpired,onAccessExpired:()=>city.expireAccess(),
+  publish:data=>{stops=data;berthsDirty=true;}});
  const selected=new Map<string,{roads:Lane[];walk:Lane[]}>();
  const linked=(lanes:Lane[])=>{const out=new Map<string,Lane[]>();for(const a of lanes){const k=coord(a.a),set=out.get(k);if(set)set.push(a);else out.set(k,[a]);}return out;};
  const collection=(tile:ContextTile)=>{
@@ -265,7 +257,7 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
  function draw(px:number,pz:number,dt:number,quality:number,on:boolean,py=0,modelQuality:TrafficQuality='Auto'){
   for(const b of [limbs,heads,bodies,poles,signalLenses])b.count=0;
   enabled=on;fleet.reset();visible=[];
-  loadStops();
+  void stopLoader.poll();
   const coverage=city.buildings.size+':'+city.details.size+':'+city.waterCoverage();
   if(berthsDirty||city.serial!==generation||coverage!==siteCoverage||sq(px-center[0],pz-center[1])>40**2){generation=city.serial;siteCoverage=coverage;center=[px,pz];rebuild(px,pz);check=0;}
   const now=performance.now();
@@ -362,6 +354,6 @@ export function streetLife(city:CityStream,height:(x:number,z:number)=>number){
   });
   return a?[a.dx*a.speed,a.dz*a.speed] as const:null;
  }
- function dispose(){abort.abort();fleet.dispose();shelterLayer.dispose();group.removeFromParent();for(const o of [limbs,heads,bodies,poles,signalLenses])o.dispose();material.dispose();ink.dispose();box.dispose();human.dispose();}
- return {group,draw,contact,dispose};
+ function dispose(){stopLoader.dispose();fleet.dispose();shelterLayer.dispose();group.removeFromParent();for(const o of [limbs,heads,bodies,poles,signalLenses])o.dispose();material.dispose();ink.dispose();box.dispose();human.dispose();}
+ return {group,draw,contact,dispose,get busData(){return stopLoader.status;},get busBerths(){return berths.length;}};
 }

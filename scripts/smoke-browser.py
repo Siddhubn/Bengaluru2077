@@ -194,6 +194,68 @@ def test_ride(browser, base, code, world, require_3d):
         f.close()
 
 
+def test_bmtc_recovery(browser,base,code,require_3d):
+    f=Fixture(browser,base,code)
+    try:
+        f.fault=lambda u:503 if u.path=='/ride/bmtc.json' else None
+        f.enter('/play?start=egl-bmtc')
+        if not ride_ready(f.page,require_3d):
+            print('BMTC: explicit WebGL fallback (no 3D pass)',flush=True)
+            return
+        canvas=f.page.locator('.ride-canvas')
+        expect(canvas).to_have_attribute('data-city-bus-data','retrying',timeout=TIMEOUT)
+        notice=f.page.get_by_text('Bus stops unavailable · retrying',exact=True)
+        expect(notice).to_be_visible()
+        expect(canvas).to_have_attribute('data-city-bus-stops','0')
+        f.page.wait_for_function("()=>Number(document.querySelector('.ride-canvas').dataset.cityVehicles)>0")
+        prior=f.counts.get('/ride/bmtc.json',0)
+        assert prior>=1
+        f.fault=None
+        expect(canvas).to_have_attribute('data-city-bus-data','ready',timeout=TIMEOUT)
+        expect(canvas).to_have_attribute('data-city-bus-stops','3',timeout=TIMEOUT)
+        expect(canvas).to_have_attribute('data-city-bus-shelters','3',timeout=TIMEOUT)
+        expect(notice).to_be_hidden()
+        recovered=f.counts['/ride/bmtc.json']
+        assert recovered>prior
+        # Shelters are static mapped assets and remain present when simulated
+        # moving street life is switched off; toggling it never refetches.
+        f.page.get_by_role('button',name='Setup').click()
+        f.page.get_by_label('Street life').select_option('Off')
+        f.page.get_by_role('button',name='Close setup').click()
+        expect(canvas).to_have_attribute('data-city-vehicles','0',timeout=TIMEOUT)
+        expect(canvas).to_have_attribute('data-city-bus-shelters','3')
+        f.page.get_by_role('button',name='Setup').click()
+        f.page.get_by_label('Street life').select_option('On')
+        f.page.get_by_role('button',name='Close setup').click()
+        f.page.wait_for_function("()=>Number(document.querySelector('.ride-canvas').dataset.cityVehicles)>0")
+        f.page.get_by_label('Start',exact=True).select_option('hudson-bmtc')
+        expect(f.page.get_by_label('Start',exact=True)).to_have_value('hudson-bmtc',timeout=TIMEOUT)
+        f.page.wait_for_function("""()=>{const d=document.querySelector('.ride-canvas').dataset;
+            return Math.abs(Number(d.riderX)+334.3634)<50&&Math.abs(Number(d.riderZ)-390.8258)<50
+              &&Number(d.cityBusBerths)>0}""",timeout=TIMEOUT)
+        assert f.counts['/ride/bmtc.json']==recovered
+        print('BMTC: 503 preserves traffic, real EGL shelters and Hudson berths recover without reload',flush=True)
+    finally:
+        f.close()
+    # A protected asset 401 is not an ordinary outage; it must stop the
+    # ride and take the existing explicit renewal path instead of retrying.
+    f=Fixture(browser,base,code)
+    try:
+        f.fault=lambda u:401 if u.path=='/ride/bmtc.json' else None
+        f.enter('/play?start=egl-bmtc')
+        renewal=f.page.get_by_role('alertdialog',name='Ride access expired')
+        renewal.wait_for(timeout=TIMEOUT)
+        link=renewal.get_by_role('link',name='Re-enter passcode')
+        target=parse_qs(urlsplit(link.get_attribute('href')).query)['next'][0]
+        assert parse_qs(urlsplit(target).query)['start']==['egl-bmtc']
+        before=f.counts['/ride/bmtc.json']
+        f.page.wait_for_timeout(2400)
+        assert f.counts['/ride/bmtc.json']==before==1
+        print('BMTC: protected 401 stops retries and preserves renewal destination',flush=True)
+    finally:
+        f.close()
+
+
 def test_ride_modal(browser,base,code,mobile,require_3d):
     f=Fixture(browser,base,code,mobile=mobile)
     try:
@@ -675,7 +737,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['home','city','central','west','ride-modal','ride-modal-mobile','atlas','film','atlas-manifest','atlas-worker','film-worker','buildings3d','buildings2d'],
+    parser.add_argument('--case', choices=['home','city','central','west','bmtc','ride-modal','ride-modal-mobile','atlas','film','atlas-manifest','atlas-worker','film-worker','buildings3d','buildings2d'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -692,6 +754,7 @@ def main():
             'city': lambda b,u,c:test_ride(b,u,c,'city',require_3d),
             'central': lambda b,u,c:test_ride(b,u,c,'central',require_3d),
             'west': lambda b,u,c:test_ride(b,u,c,'west',require_3d),
+            'bmtc': lambda b,u,c:test_bmtc_recovery(b,u,c,require_3d),
             'ride-modal': lambda b,u,c:test_ride_modal(b,u,c,False,require_3d),
             'ride-modal-mobile': lambda b,u,c:test_ride_modal(b,u,c,True,require_3d),
             'atlas': lambda b,u,c:test_atlas(b,u,c,False,require_3d),
