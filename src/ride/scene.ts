@@ -152,6 +152,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  const grid=new Map<string,ExteriorBatch&{x:number,z:number,r:number[],rc:number[],m:number[],trees:Tree[],g?:T.Group}>();
  const infrastructure=addStreetInfrastructure(city?{...world,structures:[],signals:[]}:world,heightAt);scene.add(infrastructure.group);
  const life=city?streetLife(city,heightAt):undefined;if(life)scene.add(life.group);
+ const trafficView=new T.Frustum(),trafficMatrix=new T.Matrix4(),trafficSphere=new T.Sphere(new T.Vector3());
+ const trafficInView=(x:number,y:number,z:number,width:number,length:number)=>{trafficSphere.center.set(x,y+1.5,z);trafficSphere.radius=Math.hypot(width,length)*.5+2;return trafficView.intersectsSphere(trafficSphere);};
  const skywalks=city?createSkywalkScenery(heightAt):undefined;if(skywalks)scene.add(skywalks.group);
  const metroTraffic=city?createMetroTraffic():undefined,metroArt=city?createMetroTrainModel(scene,{maxTrains:5}):undefined;
  const metroPoses:MetroTrainPose[]=[];
@@ -990,10 +992,6 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    canvas.dataset.cityMetroTrains=String(metroPoses.length);
    canvas.dataset.cityMetroCars=String(carsVisible);
   }
-  if(life){
-   const [cars,walkers,deckCars,dwelling,passengers,stops,detailedVehicles,shelters]=life.draw(p.x,p.z,playing?dt:0,density,streetActivity&&!lookAtBuilding,p.y-.82,trafficQuality);
-   canvas.dataset.cityVehicleDetail=String(detailedVehicles);canvas.dataset.cityVehicleQuality=trafficQuality;canvas.dataset.cityVehicles=String(cars);canvas.dataset.cityPedestrians=String(walkers);canvas.dataset.cityGradeTraffic=String(deckCars);canvas.dataset.cityBusesDwelling=String(dwelling);canvas.dataset.cityBusPassengers=String(passengers);canvas.dataset.cityBusStops=String(stops);canvas.dataset.cityBusShelters=String(shelters);canvas.dataset.cityBusData=life.busData;canvas.dataset.cityBusBerths=String(life.busBerths);
-  }
   buildNearbyTiles(cx,cz,detail);
   const {x,y,z,heading}=p,s=Math.sin(heading),c=Math.cos(heading);if(heritage)heritage.visible=(lookAtBuilding?.x??p.x)<400&&(lookAtBuilding?.z??p.z)< -230;bike.root.position.set(x,y-(p.crashed?.36:0),z);bike.root.rotation.order='YXZ';bike.root.rotation.set(p.pitch,-heading,-p.lean);
   bike.front.position.set(0,roadsterSpec.frontRadius-.82+p.frontCompression*.35,-roadsterSpec.wheelbase/2);bike.rear.position.set(0,roadsterSpec.rearRadius-.82+p.rearCompression*.35,roadsterSpec.wheelbase/2);bike.front.rotation.y=-p.steer;
@@ -1040,11 +1038,18 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   if(city){canvas.dataset.riderHeading=p.heading.toFixed(4);canvas.dataset.riderHeight=p.y.toFixed(3);canvas.dataset.riderX=p.x.toFixed(2);canvas.dataset.riderZ=p.z.toFixed(2);}
   if(snap||prevMode!==mode)camGoal.copy(desired);else camGoal.lerp(desired,1-Math.exp(-Math.min(dt,.08)*(mode===1?16:7)));
   camera.position.copy(camGoal);camera.lookAt(look);prevMode=mode;
+  if(life){
+   // Use the camera that will render this very frame, not the previous
+   // rider position, to protect visible stationary actors from retirement.
+   camera.updateMatrixWorld(true);trafficView.setFromProjectionMatrix(trafficMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+   const [cars,walkers,deckCars,dwelling,passengers,stops,detailedVehicles,shelters]=life.draw(p.x,p.z,playing?dt:0,density,streetActivity&&!lookAtBuilding,p.y-.82,trafficQuality,trafficInView);
+   canvas.dataset.cityTrafficStalled=String(life.stalledNearRider);canvas.dataset.cityVehicleDetail=String(detailedVehicles);canvas.dataset.cityVehicleQuality=trafficQuality;canvas.dataset.cityVehicles=String(cars);canvas.dataset.cityPedestrians=String(walkers);canvas.dataset.cityGradeTraffic=String(deckCars);canvas.dataset.cityBusesDwelling=String(dwelling);canvas.dataset.cityBusPassengers=String(passengers);canvas.dataset.cityBusStops=String(stops);canvas.dataset.cityBusShelters=String(shelters);canvas.dataset.cityBusData=life.busData;canvas.dataset.cityBusBerths=String(life.busBerths);
+  }
   drawRain(x,y,z,dt,covered);
   if(benchmark){benchmark.measure('render.submit',()=>renderer.render(scene,camera));benchmark.gauge('render.drawCalls',renderer.info.render.calls);benchmark.gauge('render.triangles',renderer.info.render.triangles);benchmark.gauge('render.geometries',renderer.info.memory.geometries);benchmark.gauge('render.textures',renderer.info.memory.textures);}
   else renderer.render(scene,camera);
  }
- function dispose(){life?.dispose();delete canvas.dataset.cityBusData;delete canvas.dataset.cityBusBerths;skywalks?.dispose();delete canvas.dataset.citySkywalks;metroArt?.dispose();metroSpans.clear();metroTiles.clear();stationTiles.clear();roadBentTiles.clear();city?.dispose();for(const t of district.values())cleanStreet(t.group);district.clear();for(const d of detailedTiles.values())cleanStreet(d.group);detailedTiles.clear();cutTiles.clear();for(const g of waterChunks.values())cleanStreet(g);waterChunks.clear();stream?.dispose();delete canvas.dataset.sceneryTiles;obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();rainGeo.dispose();rainMaterial.dispose();concreteMaterial.dispose();renderer.dispose();}
+ function dispose(){life?.dispose();delete canvas.dataset.cityTrafficStalled;delete canvas.dataset.cityBusData;delete canvas.dataset.cityBusBerths;skywalks?.dispose();delete canvas.dataset.citySkywalks;metroArt?.dispose();metroSpans.clear();metroTiles.clear();stationTiles.clear();roadBentTiles.clear();city?.dispose();for(const t of district.values())cleanStreet(t.group);district.clear();for(const d of detailedTiles.values())cleanStreet(d.group);detailedTiles.clear();cutTiles.clear();for(const g of waterChunks.values())cleanStreet(g);waterChunks.clear();stream?.dispose();delete canvas.dataset.sceneryTiles;obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();rainGeo.dispose();rainMaterial.dispose();concreteMaterial.dispose();renderer.dispose();}
  return {draw,dispose,setQuality,setWeather,setLiveWeather,viewBuilding,sceneryForMap,cityMap,riderWorldStatus,trafficContact:(x:number,z:number,y=0)=>life?.contact(x,z,y)??null,
   flyoverContact:(x:number,z:number,y=0)=>{
    const a=Math.floor(x/600),b=Math.floor(z/600);
