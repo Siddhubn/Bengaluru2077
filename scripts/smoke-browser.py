@@ -86,12 +86,12 @@ def is_local_blob(raw, base):
 
 
 class Fixture:
-    def __init__(self, browser, base, code, *, no_webgl=False, mobile=False):
+    def __init__(self, browser, base, code, *, no_webgl=False, mobile=False, motion='reduce'):
         self.base, self.code = base, code
         self.context = browser.new_context(viewport={'width': 900, 'height': 420} if mobile else {'width': 1366, 'height': 850},
                                            has_touch=mobile,
                                            user_agent='Mozilla/5.0 (Linux; Android 14; Mobile)' if mobile else None,
-                                           service_workers='block', reduced_motion='reduce')
+                                           service_workers='block', reduced_motion=motion)
         if no_webgl:
             self.context.add_init_script("""
                 const original = HTMLCanvasElement.prototype.getContext;
@@ -613,6 +613,87 @@ def test_atlas(browser, base, code, film, require_3d):
         f.close()
 
 
+def test_film_readiness(browser,base,code,require_3d):
+    f=Fixture(browser,base,code,motion='no-preference')
+    try:
+        f.context.add_init_script("""
+            window.signalDraws=0;
+            if(window.WebGL2RenderingContext)for(const method of ['drawArrays','drawElements','drawArraysInstanced','drawElementsInstanced']){
+                const proto=WebGL2RenderingContext.prototype,original=proto[method];
+                if(typeof original==='function')proto[method]=function(...args){
+                    const result=original.apply(this,args);
+                    if(!this.isContextLost())window.signalDraws++;
+                    return result;
+                };
+            }
+        """)
+        held=[]
+        def first_whitefield(route):
+            if not held:held.append(route)
+            else:route.fallback()
+        f.context.route(lambda raw:urlsplit(raw).path=='/atlas/tile-whitefield.json.gz',first_whitefield)
+        f.enter('/cinematic')
+        frame=f.page.frame_locator('iframe.atlas-frame')
+        watch=frame.locator('#signal-watch')
+        frame.locator('#signal-watch:enabled, #fallback:not([hidden])').first.wait_for(state='attached',timeout=TIMEOUT)
+        if frame.locator('#fallback').is_visible():
+            assert not require_3d and 'WebGL 2 is unavailable' in frame.locator('#fallback-reason').inner_text()
+            print('film readiness: explicit WebGL fallback (no 3D pass)',flush=True)
+            return
+        watch.click()
+        play=frame.locator('#signal-play')
+        expect(play).to_have_attribute('aria-pressed','true')
+        play.click()
+        timeline=frame.locator('#signal-time')
+        timeline.evaluate("el=>{el.value='19.9';el.dispatchEvent(new Event('input',{bubbles:true}));}")
+        sector=frame.locator('#signal-sector')
+        expect(sector).to_have_text('Reconstruction',timeout=TIMEOUT)
+        export=frame.locator('#signal-frame')
+        expect(export).to_be_enabled(timeout=TIMEOUT)
+        deadline=time.monotonic()+TIMEOUT/1000
+        while not held and time.monotonic()<deadline:f.page.wait_for_timeout(50)
+        assert held,'Whitefield destination was not prefetched'
+        play.click()
+        state=frame.locator('#signal-state')
+        expect(state).to_contain_text('Loading mapped sector · Innovation District',timeout=TIMEOUT)
+        expect(export).to_be_disabled()
+        last_time=float(timeline.input_value())
+        assert 19.89<=last_time<20,last_time
+        facts=frame.locator('#signal-facts').inner_text()
+        body=frame.locator('body')
+        draws=lambda:body.evaluate('()=>window.signalDraws')
+        before=draws()
+        f.page.wait_for_timeout(500)
+        assert float(timeline.input_value())==last_time and draws()==before
+        assert sector.inner_text()=='Reconstruction' and frame.locator('#signal-facts').inner_text()==facts
+        held[0].fulfill(status=503,body='Local fixture: destination unavailable')
+        retry=frame.locator('#signal-retry')
+        retry.wait_for(state='visible')
+        expect(state).to_contain_text('Innovation District')
+        expect(export).to_be_disabled()
+        assert float(timeline.input_value())==last_time and draws()==before
+        retry.click()
+        expect(sector).to_have_text('Innovation District',timeout=TIMEOUT)
+        expect(export).to_be_enabled(timeout=TIMEOUT)
+        assert draws()>before
+        expect(play).to_have_attribute('aria-pressed','true')
+        play.click()
+        # Direct chapter selection must cut to Whitefield rather than start
+        # the incoming 14-km travel camera at the previous district.
+        frame.get_by_role('button',name='Innovation District',exact=True).click()
+        expect(export).to_be_enabled(timeout=TIMEOUT)
+        direct=frame.locator('#signal-facts').inner_text()
+        assert float(re.search(r'(\d+\.\d+)° E',direct).group(1))>77.70,direct
+        frame.get_by_role('button',name='Acquisition',exact=True).click()
+        expect(sector).to_have_text('Acquisition',timeout=TIMEOUT)
+        expect(export).to_be_enabled(timeout=TIMEOUT)
+        back=frame.locator('#signal-facts').inner_text()
+        assert float(re.search(r'(\d+\.\d+)° E',back).group(1))<77.62,back
+        print('film readiness: held/failed boundary freezes GPU and export, successful retry, direct and backward chapter seeks',flush=True)
+    finally:
+        f.close()
+
+
 def test_worker_recovery(browser, base, code, film, require_3d):
     f=Fixture(browser,base,code)
     try:
@@ -939,7 +1020,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['home','city','central','west','weather','bmtc','ride-modal','ride-modal-mobile','atlas','film','atlas-manifest','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
+    parser.add_argument('--case', choices=['home','city','central','west','weather','bmtc','ride-modal','ride-modal-mobile','atlas','film','film-readiness','atlas-manifest','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -962,6 +1043,7 @@ def main():
             'ride-modal-mobile': lambda b,u,c:test_ride_modal(b,u,c,True,require_3d),
             'atlas': lambda b,u,c:test_atlas(b,u,c,False,require_3d),
             'film': lambda b,u,c:test_atlas(b,u,c,True,require_3d),
+            'film-readiness': lambda b,u,c:test_film_readiness(b,u,c,require_3d),
             'atlas-manifest': lambda b,u,c:test_atlas_manifest(b,u,c,require_3d),
             'atlas-worker': lambda b,u,c:test_worker_recovery(b,u,c,False,require_3d),
             'film-worker': lambda b,u,c:test_worker_recovery(b,u,c,True,require_3d),
