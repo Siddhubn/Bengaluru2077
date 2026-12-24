@@ -777,6 +777,67 @@ def test_worker_recovery(browser, base, code, film, require_3d):
         f.close()
 
 
+def test_atlas_cache(browser,base,code,require_3d):
+    f=Fixture(browser,base,code)
+    try:
+        manifest=json.loads((ROOT/'atlas-layout.json').read_text())
+        tile=next(t for t in manifest['tiles'] if t['id']=='central')
+        key=manifest['version']+':'+tile['url']
+        page=f.page
+        page.goto(base+'/access?next='+quote('/explore',safe=''))
+        # Corrupt one real IndexedDB entry in the disposable origin before
+        # the protected atlas starts. No user cache or other origin touched.
+        page.evaluate("""async key=>{
+            const db=await new Promise((resolve,reject)=>{
+              const q=indexedDB.open('b2077-atlas-compressed-v1',1);
+              q.onupgradeneeded=()=>q.result.createObjectStore('tiles');
+              q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
+            });
+            await new Promise((resolve,reject)=>{
+              const tx=db.transaction('tiles','readwrite');
+              tx.objectStore('tiles').put(new Uint8Array([31,139,1,2]).buffer,key);
+              tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
+            });db.close();
+        }""",key)
+        f.submit()
+        frame=page.frame_locator('iframe.atlas-frame')
+        frame.locator('#signal-watch:enabled, #fallback:not([hidden])').first.wait_for(state='attached',timeout=TIMEOUT)
+        if frame.locator('#fallback').is_visible():
+            assert not require_3d and 'WebGL 2 is unavailable' in frame.locator('#fallback-reason').inner_text()
+            print('atlas cache: explicit WebGL fallback (no 3D pass)',flush=True)
+            return
+        assert f.counts.get('/atlas/tile-central.json.gz')==1,'corrupt central tile did not recover exactly once'
+        assert not frame.locator('#retry').is_visible()
+        body=frame.locator('body')
+        # Cache writes are intentionally asynchronous; wait for commit before
+        # testing a healthy cache hit instead of triggering another download.
+        page.wait_for_function("""async key=>{
+            const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('b2077-atlas-compressed-v1',1);q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});
+            const value=await new Promise((resolve,reject)=>{const q=db.transaction('tiles').objectStore('tiles').get(key);q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});
+            db.close();return value instanceof ArrayBuffer && value.byteLength>4;
+        }""",arg=key,timeout=TIMEOUT)
+        # Real module + real IDB, after the recovered worker has committed.
+        result=body.evaluate("""async (_,args)=>{
+            const module=await import('/atlas/tile-data.js');
+            const r=await module.loadTileData(args.tile,args.version,document.baseURI,new AbortController().signal);
+            return {cached:r.cached,count:(r.payload.elements??r.payload.features).length};
+        }""",{'tile':tile,'version':manifest['version']})
+        assert result=={'cached':True,'count':tile['features']},result
+        assert f.counts.get('/atlas/tile-central.json.gz')==1
+        page.reload(wait_until='domcontentloaded')
+        # A top-level reload intentionally requires a fresh passcode handoff
+        # (the session alone authorizes assets, not new document visits).
+        expect(page.get_by_label('Passcode')).to_be_visible(timeout=TIMEOUT)
+        f.submit()
+        frame=page.frame_locator('iframe.atlas-frame')
+        frame.locator('#signal-watch:enabled').wait_for(state='attached',timeout=TIMEOUT)
+        assert f.counts.get('/atlas/tile-central.json.gz')==1,'healthy IndexedDB cache should survive reload'
+        assert not frame.locator('#retry').is_visible()
+        print('atlas cache: corrupt real IndexedDB tile recovered once; healthy cached tile renders on reload',flush=True)
+    finally:
+        f.close()
+
+
 def test_atlas_keyboard(browser,base,code,require_3d):
     def fixture():
         f=Fixture(browser,base,code)
@@ -1122,7 +1183,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['home','city','central','west','weather','bmtc','ride-modal','ride-modal-mobile','atlas','film','film-readiness','atlas-manifest','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
+    parser.add_argument('--case', choices=['home','city','central','west','weather','bmtc','ride-modal','ride-modal-mobile','atlas','film','film-readiness','atlas-manifest','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -1147,6 +1208,7 @@ def main():
             'film': lambda b,u,c:test_atlas(b,u,c,True,require_3d),
             'film-readiness': lambda b,u,c:test_film_readiness(b,u,c,require_3d),
             'atlas-manifest': lambda b,u,c:test_atlas_manifest(b,u,c,require_3d),
+            'atlas-cache': lambda b,u,c:test_atlas_cache(b,u,c,require_3d),
             'atlas-keyboard': lambda b,u,c:test_atlas_keyboard(b,u,c,require_3d),
             'atlas-worker': lambda b,u,c:test_worker_recovery(b,u,c,False,require_3d),
             'film-worker': lambda b,u,c:test_worker_recovery(b,u,c,True,require_3d),
