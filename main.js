@@ -1,4 +1,5 @@
 import {checkAtlasAccess,isAtlasAccessExpired,atlasAccessHref} from './atlas-access.js';
+import {fetchAtlasIndex} from './atlas-index.js';
 import * as T from 'three';
 import {OrbitControls} from './OrbitControls.js';
 import {ORIGIN,project,inverse,distance,polygonArea,inside} from './geo.js';
@@ -990,16 +991,7 @@ function setPlaceIndex(places){
   searchIndex=places.map(p=>({p,name:p.name.toLowerCase(),kn:p.kn?.toLowerCase()??'',category:p.category?.toLowerCase()??''}));
   labelsDirty=true;previousMapKey='';
 }
-async function fetchIndex(file){
-  const response=await fetch(file,{signal:AbortSignal.any([accessController.signal,AbortSignal.timeout(8000)])});
-  checkAtlasAccess(response);
-  if(!response.ok)throw new Error('Manifest unavailable');
-  const a=await response.json();
-  if(!a.tiles?.length||!Array.isArray(a.places)||!a.places.every(p=>p&&typeof p.name==='string'&&
-    Number.isFinite(p.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p.lon)&&Math.abs(p.lon)<=180&&
-    (p.kn==null||typeof p.kn==='string')&&(p.category==null||typeof p.category==='string')))throw new Error('Invalid manifest');
-  return a;
-}
+const fetchIndex=file=>fetchAtlasIndex(file,{signal:accessController.signal});
 function loadFullIndex(){
   if(accessExpired||placeIndexReady)return Promise.resolve();
   if(fullIndex)return fullIndex;
