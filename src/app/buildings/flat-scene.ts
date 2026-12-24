@@ -30,6 +30,7 @@ export function flatScene(canvas:HTMLCanvasElement,m:Manifest,report:(s:Status)=
  }
  for(const p of m.boundary??[])ringPath(outline,p);
  for(const t of index){const x=t.p[0]*m.tileSize,z=t.p[1]*m.tileSize;grid.rect(x,z,m.tileSize,m.tileSize);}
+ let graphics:Status['graphics']='initializing',visibleCanvas=false;
  let view:View={x:0,z:0,span:2650,flat:true},selected:Feature|null=null,wanted:string[]=[],overview=false,hasView=false,visibleTiles=0,overviewReason:OverviewReason=null,disposed=false,expired=false,raf=0,last='',w=1,h=1;
  function draw(){
   raf=0;if(disposed)return;
@@ -45,11 +46,12 @@ export function flatScene(canvas:HTMLCanvasElement,m:Manifest,report:(s:Status)=
    const p=new Path2D();for(const r of selected.rings)ringPath(p,r);
    ctx.strokeStyle=accent;ctx.lineWidth=2/s;ctx.stroke(p);
   }
+  if(visibleCanvas){graphics='ready';status();}
  }
  function invalidate(){if(!disposed&&!raf)raf=requestAnimationFrame(draw);}
  function status(){
   if(disposed)return;
-  const s={shown:[...loaded.values()].reduce((n,b)=>n+b.records.length,0),loading:pending.size,failed:failed.size,overview,visibleTiles,selectedTiles:wanted.length,readyTiles:loaded.size,overviewReason};
+  const s={graphics,shown:[...loaded.values()].reduce((n,b)=>n+b.records.length,0),loading:pending.size,failed:failed.size,overview,visibleTiles,selectedTiles:wanted.length,readyTiles:loaded.size,overviewReason};
   const key=JSON.stringify(s);if(key!==last){last=key;report(s);}
  }
  function expireAccess(){
@@ -92,11 +94,12 @@ export function flatScene(canvas:HTMLCanvasElement,m:Manifest,report:(s:Status)=
  }
  function viewTo(v:View){if(disposed||expired)return;view=v;hasView=true;selectTiles();}
  function size(){
-  const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio??1,1.5);w=Math.max(1,r.width);h=Math.max(1,r.height);
+  const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio??1,1.5);w=Math.max(1,r.width);h=Math.max(1,r.height);visibleCanvas=r.width>0&&r.height>0;
   canvas.width=Math.ceil(w*d);canvas.height=Math.ceil(h*d);if(hasView&&!disposed&&!expired)selectTiles();else invalidate();
  }
  const obs=new ResizeObserver(size);obs.observe(canvas);size();
- function clear(){selected=null;pick(null);invalidate();}
+ function select(value:Feature|null){selected=value;pick(value);invalidate();}
+ function clear(){select(null);}
  function click(px:number,py:number){
   const r=canvas.getBoundingClientRect(),s=h/view.span;
   const x=(px-r.x-w/2)/s+view.x,z=(py-r.y-h/2)/s+view.z;
@@ -105,9 +108,9 @@ export function flatScene(canvas:HTMLCanvasElement,m:Manifest,report:(s:Status)=
    if(!b.rings?.[0]||!contained(b.rings[0],x,z)||b.rings.slice(1).some(r=>contained(r,x,z)))continue;
    if(!found||b.part&&!found.part||b.h>found.h)found=b;
   }
-  selected=found;pick(found);invalidate();
+  select(found);
  }
  function retry(){if(disposed||expired)return;failed.clear();fetchTiles();}
- function destroy(){disposed=true;cancelAnimationFrame(raf);obs.disconnect();for(const c of pending.values())c.abort();pending.clear();loaded.clear();}
- return {viewTo,click,clear,retry,destroy};
+ function destroy(){if(disposed)return;disposed=true;cancelAnimationFrame(raf);obs.disconnect();for(const c of pending.values())c.abort();pending.clear();loaded.clear();}
+ return {viewTo,click,clear,select,retry,destroy};
 }
