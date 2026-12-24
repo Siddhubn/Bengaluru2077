@@ -1,3 +1,4 @@
+import {isAtlasAccessExpired} from './atlas-access.js';
 import {loadTileData} from './tile-data.js';
 import {buildGeometry} from './geometry-worker.js?v=nav2';
 import {loadWayTags} from './osm-way-tags.js';
@@ -50,7 +51,9 @@ self.onmessage=async({data:m})=>{
     const started=performance.now();
     const {payload,cached,bytes}=await loadTileData(tile,version,self.location.href,signal,{priority});
     const decoded=performance.now();
-    const supplemental=await loadWayTags();
+    let supplemental;
+    try{supplemental=await loadWayTags();}
+    catch(error){if(m.protectedAtlas||!isAtlasAccessExpired(error))throw error; supplemental=null;}
     signal.throwIfAborted();
     const {transfer,...out}=buildGeometry(payload,supplemental,{indexed:true,far:true});
     for(const group of [out.geom,out.geomFar])if(group)for(const buffer of Object.values(group))buffer.bounds=extent(buffer);
@@ -59,7 +62,7 @@ self.onmessage=async({data:m})=>{
     // Film-only embellishments are not on the critical path for the base tile.
     setTimeout(()=>{try{ancillary(tile,payload);}catch{}},0);
   }catch(e){
-    if(!signal.aborted)self.postMessage({id,error:e.message});
+    if(!signal.aborted)self.postMessage({id,error:e.message,...(isAtlasAccessExpired(e)?{code:e.code}:{})});
   }finally{
     pending.delete(id);
   }

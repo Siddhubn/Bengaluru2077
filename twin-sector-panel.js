@@ -1,3 +1,4 @@
+import {isAtlasAccessExpired} from './atlas-access.js';
 import {getTile} from './tile-store.js';
 import {discoverNearby, summarizeTile} from './twin-analysis.js';
 
@@ -24,7 +25,7 @@ function workerSummary(payload,bbox,signal) {
   });
 }
 /** Bind the existing disclosure. No map requests occur until Compare is clicked. */
-export function createSectorPanel(atlas) {
+export function createSectorPanel(atlas,{onAccessExpired=()=>false,accessSignal}={}) {
   const a=document.getElementById('sector-a'), b=document.getElementById('sector-b');
   const action=document.getElementById('sector-compare'), region=document.getElementById('sector-result');
   if(!a||!b||!action||!region||region.dataset.sectorBound)return;
@@ -90,7 +91,9 @@ export function createSectorPanel(atlas) {
     if(!signal.aborted)memo.set(tile.id,totals);
     return totals;
   }
+  accessSignal?.addEventListener('abort',stop,{once:true});
   action.addEventListener('click',async()=>{
+    if(accessSignal?.aborted)return;
     stop();output.replaceChildren();
     if(a.value===b.value){status.textContent='Choose two different sectors.';return;}
     status.textContent='Reading both map windows…';
@@ -101,7 +104,8 @@ export function createSectorPanel(atlas) {
       const data=await Promise.all(pair.map(t=>load(t,current.signal)));
       if(current.signal.aborted)return;
       render(pair,data);status.textContent='Comparison ready.';
-    }catch {
+    }catch(error) {
+      if(isAtlasAccessExpired(error)&&onAccessExpired(error))return;
       if(!current.signal.aborted){current.abort();status.textContent='A sector could not be read. Try again when the map data is available.';}
     }finally {
       if(request===current){request=null;output.removeAttribute('aria-busy');}

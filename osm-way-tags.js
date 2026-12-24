@@ -1,3 +1,4 @@
+import {checkAtlasAccess,isAtlasAccessExpired} from './atlas-access.js';
 // Supplemental ODbL tags from the same verified snapshot, restricted to aligned ways.
 // This layer cannot add geometries, overwrite primary tags, or supply a new source ID.
 export function enrichWayTags(feature,tags,ways) {
@@ -17,6 +18,7 @@ export function loadWayTags() {
   return loading??=(async()=>{
     try{
       const res=await fetch(new URL('./osm-way-tags.json.gz',import.meta.url),{signal:AbortSignal.timeout(4000)});
+      checkAtlasAccess(res);
       if(!res.ok)return null;
       const bytes=new Uint8Array(await res.arrayBuffer());
       let decoded;
@@ -26,6 +28,6 @@ export function loadWayTags() {
       }else decoded=new TextDecoder().decode(bytes);
       const doc=JSON.parse(decoded);
       return doc.snapshot==='2026-12-01'&&doc.license==='ODbL-1.0'?doc.ways:null;
-    }catch{return null;} // Estimated width and flat roof fallback remain usable.
+    }catch(e){if(isAtlasAccessExpired(e))throw e;return null;} // Estimated width and flat roof fallback remain usable.
   })();
 }

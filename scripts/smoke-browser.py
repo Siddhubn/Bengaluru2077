@@ -7,6 +7,7 @@ import argparse
 import base64
 import hashlib
 import os
+import re
 from pathlib import Path
 import secrets
 import socket
@@ -17,7 +18,7 @@ from urllib.error import URLError
 from urllib.parse import quote, urlsplit, parse_qs
 from urllib.request import urlopen
 
-from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
+from playwright.sync_api import sync_playwright, expect, TimeoutError as BrowserTimeout
 
 ROOT = Path(__file__).resolve().parents[1]
 TIMEOUT = 75_000
@@ -232,6 +233,82 @@ def test_atlas(browser, base, code, film, require_3d):
                 assert frame.locator('#viewport canvas').is_visible()
                 assert frame.locator('#postcard').is_enabled()
             print(('film' if film else 'atlas') + ': first rendered frame and controls', flush=True)
+            # Fault only a distant tile which has not been requested by the
+            # first view. Ordinary outage still retries; expiry instead stops
+            # protected map requests and returns through the top-level gate.
+            if film:
+                f.fault=lambda u:401 if u.path=='/atlas/tile-ulsoor.json.gz' else None
+                frame.get_by_role('button',name='Lakes and Green Spaces').click()
+            else:
+                f.fault=lambda u:503 if u.path=='/atlas/tile-whitefield.json.gz' else None
+                frame.locator('#place').select_option('node-377219489')
+                retry=frame.locator('#retry')
+                retry.wait_for(state='visible')
+                assert not frame.locator('#atlas-access-renewal').is_visible()
+                f.fault=None
+                retry.click()
+                expect(frame.locator('#status')).to_contain_text(re.compile(r'Whitefield.*map ready'),timeout=TIMEOUT)
+                f.fault=lambda u:401 if u.path=='/atlas/tile-airport.json.gz' else None
+                frame.locator('#place').select_option('way-252746837')
+            renewal=frame.locator('#atlas-access-renewal')
+            renewal.wait_for(state='visible')
+            link=frame.locator('#atlas-access-link')
+            target=parse_qs(urlsplit(link.get_attribute('href')).query)['next'][0]
+            params=parse_qs(urlsplit(target).query)
+            if film:
+                assert urlsplit(target).path=='/cinematic'
+                assert abs(float(params['at'][0])-77)<.01, target
+            else:
+                assert urlsplit(target).path=='/explore'
+                assert abs(float(params['lat'][0])-13.200752)<.00001 and abs(float(params['lon'][0])-77.704642)<.00001, target
+            count=lambda:sum(n for path,n in f.counts.items() if path.startswith('/atlas/tile-'))
+            f.page.wait_for_timeout(200)
+            previous=count()
+            f.page.wait_for_timeout(800)
+            assert count()==previous, 'protected tile requests continued after access expired'
+            f.fault=None
+            link.click()
+            f.submit()
+            frame=f.page.frame_locator('iframe.atlas-frame')
+            frame.locator('#signal-watch:enabled').wait_for(state='attached',timeout=TIMEOUT)
+            assert not frame.locator('#atlas-access-renewal').is_visible()
+            if film:
+                expect(frame.locator('#signal-time')).to_have_value(re.compile(r'77(?:\.0+)?'),timeout=TIMEOUT)
+                assert frame.locator('#signal-play').get_attribute('aria-pressed')=='false'
+            else:
+                assert abs(float(parse_qs(urlsplit(f.page.url).query)['lat'][0])-13.200752)<.00001
+            print(('film' if film else 'atlas')+': expired tile stops requests; safe view renewed',flush=True)
+    finally:
+        f.close()
+
+
+def test_atlas_manifest(browser,base,code,require_3d):
+    f=Fixture(browser,base,code)
+    try:
+        f.fault=lambda u:401 if u.path=='/atlas/atlas-layout.json' else None
+        f.enter('/explore?lat=13.02&lon=77.56&distance=1600')
+        frame=f.page.frame_locator('iframe.atlas-frame')
+        link=frame.locator('#atlas-access-link')
+        link.wait_for(state='visible')
+        assert f.counts.get('/atlas/atlas-data.json',0)==0,'expiry retried through full manifest'
+        target=parse_qs(urlsplit(link.get_attribute('href')).query)['next'][0]
+        q=parse_qs(urlsplit(target).query)
+        assert q['lat']==['13.02'] and q['lon']==['77.56'] and q['distance']==['1600']
+        print('atlas manifest: 401 stops fallback and retains safe original view',flush=True)
+    finally:
+        f.close()
+    # The same static atlas used without the embedded app shell must preserve
+    # its ordinary public fallback rather than imposing a private passcode UI.
+    f=Fixture(browser,base,code)
+    try:
+        f.fault=lambda u:401 if u.path=='/atlas/atlas-layout.json' else None
+        f.enter('/atlas/index.html?view=explore')
+        f.page.locator('#signal-watch:enabled, #fallback:not([hidden])').first.wait_for(state='attached',timeout=TIMEOUT)
+        assert not f.page.locator('#atlas-access-renewal').is_visible()
+        assert f.counts.get('/atlas/atlas-data.json',0)>0
+        if require_3d:
+            assert f.page.locator('#signal-watch').is_enabled()
+        print('standalone atlas: ordinary manifest fallback remains public',flush=True)
     finally:
         f.close()
 
@@ -286,7 +363,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['home','city','central','west','atlas','film','buildings3d','buildings2d'],
+    parser.add_argument('--case', choices=['home','city','central','west','atlas','film','atlas-manifest','buildings3d','buildings2d'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -305,6 +382,7 @@ def main():
             'west': lambda b,u,c:test_ride(b,u,c,'west',require_3d),
             'atlas': lambda b,u,c:test_atlas(b,u,c,False,require_3d),
             'film': lambda b,u,c:test_atlas(b,u,c,True,require_3d),
+            'atlas-manifest': lambda b,u,c:test_atlas_manifest(b,u,c,require_3d),
             'buildings3d': lambda b,u,c:test_buildings(b,u,c,False,require_3d),
             'buildings2d': lambda b,u,c:test_buildings(b,u,c,True,require_3d),
         }
