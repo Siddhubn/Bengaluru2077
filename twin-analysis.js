@@ -84,6 +84,19 @@ export function discoverNearby(places,center,{radiusM=1000,category,query='',lim
   return found.sort((a,b)=>a.distanceM-b.distanceM||(String(a.id).localeCompare(String(b.id)))).slice(0,limit);
 }
 
+/** A startup-index match is useful, but is never evidence that all nearby
+ * snapshot places have been searched. The result cap remains unchanged. */
+export function discoverSnapshot(places,center,options,phase){
+  const items=discoverNearby(places,center,options),complete=phase==='full';
+  const status=complete
+    ?'Full place index available · showing up to '+(options?.limit??8)+' nearest matches.'
+    :phase==='unavailable'
+      ?'Partial results: full place index unavailable. Only startup places are included.'
+      :'Partial results while the full place index loads. Only startup places are included.';
+  const empty=items.length?'':complete?'No indexed places within this radius.':'No matches in the startup index. More places may exist.';
+  return {items,status,empty,retry:phase==='unavailable'};
+}
+
 const positions=row=>{
   const geom=row.geometry??row.points??(valid(row)?[row]:[]);
   return Array.isArray(geom)?geom.map(p=>Array.isArray(p)?{lat:p[0],lon:p[1]}:p).filter(valid):[];

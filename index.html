@@ -161,7 +161,9 @@
         <label for="discover-radius" class="field-label">Straight-line radius</label>
         <select id="discover-radius"><option value="500">500 m</option><option value="1000" selected>1 km</option><option value="2500">2.5 km</option></select>
         <button class="tour-button" id="discover-run" type="button">Find nearby</button>
-        <ul id="discover-list" class="twin-results" aria-live="polite"></ul>
+        <p id="discover-status" class="twin-help" role="status" hidden></p>
+        <button class="tour-button" id="discover-retry" type="button" hidden>Retry full place index</button>
+        <ul id="discover-list" class="twin-results" aria-live="polite" aria-describedby="discover-status"></ul>
       </details>
       <details class="fold">
         <summary>Neighbourhood comparison</summary>

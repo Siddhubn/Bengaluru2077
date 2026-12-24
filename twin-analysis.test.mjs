@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
-import {parseCoordinates, bearing, measurePath, measurePolygon, measurementGeoJSON, discoverNearby, summarizeTile} from './twin-analysis.js';
+import {parseCoordinates, bearing, measurePath, measurePolygon, measurementGeoJSON, discoverNearby, discoverSnapshot, summarizeTile} from './twin-analysis.js';
 
 const point=(lat,lon)=>({lat,lon}), origin=point(12.97,77.59);
 const box=[point(12.97,77.59),point(12.97,77.591),point(12.971,77.591),point(12.971,77.59)];
@@ -47,6 +47,29 @@ test('live manifest searches support ranked nearest mapped places, categories an
   const stations=discoverNearby(atlas.places,park,{category:'metro',radiusM:2000});
   assert.ok(stations.length>=2);assert.ok(stations.every((p,i)=>p.category==='metro'&&(!i||stations[i-1].distanceM<=p.distanceM)));
   assert.deepEqual(discoverNearby(atlas.places,park,{category:'metro',radiusM:1}),[]);
+});
+test('Discover distinguishes startup partial matches and no-match from full-index results',()=>{
+  const startup=JSON.parse(readFileSync(new URL('./atlas-layout.json',import.meta.url)));
+  const full=JSON.parse(readFileSync(new URL('./atlas-data.json',import.meta.url)));
+  const center={lat:12.9716,lon:77.5946};
+  const park={category:'park',radiusM:500,limit:8};
+  const partial=discoverSnapshot(startup.places,center,park,'unavailable');
+  assert.deepEqual(partial.items.map(p=>p.name),['Cubbon Park']);
+  assert.match(partial.status,/Partial results.*unavailable/);assert.equal(partial.retry,true);
+  const health={category:'health',radiusM:500,limit:8};
+  const pending=discoverSnapshot(startup.places,center,health,'loading');
+  assert.match(pending.status,/loads/);assert.match(pending.empty,/More places may exist/);
+  assert.equal(pending.retry,false);
+  const failed=discoverSnapshot(startup.places,center,health,'unavailable');
+  assert.match(failed.empty,/startup index/);assert.equal(failed.retry,true);
+  const recovered=discoverSnapshot(full.places,center,health,'full');
+  assert.ok(recovered.items.length>0&&recovered.items.every(p=>p.category==='health'&&p.distanceM<=500));
+  assert.equal(recovered.retry,false);assert.equal(recovered.empty,'');
+  const parks=discoverSnapshot(full.places,center,park,'full');assert.ok(parks.items.length>partial.items.length);
+  const metro=discoverSnapshot(full.places,center,{category:'metro',radiusM:500},'full');
+  assert.equal(metro.empty,'No indexed places within this radius.');
+  const broader=discoverSnapshot(full.places,center,{category:'metro',radiusM:2500},'full');
+  assert.ok(broader.items.length>0&&broader.items.every(p=>p.distanceM<=2500));
 });
 test('analytical sectors clip lines, subtract courtyard area, and deduplicate source ids',()=>{
   const bbox=[12.97,77.59,12.972,77.592];

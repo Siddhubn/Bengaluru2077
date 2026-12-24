@@ -870,6 +870,119 @@ def test_worker_recovery(browser, base, code, film, require_3d):
         f.close()
 
 
+def test_atlas_discover(browser,base,code,require_3d):
+    f=Fixture(browser,base,code)
+    mode={'value':'503'}
+    held=[]
+    calls=[]
+    try:
+        def index_route(route):
+            calls.append(mode['value'])
+            if mode['value']=='503':
+                route.fulfill(status=503,body='Disposable fixture: index unavailable')
+            elif mode['value']=='hold':
+                held.append(route)
+            else:
+                route.continue_()
+        f.context.route('**/atlas/atlas-data.json',index_route)
+        f.enter('/explore?lat=12.9716&lon=77.5946&distance=1200')
+        frame=f.page.frame_locator('iframe.atlas-frame')
+        frame.locator('#signal-watch:enabled, #fallback:not([hidden])').first.wait_for(state='attached',timeout=TIMEOUT)
+        if frame.locator('#fallback').is_visible():
+            assert not require_3d and 'WebGL 2 is unavailable' in frame.locator('#fallback-reason').inner_text()
+        expect(frame.locator('body')).to_have_attribute('data-place-index','unavailable',timeout=TIMEOUT)
+        frame.get_by_text('Measure & discover',exact=True).click()
+        status=frame.locator('#discover-status')
+        listing=frame.locator('#discover-list')
+        retry=frame.locator('#discover-retry')
+        run=frame.locator('#discover-run')
+        category=frame.locator('#discover-category')
+        radius=frame.locator('#discover-radius')
+        category.select_option('park')
+        radius.select_option('500')
+        run.click()
+        expect(status).to_contain_text('full place index unavailable',timeout=TIMEOUT)
+        expect(listing.get_by_role('button')).to_have_count(1)
+        expect(listing.get_by_role('button').first).to_contain_text('Cubbon Park')
+        expect(retry).to_be_visible()
+        # Curated basic search remains available while the full index is down.
+        search=frame.locator('#search')
+        search.fill('Cubbon Park')
+        expect(frame.locator('#results').get_by_role('button').first).to_contain_text('Cubbon Park')
+        search.press('Escape')
+        expect(frame.locator('body')).to_have_attribute('data-place-index','unavailable',timeout=TIMEOUT)
+
+        # Hold the full-index HTTP request past its real 8s browser timeout.
+        # Changing category during that request must use the newest query and
+        # share one pending fetch, not replace it with stale or extra results.
+        mode['value']='hold'
+        category.select_option('health')
+        run.click()
+        expect(status).to_contain_text('while the full place index loads')
+        expect(listing).to_contain_text('More places may exist')
+        category.select_option('education')
+        radius.select_option('1000')
+        run.click()
+        expect(status).to_contain_text('while the full place index loads')
+        expect(listing).to_contain_text('More places may exist')
+        expect(status).to_contain_text('full place index unavailable',timeout=TIMEOUT)
+        expect(retry).to_be_visible()
+        assert calls.count('hold')==1,'discovery started duplicate full-index requests'
+        for route in held:
+            try: route.abort()
+            except Exception: pass
+        mode['value']='ok'
+        retry.click()
+        expect(status).to_contain_text('Full place index available',timeout=TIMEOUT)
+        expect(retry).to_be_hidden()
+        expect(listing.get_by_role('button')).to_have_count(8)
+        expect(listing.get_by_role('button').first).to_contain_text('St. Joseph')
+        assert calls.count('ok')==1
+
+        category.select_option('metro')
+        radius.select_option('500')
+        run.click()
+        expect(listing).to_have_text('No indexed places within this radius.')
+        expect(status).to_contain_text('Full place index available')
+        radius.select_option('2500')
+        run.click()
+        expect(listing.get_by_role('button')).to_have_count(7)
+        category.select_option('health')
+        radius.select_option('500')
+        run.click()
+        expect(listing.get_by_role('button')).to_have_count(1)
+        expect(listing.get_by_role('button').first).to_contain_text('Vydehi')
+        assert calls.count('ok')==1,'already-complete index should not be downloaded again'
+        print('atlas discover: actual startup/full index; 503 and timeout partial matches, latest category/radius retry, curated search and genuine zero preserved',flush=True)
+    finally:
+        f.close()
+
+    # A 401 on an explicit full-index retry is still protected access
+    # expiry, not an ordinary partial-results failure or an endless retry.
+    f=Fixture(browser,base,code)
+    try:
+        f.fault=lambda u:503 if u.path=='/atlas/atlas-data.json' else None
+        f.enter('/explore?lat=12.9716&lon=77.5946&distance=1200')
+        frame=f.page.frame_locator('iframe.atlas-frame')
+        frame.locator('#signal-watch:enabled, #fallback:not([hidden])').first.wait_for(state='attached',timeout=TIMEOUT)
+        expect(frame.locator('body')).to_have_attribute('data-place-index','unavailable',timeout=TIMEOUT)
+        frame.get_by_text('Measure & discover',exact=True).click()
+        frame.locator('#discover-run').click()
+        expect(frame.locator('#discover-retry')).to_be_visible(timeout=TIMEOUT)
+        before=f.counts['/atlas/atlas-data.json']
+        f.fault=lambda u:401 if u.path=='/atlas/atlas-data.json' else None
+        frame.locator('#discover-retry').click()
+        expect(frame.locator('#atlas-access-renewal')).to_be_visible(timeout=TIMEOUT)
+        expect(frame.locator('#discover-retry')).to_be_hidden()
+        target=parse_qs(urlsplit(frame.locator('#atlas-access-link').get_attribute('href')).query)['next'][0]
+        assert urlsplit(target).path=='/explore'
+        f.page.wait_for_timeout(200)
+        assert f.counts['/atlas/atlas-data.json']==before+1
+        print('atlas discover: protected full-index retry 401 stops requests and offers safe access renewal',flush=True)
+    finally:
+        f.close()
+
+
 def test_atlas_cache(browser,base,code,require_3d):
     f=Fixture(browser,base,code)
     try:
@@ -1276,7 +1389,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['home','city','central','west','ride-return','weather','bmtc','ride-modal','ride-modal-mobile','atlas','film','film-readiness','atlas-manifest','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
+    parser.add_argument('--case', choices=['home','city','central','west','ride-return','weather','bmtc','ride-modal','ride-modal-mobile','atlas','film','film-readiness','atlas-manifest','atlas-discover','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -1302,6 +1415,7 @@ def main():
             'film': lambda b,u,c:test_atlas(b,u,c,True,require_3d),
             'film-readiness': lambda b,u,c:test_film_readiness(b,u,c,require_3d),
             'atlas-manifest': lambda b,u,c:test_atlas_manifest(b,u,c,require_3d),
+            'atlas-discover': lambda b,u,c:test_atlas_discover(b,u,c,require_3d),
             'atlas-cache': lambda b,u,c:test_atlas_cache(b,u,c,require_3d),
             'atlas-keyboard': lambda b,u,c:test_atlas_keyboard(b,u,c,require_3d),
             'atlas-worker': lambda b,u,c:test_worker_recovery(b,u,c,False,require_3d),
