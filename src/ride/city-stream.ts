@@ -18,6 +18,7 @@ import {islandSurface,walkingSurfaceIndex,roadsideApproach,MAX_ROADSIDE_GAP,type
 import {detailObstacle,nonSurface,type DetailTile,type RoadDetail} from './road-detail';
 import {speedHumpHeight} from './speed-humps';
 import {rideMetroBuildingCollider} from './metro-station-clearance';
+import {cityStreetSnapshot} from './street-details-scope';
 
 export type StreetRecord=[number,string,number,-1|0|1,number,string,number,string,string,string,number,number,number,WorldPoint[],number[],{tag:string;motor:boolean}?,number[]?];
 export type StreetTile={id:string;version:string;roads:StreetRecord[];walk:StreetRecord[];signals:[number,number,number][];structures:StreetRecord[];land:['water'|'green',WorldPoint[]][]};
@@ -27,7 +28,7 @@ type GradeStart={x:number;z:number;heading:number;wayId:number;nodeId:number;spa
 type WaterGroup={bounds:WorldBounds;shapes:(RideShape&{sourceId:string})[]};
 type WaterRow={id:string;bbox:WorldBounds;rings:WorldPoint[][]};
 type WaterMask={version:number;origin:WorldPoint;source:{sha256:string;boundaryRelation:number;license:string};polygons:WaterRow[]};
-type Index={gradeStarts?:GradeStart[];version:string;tileSize:number;origin:WorldPoint;bounds:WorldBounds;tiles:string[]};
+type Index={gradeStarts?:GradeStart[];stats?:unknown;sourceDate?:unknown;version:string;tileSize:number;origin:WorldPoint;bounds:WorldBounds;tiles:string[]};
 // Packed buildings are owned by their representative-point tile; footprints
 // can extend beyond it. The current source has a maximum spill of 213m.
 export const COLLISION_BUILDING_MARGIN=216;
@@ -446,7 +447,7 @@ export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchma
   const ids=nearby(roadIds,600,x,z,LOCAL_ROAD_MARGIN);
   return ids.some(({id})=>!roads.has(id))?(ids.some(({id})=>cooldown.has('r'+id))?'retry':'loading'):'loaded';
  }
- return {bounds:index.bounds,roads,buildings,details,prime,primeCollision,update,retryLocal,dispose,expireAccess,get accessExpired(){return accessExpired;},nearestRoad,isDrivable,sampleSurface,rideSurfaceAt,citySurfaceAt,buildingAt,buildingCoverage,detailCoverage,waterAt,waterGroups,waterCoverage,openTrenchAt,nearbyDetails,contactDetail,contactMetro,groundStatus,boundaryStatus,insideCity:insideCityLimit,gradeStarts:index.gradeStarts??[],get serial(){return serial;},get buildingsReady(){return buildingIndexed;}};
+ return {bounds:index.bounds,snapshotStats:cityStreetSnapshot(index.stats,index.sourceDate),roads,buildings,details,prime,primeCollision,update,retryLocal,dispose,expireAccess,get accessExpired(){return accessExpired;},nearestRoad,isDrivable,sampleSurface,rideSurfaceAt,citySurfaceAt,buildingAt,buildingCoverage,detailCoverage,waterAt,waterGroups,waterCoverage,openTrenchAt,nearbyDetails,contactDetail,contactMetro,groundStatus,boundaryStatus,insideCity:insideCityLimit,gradeStarts:index.gradeStarts??[],get serial(){return serial;},get buildingsReady(){return buildingIndexed;}};
 }
 export type CityStream=Awaited<ReturnType<typeof createCityStream>>;
 const SEEDS:[string,string,string,number,number][]=[
