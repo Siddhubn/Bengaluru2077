@@ -17,7 +17,7 @@ from urllib.error import URLError
 from urllib.parse import quote, urlsplit, parse_qs
 from urllib.request import urlopen
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
 
 ROOT = Path(__file__).resolve().parents[1]
 TIMEOUT = 75_000
@@ -86,7 +86,11 @@ class Fixture:
         self.page = self.context.new_page()
         self.page.set_default_timeout(TIMEOUT)
         self.errors = []
+        self.console_errors = []
+        self.failed_requests = []
         self.page.on('pageerror', lambda e: self.errors.append(str(e)))
+        self.page.on('console', lambda msg: self.console_errors.append(msg.text[:500]) if msg.type == 'error' else None)
+        self.page.on('requestfailed', lambda req: self.failed_requests.append((urlsplit(req.url).path, req.failure)))
         self.fault = None
         self.counts = {}
         self.context.route('**/*', self.route)
@@ -179,11 +183,26 @@ def test_atlas(browser, base, code, film, require_3d):
         watch = frame.locator('#signal-watch')
         fallback = frame.locator('#fallback')
         # The first rendered frame enables the Watch action even in Explore.
-        f.page.wait_for_function("""() => {
-          const doc=document.querySelector('iframe.atlas-frame')?.contentDocument;
-          const watch=doc?.getElementById('signal-watch');
-          return !!(watch && !watch.disabled || doc?.getElementById('fallback')?.hidden===false);
-        }""", timeout=TIMEOUT)
+        try:
+            # Wait in the child frame itself, without relying on parent-frame
+            # animation polling. The same readiness events remain mandatory.
+            frame.locator('#signal-watch:enabled, #fallback:not([hidden])').first.wait_for(
+                state='attached', timeout=TIMEOUT)
+        except BrowserTimeout:
+            # Fail the gate, but distinguish renderer, frame entry, tile load
+            # and control failures. Only public map paths are logged.
+            print('atlas diagnostic:', {
+                'frames': [urlsplit(x.url).path for x in f.page.frames],
+                'requests': f.counts,
+                'failed': f.failed_requests[-12:],
+                'console': f.console_errors[-12:],
+                'page_errors': f.errors[-12:],
+            }, flush=True)
+            for selector in ['#status', '#signal-ready-note', '#fallback-reason']:
+                node=frame.locator(selector)
+                if node.count():
+                    print(selector, node.inner_text(timeout=5000)[:500], flush=True)
+            raise
         if fallback.is_visible():
             assert not require_3d, 'Required WebGL atlas did not initialize'
             assert 'WebGL 2 is unavailable' in frame.locator('#fallback-reason').inner_text()
