@@ -28,6 +28,10 @@ type WaterGroup={bounds:WorldBounds;shapes:(RideShape&{sourceId:string})[]};
 type WaterRow={id:string;bbox:WorldBounds;rings:WorldPoint[][]};
 type WaterMask={version:number;origin:WorldPoint;source:{sha256:string;boundaryRelation:number;license:string};polygons:WaterRow[]};
 type Index={gradeStarts?:GradeStart[];version:string;tileSize:number;origin:WorldPoint;bounds:WorldBounds;tiles:string[]};
+// Packed buildings are owned by their representative-point tile; footprints
+// can extend beyond it. The current source has a maximum spill of 213m.
+const COLLISION_BUILDING_MARGIN=216;
+const COLLISION_DETAIL_MARGIN=2.5;
 const SHAPE=/^-?\d{1,3}_-?\d{1,3}$/;
 export const tileKey=(x:number,z:number,size:number)=>Math.floor(x/size)+'_'+Math.floor(z/size);
 const metroByTile=new Map<string,PierRecord[]>();
@@ -83,7 +87,7 @@ export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchma
  if(index.version!=='20261201-v2'||index.tileSize!==600||!Array.isArray(index.tiles)||index.tiles.length>6000||
     !index.tiles.every(t=>typeof t==='string'&&SHAPE.test(t))||index.origin[0]!==12.9716||index.origin[1]!==77.5946)throw Error('Bengaluru road index is unavailable.');
  const roads=new Map<string,ContextTile>(),buildings=new Map<string,BuildingTile>(), roadIds=new Set(index.tiles);
- const loads=new Map<string,AbortController>(),cooldown=new Map<string,number>();let buildingIds=new Set<string>(),detailIds=new Set<string>(),serial=0,closed=false,accessExpired=false,nextManifest=0,nextDetail=0,buildingPending=false,detailPending=false,tick=0;
+ const loads=new Map<string,AbortController>(),cooldown=new Map<string,number>();let buildingIds=new Set<string>(),detailIds=new Set<string>(),serial=0,closed=false,accessExpired=false,nextManifest=0,nextDetail=0,buildingPending:Promise<void>|undefined,detailPending:Promise<void>|undefined,buildingIndexed=false,detailIndexed=false,buildingFailed=false,detailFailed=false,tick=0;
  const details=new Map<string,DetailTile>(),detailBlocks=new Map<string,RoadDetail[]>(),detailWalk=new Map<string,ReturnType<typeof walkingSurfaceIndex>>();
  // Keep decoded CPU data for recent returns while the renderer still drops distant GPU meshes.
  // Budgets use conservative relative weights; dense tiles consume more of the retained window.
@@ -134,23 +138,81 @@ export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchma
  const dispose=()=>{closed=true;shared.abort();for(const c of loads.values())c.abort();loads.clear();roads.clear();buildings.clear();details.clear();detailBlocks.clear();detailWalk.clear();waterGroups.clear();waterIndex=undefined;recentRoads.clear();recentBuildings.clear();recentDetails.clear();cooldown.clear();parent.removeEventListener('abort',dispose);};
  if(parent.aborted)dispose();else parent.addEventListener('abort',dispose,{once:true});
  function refreshBuildingIndex(){
-  if(closed||accessExpired||buildingIds.size||buildingPending||performance.now()<nextManifest)return;
-  buildingPending=true;
-  void streamJson<{origin:WorldPoint;tileSize:number;tiles:{id:string}[]}>('/api/buildings',shared.signal,'index.buildings').then(data=>{
-   if(data.tileSize!==1200||data.origin[0]!==index.origin[0]||data.origin[1]!==index.origin[1]||!Array.isArray(data.tiles)||data.tiles.length>1000)throw Error('Incompatible building index');
-   if(!closed&&!accessExpired)buildingIds=new Set(data.tiles.map(t=>t.id).filter(id=>SHAPE.test(id)));
-  }).catch(()=>{}).finally(()=>{buildingPending=false;nextManifest=performance.now()+8000;});
+  if(closed||accessExpired||buildingIndexed||buildingPending||performance.now()<nextManifest)return buildingPending;
+  buildingPending=streamJson<{origin:WorldPoint;tileSize:number;tiles:{id:string}[]}>('/api/buildings',shared.signal,'index.buildings').then(data=>{
+   if(data.tileSize!==1200||data.origin[0]!==index.origin[0]||data.origin[1]!==index.origin[1]||!Array.isArray(data.tiles)||data.tiles.length>1000||!data.tiles.every(t=>typeof t?.id==='string'&&SHAPE.test(t.id)))throw Error('Incompatible building index');
+   if(!closed&&!accessExpired){buildingIds=new Set(data.tiles.map(t=>t.id));buildingIndexed=true;buildingFailed=false;}
+  }).catch(()=>{buildingFailed=true;}).finally(()=>{buildingPending=undefined;nextManifest=performance.now()+8000;});
+  return buildingPending;
  }
  refreshBuildingIndex();
  function refreshDetailIndex(){
-  if(closed||accessExpired||detailIds.size||detailPending||performance.now()<nextDetail)return;
-  detailPending=true;
-  void streamJson<{origin:WorldPoint;tileSize:number;version:number;tiles:string[]}>('/api/ride-street-detail',shared.signal,'index.detail').then(d=>{
-   if(d.version!==1||d.tileSize!==600||d.origin[0]!==index.origin[0]||d.origin[1]!==index.origin[1]||!Array.isArray(d.tiles)||d.tiles.length>3500)throw Error('Incompatible street detail index');
-   if(!closed&&!accessExpired)detailIds=new Set(d.tiles.filter(id=>SHAPE.test(id)));
-  }).catch(()=>{}).finally(()=>{detailPending=false;nextDetail=performance.now()+8000;});
+  if(closed||accessExpired||detailIndexed||detailPending||performance.now()<nextDetail)return detailPending;
+  detailPending=streamJson<{origin:WorldPoint;tileSize:number;version:number;tiles:string[]}>('/api/ride-street-detail',shared.signal,'index.detail').then(d=>{
+   if(d.version!==1||d.tileSize!==600||d.origin[0]!==index.origin[0]||d.origin[1]!==index.origin[1]||!Array.isArray(d.tiles)||d.tiles.length>3500||!d.tiles.every(id=>typeof id==='string'&&SHAPE.test(id)))throw Error('Incompatible street detail index');
+   if(!closed&&!accessExpired){detailIds=new Set(d.tiles);detailIndexed=true;detailFailed=false;}
+  }).catch(()=>{detailFailed=true;}).finally(()=>{detailPending=undefined;nextDetail=performance.now()+8000;});
+  return detailPending;
  }
  refreshDetailIndex();
+ async function readDetail(id:string,signal:AbortSignal):Promise<WarmDetail>{
+  const r=await streamJson<DetailTile>('/api/ride-street-detail?tile='+id,signal,'detail');
+  const started=benchmark?performance.now():0;
+  if(r.version!==1||r.id!==id||!Array.isArray(r.features)||r.features.length>20000||!r.features.every(validDetailFeature))throw Error('Invalid street detail tile');
+  const blocks=r.features.filter(f=>['median','guard_rail','jersey_barrier','bollard'].includes(f.kind));
+  const walk=walkingSurfaceIndex([],[],r.features);
+  benchmark?.sample('detail.decodeIndex',performance.now()-started);
+  return {data:r,blocks,walk};
+ }
+ function publishDetail(id:string,t:WarmDetail){detailBlocks.set(id,t.blocks);detailWalk.set(id,t.walk);details.set(id,t.data);}
+ async function readBuilding(id:string,signal:AbortSignal):Promise<BuildingTile>{
+  const r=await streamJson<{id:string;buildings:Feature[]}>('/api/buildings?tile='+id,signal,'buildings');
+  const started=benchmark?performance.now():0;
+  if(r.id!==id||!Array.isArray(r.buildings)||r.buildings.length>25000||!r.buildings.every(validBuildingFeature))throw Error('Invalid building tile');
+  const features=r.buildings.filter(isAboveGroundBuilding);
+  const tile={id,bounds:tileBox(id,1200),features,collision:obstacleIndex(features.map(rideMetroBuildingCollider))};
+  benchmark?.sample('buildings.decodeIndex',performance.now()-started);
+  return tile;
+ }
+ // Resolve collision data at the actual snapped start, not the search seed.
+ // Stage privately so rendering the previous location cannot evict the new
+ // collision data while requests are pending.
+ async function primeCollision(x:number,z:number,requested?:AbortSignal){
+  const own=new AbortController(),{signal,release}=linkRideSignals([shared.signal,own.signal,...(requested?[requested]:[])]);
+  const b=new Map<string,BuildingTile>(),d=new Map<string,WarmDetail>(),r=new Map<string,ContextTile>();
+  const warmB=new Map<string,BuildingTile>(),warmD=new Map<string,WarmDetail>(),warmR=new Map<string,ContextTile>();
+  try{
+   signal.throwIfAborted();
+   await withRideDeadline(signal,async()=>{await Promise.all([refreshBuildingIndex(),refreshDetailIndex()]);},timeoutMs);
+   if(accessExpired)throw new AccessExpiredError();
+   if(!buildingIndexed||!detailIndexed)throw Error('Collision map is unavailable. Retry the start.');
+   await Promise.all([
+    ...nearby(roadIds,600,x,z,150).map(async({id})=>{
+     const active=roads.get(id),cached=active?undefined:recentRoads.take(id);if(cached)warmR.set(id,cached);
+     r.set(id,active??cached??await readRoad(id,signal));
+    }),
+    ...nearby(buildingIds,1200,x,z,COLLISION_BUILDING_MARGIN+8).map(async({id})=>{
+     const active=buildings.get(id),cached=active?undefined:recentBuildings.take(id);if(cached)warmB.set(id,cached);
+     b.set(id,active??cached??await readBuilding(id,signal));
+    }),
+    ...nearby(detailIds,600,x,z,COLLISION_DETAIL_MARGIN+8).map(async({id})=>{
+     const active=details.get(id),cached=active?undefined:recentDetails.take(id);if(cached)warmD.set(id,cached);
+     d.set(id,active?{data:active,blocks:detailBlocks.get(id)!,walk:detailWalk.get(id)!}:cached??await readDetail(id,signal));
+    })
+   ]);
+   signal.throwIfAborted();
+   for(const [id,t] of r)if(!roads.has(id)){recentRoads.take(id);roads.set(id,t);serial++;}
+   for(const [id,t] of b)if(!buildings.has(id)){recentBuildings.take(id);buildings.set(id,t);}
+   for(const [id,t] of d)if(!details.has(id)){recentDetails.take(id);publishDetail(id,t);}
+  }catch(error){
+   if(!closed&&!accessExpired){
+    for(const [id,t] of warmR)if(!roads.has(id))recentRoads.put(id,t);
+    for(const [id,t] of warmB)if(!buildings.has(id))recentBuildings.put(id,t);
+    for(const [id,t] of warmD)if(!details.has(id))recentDetails.put(id,t);
+   }
+   if(accessExpired)throw new AccessExpiredError();throw error;
+  }finally{own.abort();release();}
+ }
  async function readRoad(id:string,signal:AbortSignal){
   const raw=await streamJson<StreetTile>('/api/ride-city?rev=grade-corridors-v3&tile='+id,signal,'street');
   signal.throwIfAborted();
@@ -228,24 +290,10 @@ export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchma
    const key=kind+id;if(loads.has(key)||cooldown.has(key)||(kind==='r'?roads.has(id):kind==='b'?buildings.has(id):details.has(id)))return;
    const own=new AbortController();loads.set(key,own);
    const timer=setTimeout(()=>own.abort('timeout'),12000);
-   const p=kind==='r'?getRoad(id,own.signal):kind==='d'?streamJson<DetailTile>('/api/ride-street-detail?tile='+id,own.signal,'detail').then(r=>{
-    const started=benchmark?performance.now():0;
-    if(r.version!==1||r.id!==id||!Array.isArray(r.features)||r.features.length>20000||!r.features.every(validDetailFeature))throw Error('Invalid street detail tile');
-    if(!own.signal.aborted&&!closed&&!accessExpired){
-     // Stage all derived data before marking the tile loaded. Any exception
-     // leaves all three maps unchanged so the normal cooldown/retry works.
-     const blocks=r.features.filter(f=>['median','guard_rail','jersey_barrier','bollard'].includes(f.kind));
-     const walk=walkingSurfaceIndex([],[],r.features);
-     detailBlocks.set(id,blocks);detailWalk.set(id,walk);details.set(id,r);
-     benchmark?.sample('detail.decodeIndex',performance.now()-started);
-    }
-   }):streamJson<{id:string;buildings:Feature[]}>('/api/buildings?tile='+id,own.signal,'buildings').then(r=>{
-    const started=benchmark?performance.now():0;
-    if(r.id!==id||!Array.isArray(r.buildings)||r.buildings.length>25000||!r.buildings.every(validBuildingFeature))throw Error('Invalid building tile');
-    if(!own.signal.aborted&&!closed&&!accessExpired){
-     const features=r.buildings.filter(isAboveGroundBuilding);
-     buildings.set(id,{id,bounds:tileBox(id,1200),features,collision:obstacleIndex(features.map(rideMetroBuildingCollider))});benchmark?.sample('buildings.decodeIndex',performance.now()-started);
-    }
+   const p=kind==='r'?getRoad(id,own.signal):kind==='d'?readDetail(id,own.signal).then(t=>{
+    if(!own.signal.aborted&&!closed&&!accessExpired)publishDetail(id,t);
+   }):readBuilding(id,own.signal).then(t=>{
+    if(!own.signal.aborted&&!closed&&!accessExpired)buildings.set(id,t);
    });
    void p.catch(()=>{if(!closed&&!accessExpired&&(!own.signal.aborted||own.signal.reason==='timeout'))cooldown.set(key,performance.now()+3800);}).finally(()=>{clearTimeout(timer);loads.delete(key);});
   };
@@ -338,9 +386,15 @@ export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchma
   return access;
  }
  function buildingCoverage(x:number,z:number){
-  if(!buildingIds.size)return 'loading';
-  const check=nearby(buildingIds,1200,x,z,48);
-  return check.some(({id})=>!buildings.has(id))?(check.some(({id})=>cooldown.has('b'+id))?'retry':'loading'):'loaded';
+  if(!buildingIndexed)return buildingFailed?'retry':'loading';
+  const check=nearby(buildingIds,1200,x,z,COLLISION_BUILDING_MARGIN);
+  const missing=check.filter(({id})=>!buildings.has(id));
+  return missing.length?(missing.some(({id})=>cooldown.has('b'+id))?'retry':'loading'):'loaded';
+ }
+ function detailCoverage(x:number,z:number){
+  if(!detailIndexed)return detailFailed?'retry':'loading';
+  const missing=detailNeighbours(x,z,COLLISION_DETAIL_MARGIN).filter(id=>detailIds.has(id)&&!details.has(id));
+  return missing.length?(missing.some(id=>cooldown.has('d'+id))?'retry':'loading'):'loaded';
  }
  function buildingAt(x:number,z:number,y:number){
   for(const tile of buildings.values()){
@@ -380,7 +434,7 @@ export async function createCityStream(parent:AbortSignal,benchmark?:RideBenchma
   const ids=nearby(roadIds,600,x,z,65);
   return ids.some(({id})=>!roads.has(id))?(ids.some(({id})=>cooldown.has('r'+id))?'retry':'loading'):'loaded';
  }
- return {bounds:index.bounds,roads,buildings,details,prime,update,dispose,expireAccess,get accessExpired(){return accessExpired;},nearestRoad,isDrivable,sampleSurface,rideSurfaceAt,citySurfaceAt,buildingAt,buildingCoverage,waterAt,waterGroups,waterCoverage,openTrenchAt,nearbyDetails,contactDetail,contactMetro,groundStatus,boundaryStatus,insideCity:insideCityLimit,gradeStarts:index.gradeStarts??[],get serial(){return serial;},get buildingsReady(){return buildingIds.size>0;}};
+ return {bounds:index.bounds,roads,buildings,details,prime,primeCollision,update,dispose,expireAccess,get accessExpired(){return accessExpired;},nearestRoad,isDrivable,sampleSurface,rideSurfaceAt,citySurfaceAt,buildingAt,buildingCoverage,detailCoverage,waterAt,waterGroups,waterCoverage,openTrenchAt,nearbyDetails,contactDetail,contactMetro,groundStatus,boundaryStatus,insideCity:insideCityLimit,gradeStarts:index.gradeStarts??[],get serial(){return serial;},get buildingsReady(){return buildingIndexed;}};
 }
 export type CityStream=Awaited<ReturnType<typeof createCityStream>>;
 const SEEDS:[string,string,string,number,number][]=[
@@ -517,9 +571,14 @@ export const curbPractice:RideLandmark={id:'curb-practice',name:'Indiranagar · 
 export async function readySpawn(city:CityStream,spot:RideLandmark,signal?:AbortSignal):Promise<RideLandmark>{
  await city.prime(spot.x,spot.z,signal);
  signal?.throwIfAborted();
- if((spot.id===curbPractice.id||spot.id===hudsonBusStop.id||spot.id===eglBusStop.id)&&city.isDrivable(spot.x,spot.z))return spot;
- const wanted=city.nearestRoad(spot.x,spot.z,160);
- if(!wanted)throw Error('No mapped surface road near this start.');
- if(spot.id.startsWith('grade-')&&city.sampleSurface(spot.x,spot.z,0,.08))return spot;
- return {...spot,x:wanted.x,z:wanted.z,heading:wanted.heading,road:wanted.road.name||spot.name};
+ let result=spot;
+ if(!((spot.id===curbPractice.id||spot.id===hudsonBusStop.id||spot.id===eglBusStop.id)&&city.isDrivable(spot.x,spot.z))){
+  const wanted=city.nearestRoad(spot.x,spot.z,160);
+  if(!wanted)throw Error('No mapped surface road near this start.');
+  if(!(spot.id.startsWith('grade-')&&city.sampleSurface(spot.x,spot.z,0,.08)))
+   result={...spot,x:wanted.x,z:wanted.z,heading:wanted.heading,road:wanted.road.name||spot.name};
+ }
+ await city.primeCollision(result.x,result.z,signal);
+ signal?.throwIfAborted();
+ return result;
 }

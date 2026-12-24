@@ -40,7 +40,7 @@ test('rendered flyover footings stop a low rider but not a rider on the deck abo
  assert.ok(support(1,3,0)&&support(1,3.8,0));
  assert.ok(!support(1.8,3,0)&&!support(1,3,5.2)&&!support(8,3,3.2));
  const stub={insideCity:()=>true,citySurfaceAt:(_x,_z,y)=>({height:y,kind:'road'}),
-  contactDetail:()=>false,contactMetro:()=>false,buildingAt:()=>undefined};
+  detailCoverage:()=>'loaded',buildingCoverage:()=>'loaded',contactDetail:()=>false,contactMetro:()=>false,buildingAt:()=>undefined};
  assert.equal(cityRideContact(stub,1,3,0,undefined,support).blockedBy,'road-support');
  assert.equal(cityRideContact(stub,1,3,5.2,undefined,support).blockedBy,null);
 });
