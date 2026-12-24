@@ -6,7 +6,7 @@ import {withRideDeadline} from '../../ride/request-deadline';
 import {checkAccessResponse,isAccessExpired,rideAccessHref} from '../../auth/client-access';
 import Link from 'next/link';
 import {createRideSound} from '../../ride/sound';
-import {detectRideDevice,rideNeedsRotation,usesLandscapeRide,touchDriveInputs,usesTouchControls,type DriveAction,type RideControlMode} from '../../ride/input-device';
+import {detectRideDevice,rideNeedsRotation,usesLandscapeRide,touchDriveInputs,rideGamepadGate,usesTouchControls,type DriveAction,type RideControlMode} from '../../ride/input-device';
 import {createRideAreaTracker,rideRoadLabel} from '../../ride/ride-location-hud';
 import {getBengaluruClock} from '../../ride/bengaluru-clock';
 import {weatherCellId,type LiveWeather} from '../../ride/live-weather';
@@ -130,7 +130,15 @@ export default function RideScreen(){
  const [garage,showGarage]=useState(false),[mapDetails,showDetails]=useState(false),[landmarkView,setLandmarkView]=useState(''),[places,setPlaces]=useState<string>(''),[destination,setDestination]=useState(''),[route,setRoute]=useState<string>(''),[prefs,setPrefs]=useState(defaults),[audio,setAudio]=useState(false),[audioUnavailable,setAudioUnavailable]=useState(false);
  const [device,setDevice]=useState(deviceRef.current),[lastTouch,setLastTouch]=useState(false),[,showHeld]=useState(0);
  const touchControls=usesTouchControls(prefs.controls,device,lastTouch);
- const clearRideInput=useCallback(()=>cmd.current('clear-input'),[]);
+ const modal=useRef(false),[modalOpen,setModalOpen]=useState(false);
+ const onModalChange=useCallback((open:boolean)=>{
+  modal.current=open;cmd.current('clear-input');setModalOpen(open);
+  if(!open)requestAnimationFrame(()=>{
+   if(modal.current)return;
+   if(rotation.current)rotationPrompt.current?.focus({preventScroll:true});
+   else if(document.activeElement===document.body&&!document.querySelector('.ride-overlay[role="alertdialog"]'))canvas.current?.focus({preventScroll:true});
+  });
+ },[]);
  const mobileRide=usesLandscapeRide(device),compact=device.compact||mobileRide;
  useEffect(()=>{
   const coarse=matchMedia('(pointer: coarse)'),any=matchMedia('(any-pointer: coarse)'),portrait=matchMedia('(orientation: portrait)');
@@ -174,7 +182,14 @@ export default function RideScreen(){
   openPanel(null);cmd.current('spawn',id);
   requestAnimationFrame(()=>{if(!rotation.current)canvas.current?.focus({preventScroll:true});});
  },[openPanel]);
- useEffect(()=>{if(rotationRequired)rotationPrompt.current?.focus({preventScroll:true});},[rotationRequired]);
+ const wasRotated=useRef(false);
+ useEffect(()=>{
+  if(rotationRequired){wasRotated.current=true;rotationPrompt.current?.focus({preventScroll:true});}
+  else if(wasRotated.current){
+   wasRotated.current=false;
+   if(!modal.current&&!accessRenewal)canvas.current?.focus({preventScroll:true});
+  }
+ },[rotationRequired,accessRenewal]);
 
  useEffect(()=>{
   let stop=false,frame=0,cleanup=()=>{};const abort=new AbortController();let benchmark:RideBenchmark|undefined;
@@ -270,10 +285,11 @@ export default function RideScreen(){
     const saved=JSON.parse(raw),opt=(v:unknown,p:string[],fallback:string)=>p.includes(String(v))?String(v):fallback;
     settings.current={quality:opt(saved.quality,['Low','Auto','High'],'Auto'),weather:opt(!savedV3&&!savedV2&&saved.weather==='Day'?'Live':saved.weather,['Live','Day','Wet','Night'],'Live'),controls:opt(saved.controls,['Auto','Touch','Keyboard'],'Auto') as RideControlMode,handling:opt(saved.handling,['balanced','arcade','assisted','simulation'],'balanced'),street:opt(saved.street,['On','Off'],'On'),paint:savedV3&&typeof saved.paint==='string'&&/^#[0-9a-f]{6}$/i.test(saved.paint)?saved.paint:defaults.paint};
    }}catch{}
+   const gamepad=rideGamepadGate();
    const clear=()=>{
-    held.clear();if(buttons.current.clear())showHeld(0);
+    gamepad.suspend();held.clear();if(buttons.current.clear())showHeld(0);
     for(const [id,button] of capture.current){if(button.hasPointerCapture(id))button.releasePointerCapture(id);}
-    capture.current.clear();sim.clearBrakeReverseHold();
+    capture.current.clear();sim.releaseDriveInput();
    };
    function apply(){
     const a=settings.current;
@@ -337,11 +353,11 @@ export default function RideScreen(){
    };
    const held=new Set<string>();
    const keydown=(e:KeyboardEvent)=>{
-    if(rotation.current||sessionExpired)return;
+    if(rotation.current||sessionExpired||modal.current||document.querySelector('dialog[open]'))return;
     if(e.altKey||e.ctrlKey||e.metaKey||!keys.has(e.code)||((e.target instanceof HTMLElement)&&(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.target.isContentEditable||(['BUTTON','A'].includes(e.target.tagName)&&e.code==='Space'))))return;
     if(menu.current&&e.code==='Escape'){e.preventDefault();closeTools();return;}
-    if(menu.current||document.querySelector('dialog[open]'))return;
-    e.preventDefault();held.add(e.code);if(e.repeat)return;
+    if(menu.current)return;
+    e.preventDefault();if(e.repeat)return;held.add(e.code);
     if(e.code==='KeyC')cmd.current('camera');if(e.code==='KeyR')cmd.current('reset');if(e.code==='Escape')cmd.current('pause');if(e.code==='KeyM')cmd.current('map');
    };
    const focusInput=(e:FocusEvent)=>{if(e.target instanceof HTMLElement&&(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.target.isContentEditable))clear();};
@@ -372,10 +388,11 @@ export default function RideScreen(){
     if(benchmark&&benchmarkPrevious!==undefined)benchmark.sample('frame.interval',now-benchmarkPrevious);
     if(benchmark)benchmarkPrevious=now;
     const input=idle();
-    const ridden=!halt&&!loadingStart&&!menu.current;
+    const ridden=!halt&&!loadingStart&&!menu.current&&!modal.current;
     if(ridden){
      const active=(action:DriveAction,...codes:string[])=>buttons.current.has(action)||codes.some(key=>held.has(key));
      let pad:Gamepad|null|undefined;try{pad=Array.from(navigator.getGamepads?.()??[]).find(p=>p?.connected);}catch{/* Embedded browser blocks gamepad access. */}
+     pad=gamepad.read(pad);
      const thumb=pad?.axes[0]??0;
      input.steer=(active('right','KeyD','ArrowRight')?1:0)-(active('left','KeyA','ArrowLeft')?1:0);
      if(!input.steer&&Math.abs(thumb)>.14)input.steer=thumb;
@@ -385,7 +402,7 @@ export default function RideScreen(){
      input.reverse=held.has('KeyB')?1:pad?.buttons[2]?.pressed?1:0;
     }
     const p=ridden?sim.update(dt,input):sim.getState();
-    if(benchmark){benchmark.gauge('ride.speedKph',Math.abs(p.speed)*3.6);benchmark.rideFrame(ridden?p:undefined,now,benchmarkEpoch);}
+    if(benchmark){benchmark.gauge('ride.inputThrottle',input.throttle);benchmark.gauge('ride.speedKph',Math.abs(p.speed)*3.6);benchmark.rideFrame(ridden?p:undefined,now,benchmarkEpoch);}
     weatherUpdates(p.x,p.z,now);
     const environment=settings.current.weather;
     const rain=environment==='Wet'?.6:environment==='Live'&&weatherSample?.isWet
@@ -431,15 +448,15 @@ export default function RideScreen(){
  const syncPressed=(changed:boolean)=>{if(changed)showHeld(buttons.current.mask());};
  const releasePointer=(id:number)=>{capture.current.delete(id);syncPressed(buttons.current.end(id));};
  const touch=(action:DriveAction,label:string)=><button type="button" aria-label={label}
-  data-action={action} data-held={buttons.current.has(action)} disabled={paused||garage||mapDetails||toolsShown||locationsShown||rotationRequired||pose.tiles==='spawning'}
+  data-action={action} data-held={buttons.current.has(action)} disabled={paused||garage||mapDetails||toolsShown||locationsShown||modalOpen||rotationRequired||pose.tiles==='spawning'}
   onContextMenu={e=>e.preventDefault()}
   onPointerDown={e=>{
-   if(e.pointerType==='mouse'&&e.button!==0)return;
+   if(modal.current||rotation.current||(e.pointerType==='mouse'&&e.button!==0))return;
    e.preventDefault();try{e.currentTarget.setPointerCapture(e.pointerId);capture.current.set(e.pointerId,e.currentTarget);}catch{return;}
    syncPressed(buttons.current.start(e.pointerId,action));
   }}
   onPointerUp={e=>releasePointer(e.pointerId)} onPointerCancel={e=>releasePointer(e.pointerId)} onLostPointerCapture={e=>releasePointer(e.pointerId)}
-  onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();e.stopPropagation();if(!e.repeat)syncPressed(buttons.current.start('key-'+action,action));}}}
+  onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();e.stopPropagation();if(!e.repeat&&!modal.current&&!rotation.current)syncPressed(buttons.current.start('key-'+action,action));}}}
   onKeyUp={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();syncPressed(buttons.current.end('key-'+action));}}}
   onBlur={()=>syncPressed(buttons.current.end('key-'+action))}
  ><DriveControlFace action={action}/></button>;
@@ -447,7 +464,7 @@ export default function RideScreen(){
  const rideNotice=startError||(pose.tiles==='spawning'?'Loading your start…':pose.blockedBy?boundaryLabels[pose.blockedBy]:'');
  const useTool=(action:'map'|'camera'|'sound')=>{cmd.current(action);if(compact&&action!=='sound')closeTools();};
  const pauseButton=<button type="button" className="cockpit-pause" title={paused?'Resume':'Pause'} aria-label={paused?'Resume ride':'Pause ride'} onClick={()=>{if(toolsShown)closeTools();cmd.current('pause');}} disabled={!ready} ><RideGlyph name={paused?'play':'pause'}/>{!mobileRide&&<span>{paused?'Resume':'Pause'}</span>}</button>;
- return <div className="ride" data-input={touchControls?"touch":"keyboard"} data-device-os={device.os} data-compact={compact} data-mobile-ride={mobileRide} data-rotation-required={rotationRequired} data-panel-open={toolsShown||garage||mapDetails||locationsShown} data-paused={paused} data-map-open={mapShown} onPointerDown={e=>{if(!rotation.current&&e.target===canvas.current)canvas.current?.focus();}}>
+ return <div className="ride" data-input={touchControls?"touch":"keyboard"} data-device-os={device.os} data-compact={compact} data-mobile-ride={mobileRide} data-rotation-required={rotationRequired} data-panel-open={toolsShown||garage||mapDetails||locationsShown} data-modal-open={modalOpen} data-paused={paused} data-map-open={mapShown} onPointerDown={e=>{if(!rotation.current&&e.target===canvas.current)canvas.current?.focus();}}>
   <div className="ride-live-content" inert={rotationRequired||!!accessRenewal}>
   <canvas ref={canvas} className="ride-canvas" aria-label="Interactive three-dimensional motorcycle view" tabIndex={0}/>
   <section className="sector-tag" aria-label="Current location"><p className="hud-label"><HudIcon name="pin"/> FREE RIDE · {cityMode?'BENGALURU CITY':west?'MAJESTIC EXPANSION':'CENTRAL SECTOR'}</p><h1 data-testid="ride-area-name" title={pose.area}>{pose.area}</h1>{pose.road&&<p className="hud-road-name" data-testid="ride-road-name" title={pose.road}>{pose.road}</p>}{pose.grade&&<p className="road-nearby">{pose.grade} · estimated grade</p>}{pose.surface!=='road'&&<p className="road-nearby" data-testid="ride-surface">{pose.surface==='divider'?'Raised median · reduced grip':pose.surface==='ground'?'Open ground · reduced grip':'Footpath · reduced grip'}</p>}{pose.roadKn&&<p className="road-nearby road-kannada" lang="kn">{pose.roadKn}</p>}{pose.nearby&&<p className="road-nearby">Near {pose.nearby}</p>}<small>{environmentLabel}</small></section>
@@ -457,7 +474,7 @@ export default function RideScreen(){
     <RideGlyph name="search"/>{!mobileRide&&<span>Find a place</span>}
    </button>
    {mobileRide&&<button className="cockpit-map" type="button" aria-pressed={mapShown} aria-label="Ride map" title="Map" onClick={()=>useTool('map')} disabled={!ready}><RideGlyph name="map"/></button>}
-   <InstallApp onDialogOpen={clearRideInput}/>
+   <InstallApp onDialogChange={onModalChange} blocked={rotationRequired||!!accessRenewal}/>
    {compact&&<><button type="button" className="cockpit-menu" ref={toolsTrigger} onClick={()=>toolsShown?closeTools():openPanel('tools')} disabled={!ready}
      aria-expanded={toolsShown} aria-label="Ride menu" title="Ride menu" aria-controls="ride-tools"><RideGlyph name="menu"/>{!mobileRide&&<span>Ride menu</span>}</button>{pauseButton}</>}
    <div id="ride-tools" className="ride-tools" hidden={compact&&!toolsShown} aria-label={compact?'Ride options':undefined} role={compact?'region':undefined}>

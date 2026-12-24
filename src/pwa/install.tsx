@@ -25,7 +25,7 @@ function installedMode(){
 function supportsPush(){return window.isSecureContext&&'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window}
 async function waitForWorker(){return Promise.race([navigator.serviceWorker.ready,new Promise<never>((_,reject)=>setTimeout(()=>reject(Error('Worker unavailable')),15000))])}
 function keyBytes(key:string){const base=key.replace(/-/g,'+').replace(/_/g,'/');return Uint8Array.from(atob(base+'='.repeat((4-base.length%4)%4)),c=>c.charCodeAt(0))}
-function InstallApp({onDialogOpen}:{onDialogOpen?:()=>void}){
+function InstallApp({onDialogChange,blocked=false}:{onDialogChange?:(open:boolean)=>void;blocked?:boolean}){
  const game=usePathname()==='/play';
  const [installed,setInstalled]=useState(false),[ready,setReady]=useState(false);
  const [platform,setPlatform]=useState<Platform>('desktop');
@@ -43,6 +43,52 @@ function InstallApp({onDialogOpen}:{onDialogOpen?:()=>void}){
  function begin(){if(working.current)return false;working.current=true;operation.current++;setBusy(true);return true;}
  function finish(){working.current=false;setBusy(false);}
  const deferred=useRef<InstallPrompt|null>(null),help=useRef<HTMLDialogElement>(null),notify=useRef<HTMLDialogElement>(null);
+ const trigger=useRef<HTMLButtonElement>(null),opener=useRef<HTMLElement|null>(null);
+ const popup=useRef<'help'|'notify'|'native'|null>(null),blockedRef=useRef(blocked);
+ const permissionPrompt=useRef(false),owned=useRef(false);
+ blockedRef.current=blocked;
+ function syncOwnership(){
+  const open=popup.current!==null||permissionPrompt.current;
+  if(open!==owned.current){owned.current=open;onDialogChange?.(open);}
+ }
+ function finishPopup(kind:'help'|'notify'|'native',restore=true){
+  if(popup.current!==kind)return;
+  popup.current=null;syncOwnership();
+  const previous=opener.current;opener.current=null;
+  if(restore)requestAnimationFrame(()=>{
+   if(blockedRef.current||owned.current)return;
+   const target=previous?.isConnected?previous:trigger.current;
+   target?.focus({preventScroll:true});
+  });
+ }
+ function beginPopup(kind:'help'|'notify'|'native',source:HTMLElement){
+  if(blockedRef.current||owned.current)return false;
+  popup.current=kind;opener.current=source;syncOwnership();return true;
+ }
+ function showPopup(kind:'help'|'notify'){
+  const dialog=kind==='help'?help.current:notify.current;
+  try{if(blockedRef.current||!dialog)throw Error('Dialog unavailable');if(!dialog.open)dialog.showModal();}
+  catch{finishPopup(kind);}
+ }
+ function openNotifications(source:HTMLElement){
+  if(beginPopup('notify',source))showPopup('notify');
+ }
+ // Rotation and expired access own the screen. A native install prompt
+ // cannot be closed programmatically; hold its pause until it settles.
+ useEffect(()=>{
+  if(!blocked)return;
+  const kind=popup.current;
+  if(kind==='help'||kind==='notify'){
+   (kind==='help'?help.current:notify.current)?.close();
+   finishPopup(kind,false);
+  }
+ },[blocked]);
+ // Installation evidence can replace a rendered help dialog with the
+ // installed controls; don't leave the rider paused for a removed modal.
+ useEffect(()=>{
+  const kind=popup.current;
+  if((kind==='help'&&installed)||(kind==='notify'&&!installed))finishPopup(kind);
+ },[installed]);
  const installEvidence=useRef<ReturnType<typeof observeInstallEvidence>|null>(null);
  useEffect(()=>{
   const modes=['standalone','minimal-ui','window-controls-overlay'].map(mode=>matchMedia(`(display-mode: ${mode})`));
@@ -115,20 +161,32 @@ function InstallApp({onDialogOpen}:{onDialogOpen?:()=>void}){
 
  },[game,ready,installed]);
  function dismissInstall(){write(DISMISS,String(Date.now()));setOffer(false)}
- async function install(){
-  dismissInstall();onDialogOpen?.();
+ async function install(source:HTMLElement){
   const event=deferred.current;
+  if(!beginPopup(event?'native':'help',source))return;
+  dismissInstall();
   if(event){deferred.current=null;
-   try{await event.prompt();if((await event.userChoice).outcome==='accepted')installEvidence.current?.complete();return}catch{}
+   try{
+    await event.prompt();if((await event.userChoice).outcome==='accepted')installEvidence.current?.complete();
+    finishPopup('native');return;
+   }catch{
+    if(blockedRef.current||!help.current){finishPopup('native');return;}
+    // The same input owner spans failure → manual install instructions.
+    popup.current='help';
+   }
   }
-  if(!help.current?.open)help.current?.showModal();
+  showPopup('help');
  }
  async function enable(){
   if(cleanupRequired||!supportsPush()||!begin())return;
   setMessage('');setNotifyOffer(false);write(NOTIFY_DISMISS,String(Date.now()));
   try{
    // Invocation stays inside the user's click, as iOS and other browsers require.
-   const decision=await Notification.requestPermission();setPermission(decision);
+   permissionPrompt.current=true;syncOwnership();
+   let decision:NotificationPermission;
+   try{decision=await Notification.requestPermission();}
+   finally{permissionPrompt.current=false;syncOwnership();}
+   setPermission(decision);
    if(decision!=='granted'){setMessage('Notifications are off. You can change this in your browser or device settings.');return}
    const config=await fetch('/api/game-notifications',{cache:'no-store'});
    if(!config.ok)throw Error('unavailable');
@@ -162,9 +220,9 @@ function InstallApp({onDialogOpen}:{onDialogOpen?:()=>void}){
  if(installed){
   if(!pushSupported)return null;
   return <div className="app-install">
-   <button className="app-install-trigger" type="button" onClick={()=>{onDialogOpen?.();notify.current?.showModal();}} aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg><span>Notifications</span></button>
-   {notifyOffer&&!active&&<aside className="game-app-offer" aria-label="Ride reminders"><strong>Never miss your next ride</strong><p>Optional reminders, at most once a week when you’re away.</p><div><button type="button" className="primary" onClick={()=>{setNotifyOffer(false);onDialogOpen?.();notify.current?.showModal()}}>Enable reminders</button><button type="button" onClick={()=>{write(NOTIFY_DISMISS,String(Date.now()));setNotifyOffer(false)}}>Not now</button></div></aside>}
-   <dialog ref={notify} className="app-install-help" aria-labelledby="game-notify-heading">
+   <button className="app-install-trigger" type="button" ref={trigger} onClick={e=>openNotifications(e.currentTarget)} aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg><span>Notifications</span></button>
+   {notifyOffer&&!active&&<aside className="game-app-offer" aria-label="Ride reminders"><strong>Never miss your next ride</strong><p>Optional reminders, at most once a week when you’re away.</p><div><button type="button" className="primary" onClick={e=>{setNotifyOffer(false);openNotifications(e.currentTarget)}}>Enable reminders</button><button type="button" onClick={()=>{write(NOTIFY_DISMISS,String(Date.now()));setNotifyOffer(false)}}>Not now</button></div></aside>}
+   <dialog ref={notify} onClose={e=>{if(!e.currentTarget.open)finishPopup('notify');}} className="app-install-help" aria-labelledby="game-notify-heading">
     <h2 id="game-notify-heading">Ride reminders</h2><p>Get occasional suggestions for places to explore, even when the game is closed. No more than one reminder a week, and no more than two until you return.</p>
     <p className="quiet">Only your browser’s notification subscription and last game visit are stored. No GPS or personal details.</p>
     {cleanupRequired?<button type="button" className="primary" disabled={busy} onClick={()=>void disable()}>{busy?'Please wait…':'Retry opt-out'}</button>:permission==='denied'?<p>Notifications are blocked. To enable them, open your browser or device notification settings.</p>:<button type="button" className="primary" disabled={busy} onClick={()=>void(active?disable():enable())}>{busy?'Please wait…':active?'Turn off reminders':'Enable notifications'}</button>}
@@ -173,9 +231,9 @@ function InstallApp({onDialogOpen}:{onDialogOpen?:()=>void}){
   </div>
  }
  return <div className="app-install">
-  <button className="app-install-trigger" type="button" onClick={()=>void install()} aria-label="Install game" title="Install game"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 3v11m-4-4 4 4 4-4M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg><span>Install game</span></button>
-  {offer&&<aside className="game-app-offer" aria-label="Install game suggestion"><strong>Take Bengaluru with you</strong><p>Install the game for a full-screen ride and one-tap access.</p><div><button className="primary" type="button" onClick={()=>void install()}>Install game</button><button type="button" onClick={dismissInstall}>Not now</button></div></aside>}
-  <dialog ref={help} className="app-install-help" aria-labelledby="app-install-heading"><h2 id="app-install-heading">Install namooru-RCB</h2>
+  <button className="app-install-trigger" type="button" ref={trigger} onClick={e=>void install(e.currentTarget)} aria-label="Install game" title="Install game"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 3v11m-4-4 4 4 4-4M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg><span>Install game</span></button>
+  {offer&&<aside className="game-app-offer" aria-label="Install game suggestion"><strong>Take Bengaluru with you</strong><p>Install the game for a full-screen ride and one-tap access.</p><div><button className="primary" type="button" onClick={e=>void install(e.currentTarget)}>Install game</button><button type="button" onClick={dismissInstall}>Not now</button></div></aside>}
+  <dialog ref={help} onClose={e=>{if(!e.currentTarget.open)finishPopup('help');}} className="app-install-help" aria-labelledby="app-install-heading"><h2 id="app-install-heading">Install namooru-RCB</h2>
    {platform==='ios'?<p>On iPhone or iPad, open the browser’s <strong>Share</strong> menu and select <strong>Add to Home Screen</strong>. Turn on <strong>Open as Web App</strong> if shown, then tap <strong>Add</strong>. If your browser lacks this option, use Safari.</p>:
     platform==='android'?<p>Open your browser menu (usually <strong>⋮</strong>), then choose <strong>Install app</strong> or <strong>Add to home screen</strong>. If unavailable, open the game in Chrome or another supported browser.</p>:
     platform==='mac'?<p>In Safari, choose <strong>File → Add to Dock</strong>. In Chrome or Edge, use the install icon in the address bar or the browser’s <strong>Install</strong> menu.</p>:

@@ -372,3 +372,16 @@ test('relocation rejection exposes each dynamic contact reason without modifying
   reason=null;assert.equal(bike.tryRelocate({x:20,z:0,heading:0}).ok,true);
  }finally{bike.dispose();}
 });
+
+test('releasing drive ownership keeps pose and momentum but removes residual motor force on resume',async()=>{
+ for(const roadster of [false,true])await verifying({roadster},bike=>{
+  const moving=run(bike,1,accelerate);
+  assert.ok(moving.speed>1);
+  bike.releaseDriveInput();
+  assert.deepEqual(bike.getState(),moving);
+  const coasting=run(bike,.25,idle);
+  assert.ok(coasting.speed<moving.speed,'old smoothed gas must not accelerate after resume');
+  assert.ok(coasting.z<moving.z,'normal momentum remains');
+  assert.ok(run(bike,.5,accelerate).speed>coasting.speed);
+ });
+});

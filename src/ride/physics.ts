@@ -405,6 +405,9 @@ export async function createMotorcycle(options: BikeOptions) {
 
   return {
     update, recover, tryRelocate, recoverHere, clearBrakeReverseHold:()=>{brakeReverseHold=0;},
+    // A suspended ride keeps its momentum and pose, but a smoothed gas
+    // lever must not continue applying motor force on the first resumed step.
+    releaseDriveInput:()=>{throttle=0;brakeReverseHold=0;},
     getState: () => next,
     setPreset: (name: BikePreset) => { if (Object.prototype.hasOwnProperty.call(presets, name)) preset = name; },
     setSurfaceGrip: (coefficient: number) => { if (Number.isFinite(coefficient)) surfaceGrip = clamp(coefficient, 0.35, 1); },
