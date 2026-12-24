@@ -5,6 +5,8 @@ const numeric = (v, fallback, lo, hi) =>
   v != null && v !== '' && Number.isFinite(Number(v)) ? clamp(Number(v), lo, hi) : fallback;
 const keys = Object.freeze({ KeyW: [0,1,0], KeyS:[0,-1,0], KeyA:[-1,0,0], KeyD:[1,0,0],
   KeyQ:[0,0,-1], KeyE:[0,0,1] });
+const aliases=Object.freeze({ArrowUp:'KeyW',ArrowDown:'KeyS',ArrowLeft:'KeyA',ArrowRight:'KeyD'});
+const direction=code=>Object.hasOwn(aliases,code)?aliases[code]:Object.hasOwn(keys,code)?code:null;
 
 // The explorer still owns the perspective camera and OrbitControls. An optional orthographic
 // camera mirrors the same centre and zoom only for rendering and picking in north-up mode.
@@ -14,11 +16,12 @@ export function createTwinCamera({camera, orbit, viewport, mapCamera, invalidate
   const bounds = ['minDistance','maxDistance','minPolarAngle','maxPolarAngle',
     'minAzimuthAngle','maxAzimuthAngle','enableRotate','enableZoom','screenSpacePanning'];
   const defaults = Object.fromEntries(bounds.map(k => [k,orbit[k]]));
-  const saved = new Set(), pointerKeys = new Map();
+  const saved = new Set(), pointerKeys = new Map(), nudges=new Map(),padCleanup=[];
+  const doc=viewport.ownerDocument??globalThis.document;
   const defaultLeft=orbit.mouseButtons?.LEFT, defaultTouch=orbit.touches?.ONE;
   let mode = 'orbit', speed = 1, last = null, vx=0, vy=0, vz=0;
   const focusMoves = () => mode === 'drone' || mode === 'street';
-  function stop() { saved.clear(); pointerKeys.clear(); vx=0; vy=0; vz=0; last=null; }
+  function stop() { saved.clear(); pointerKeys.clear();for(const timer of nudges.values())clearTimeout(timer);nudges.clear();vx=0;vy=0;vz=0;last=null; }
   function setMode(next, {preservePose=false}={}) {
     if (!cameraModes.includes(next)) return false;
     const previous = mode;
@@ -62,7 +65,8 @@ export function createTwinCamera({camera, orbit, viewport, mapCamera, invalidate
     const dt=last==null ? 0 : clamp(now-last,0,.045); last=now;
     if (!focusMoves() || !allow()) { stop(); return; }
     let side=0, forward=0, vertical=0;
-    for (const code of new Set([...saved,...pointerKeys.values()])) {
+    // Keep each physical key independently held, but count aliases only once.
+    for (const code of new Set([...saved,...pointerKeys.values(),...nudges.keys()].map(direction))) {
       const [s,f,v]=keys[code]; side+=s; forward+=f; vertical+=v;
     }
     const magnitude=Math.max(1,Math.hypot(side,forward,vertical));
@@ -94,32 +98,36 @@ export function createTwinCamera({camera, orbit, viewport, mapCamera, invalidate
     invalidate();
   }
   function keyDown(e) {
-    if (e.target!==viewport || e.altKey || e.ctrlKey || e.metaKey || !keys[e.code] || !focusMoves() || !allow()) return;
-    if (mode==='street' && ['KeyQ','KeyE'].includes(e.code)) return;
-    e.preventDefault(); saved.add(e.code);
+    const key=direction(e.code);
+    if (e.target!==viewport || e.altKey || e.ctrlKey || e.metaKey || !key || !focusMoves() || !allow()) return;
+    if (mode==='street' && ['KeyQ','KeyE'].includes(key)) return;
+    e.preventDefault();
+    // A repeating key must not re-arm motion after the viewport lost focus.
+    if(!e.repeat)saved.add(e.code);
   }
   const keyUp=e=>saved.delete(e.code);
   viewport.addEventListener('keydown',keyDown);
   viewport.addEventListener('blur',stop);
   window.addEventListener('keyup',keyUp);
   window.addEventListener('blur',stop);
+  const visibility=()=>{if(doc?.hidden)stop();};doc?.addEventListener('visibilitychange',visibility);
   function bindPad(button, key) {
-    if (!button || !keys[key]) return;
+    if (!button || !direction(key)) return;
     const release=e=>pointerKeys.delete(e.pointerId);
-    button.addEventListener('pointerdown',e=>{
+    const down=e=>{
       if(e.button!==0 || !focusMoves() || !allow()) return;
       button.setPointerCapture?.(e.pointerId);
       pointerKeys.set(e.pointerId,key);
-    });
-    button.addEventListener('pointerup',release);
-    button.addEventListener('pointercancel',release);
-    button.addEventListener('lostpointercapture',release);
-    // Native keyboard activation offers a finite nudge instead of needing pointer input.
-    button.addEventListener('click',e=>{
+    };
+    // Native keyboard activation offers a finite nudge without releasing a
+    // separately held keyboard key when its timer ends.
+    const click=e=>{
       if(e.detail!==0||!focusMoves()||!allow())return;
-      saved.add(key);
-      setTimeout(()=>saved.delete(key),240);
-    });
+      clearTimeout(nudges.get(key));nudges.set(key,setTimeout(()=>nudges.delete(key),240));
+    };
+    const listeners={pointerdown:down,pointerup:release,pointercancel:release,lostpointercapture:release,click};
+    for(const [name,fn] of Object.entries(listeners))button.addEventListener(name,fn);
+    padCleanup.push(()=>{for(const [name,fn] of Object.entries(listeners))button.removeEventListener(name,fn);});
   }
   function renderCamera() {
     if (mode!=='map' || !mapCamera) return camera;
@@ -141,7 +149,7 @@ export function createTwinCamera({camera, orbit, viewport, mapCamera, invalidate
   return {get mode(){return mode;},stop,setMode,tick,renderCamera,bindPad,restore,
     setSpeed(v){speed=numeric(v,1,.25,4);},
     setFov(v){camera.fov=numeric(v,46,24,80); camera.updateProjectionMatrix();invalidate();},
-    setDirection(key,on){if (!keys[key]) return; if (on && focusMoves() && allow()) saved.add(key); else saved.delete(key);},
+    setDirection(key,on){if (!direction(key)) return; if (on && focusMoves() && allow()) saved.add(key); else saved.delete(key);},
     setAltitude(value){
       if(mode!=='drone')return;
       const floor=groundHeight(camera.position)||0;
@@ -151,7 +159,7 @@ export function createTwinCamera({camera, orbit, viewport, mapCamera, invalidate
     },
     capture(){return {view:mode,targetY:orbit.target.y,fov:camera.fov,speed};},
     dispose(){stop();viewport.removeEventListener('keydown',keyDown);viewport.removeEventListener('blur',stop);
-      window.removeEventListener('keyup',keyUp);window.removeEventListener('blur',stop);}};
+      window.removeEventListener('keyup',keyUp);window.removeEventListener('blur',stop);doc?.removeEventListener('visibilitychange',visibility);for(const release of padCleanup.splice(0))release();}};
 }
 
 export function encodeTwinView(url, {view,layers,targetY,fov,speed}) {

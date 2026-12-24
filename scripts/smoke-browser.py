@@ -7,6 +7,7 @@ import argparse
 import base64
 import hashlib
 import json
+import math
 from datetime import datetime, timezone
 import os
 import re
@@ -17,7 +18,7 @@ import subprocess
 import tempfile
 import time
 from urllib.error import URLError
-from urllib.parse import quote, urlsplit, parse_qs
+from urllib.parse import quote, urlsplit, parse_qs, urlencode
 from urllib.request import urlopen
 
 from playwright.sync_api import sync_playwright, expect, Error as BrowserError, TimeoutError as BrowserTimeout
@@ -776,6 +777,107 @@ def test_worker_recovery(browser, base, code, film, require_3d):
         f.close()
 
 
+def test_atlas_keyboard(browser,base,code,require_3d):
+    def fixture():
+        f=Fixture(browser,base,code)
+        # Capture the app's real share view without reading/writing the
+        # user's clipboard. The production camera owns actual movement.
+        f.context.add_init_script("""
+            Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.keyboardShare=text;}}});
+        """)
+        return f
+    f=fixture()
+    try:
+        page=f.page
+        scale=6371008.8*math.pi/180
+        def open_view(params):
+            f.enter('/explore?'+urlencode(params))
+            frame=page.frame_locator('iframe.atlas-frame')
+            try:
+                frame.locator('#signal-watch:enabled, #fallback:not([hidden])').first.wait_for(state='attached',timeout=TIMEOUT)
+            except BrowserTimeout:
+                print('atlas keyboard diagnostic:', {'frames':[urlsplit(x.url).path for x in page.frames],
+                    'requests':f.counts,'failed':f.failed_requests[-8:],'console':f.console_errors[-8:]},flush=True)
+                for selector in ['#status','#signal-ready-note','#fallback-reason']:
+                    node=frame.locator(selector)
+                    if node.count():print(selector,node.inner_text(timeout=5000),flush=True)
+                raise
+            if frame.locator('#fallback').is_visible():
+                assert not require_3d and 'WebGL 2 is unavailable' in frame.locator('#fallback-reason').inner_text()
+                return None
+            expect(frame.locator('body')).to_have_attribute('data-camera',params['camera'])
+            return frame
+        def share(frame):
+            body=frame.locator('body')
+            body.evaluate('()=>{window.keyboardShare=null}')
+            frame.locator('#share').click()
+            url=body.evaluate('()=>window.keyboardShare')
+            assert url,'the map did not publish its current view'
+            return {k:v[0] for k,v in parse_qs(urlsplit(url).query).items()}
+        def coords(view):
+            return ((float(view['lon'])-77.5946)*scale*math.cos(math.radians(12.9716)),
+                    (12.9716-float(view['lat']))*scale)
+        def hold(frame,key,duration=2000):
+            frame.locator('#viewport').focus()
+            page.keyboard.down(key);page.wait_for_timeout(duration);page.keyboard.up(key)
+        # Mapped building way/38757928 in central tile: south bbox edge
+        # z=352.3772m. Street camera begins 0.7m outside it, facing north;
+        # the target is 5m ahead of the camera, as in real street mode.
+        street={'lat':12.96846967077564,'lon':77.5912705,'camera':'street','distance':5,'az':0,
+                'polar':math.pi/2,'ty':1.8,'speed':1}
+        frame=open_view(street)
+        if frame is None:
+            print('atlas keyboard: explicit WebGL fallback (no 3D pass)',flush=True)
+            return
+        assert 'WASD or arrow keys' in frame.locator('#camera-help').text_content()
+        start=coords(share(frame));hold(frame,'w');blocked=coords(share(frame))
+        delta=start[1]-blocked[1]
+        assert .1<delta<1.35,(start,blocked,delta)
+        assert abs(start[0]-blocked[0])<.25
+        # Back away, then approach the same wall through the arrow alias;
+        # both must end at the same loaded obstruction, not tunnel inside.
+        hold(frame,'s',700);back=coords(share(frame))
+        assert back[1]>blocked[1]+.1
+        hold(frame,'ArrowUp',2800);arrow_blocked=coords(share(frame))
+        assert abs(arrow_blocked[0]-blocked[0])<.25
+        assert abs(arrow_blocked[1]-blocked[1])<.45,(blocked,back,arrow_blocked)
+        print('atlas keyboard: W and ArrowUp stop at real mapped way/38757928',flush=True)
+        # Use a fresh disposable browser context for the distant world edge.
+        f.close();f=fixture();page=f.page
+        drone={'lat':12.9716-(26798/scale),'lon':77.5946,'camera':'drone','distance':100,'az':math.pi,
+               'polar':math.pi/2,'ty':100,'speed':1}
+        frame=open_view(drone);assert frame is not None
+        assert 'WASD or arrow keys' in frame.locator('#camera-help').text_content()
+        old=coords(share(frame));hold(frame,'w',700);boundary=coords(share(frame))
+        assert boundary[1]>old[1]+.7 and 26799.5<=boundary[1]<=26800.2,(old,boundary)
+        hold(frame,'s',200);back=coords(share(frame));assert back[1]<boundary[1]-.5
+        hold(frame,'ArrowUp',1000);other=coords(share(frame))
+        assert 26799.5<=other[1]<=26800.2 and abs(boundary[1]-other[1])<.15,(boundary,back,other)
+        print('atlas keyboard: W and ArrowUp respect the same drone world limit',flush=True)
+        # Stop instantly on leaving the viewport even with an arrow held.
+        viewport=frame.locator('#viewport')
+        before_move=coords(share(frame))
+        viewport.focus();page.keyboard.down('ArrowLeft');page.wait_for_timeout(800)
+        frame.locator('#search').focus()
+        stopped=share(frame)
+        assert math.dist(before_move,coords(stopped))>.1,'drone did not move before focus loss'
+        page.wait_for_timeout(500)
+        after=share(frame);page.keyboard.up('ArrowLeft')
+        assert stopped['lat']==after['lat'] and stopped['lon']==after['lon']
+        # Orthographic map still pans north-up, and orbit retains keyboard zoom.
+        frame.get_by_text('Camera & lighting',exact=True).click()
+        frame.locator('#camera-mode').select_option('map')
+        old=coords(share(frame));viewport.press('ArrowRight');new=coords(share(frame))
+        assert new[0]>old[0] and abs(new[1]-old[1])<.25
+        expect(frame.locator('#compass-heading')).to_have_text('0°',timeout=TIMEOUT)
+        frame.locator('#camera-mode').select_option('orbit')
+        old=share(frame);viewport.press('=');new=share(frame)
+        assert float(new['distance'])<float(old['distance'])
+        print('atlas keyboard: focus loss stops motion, north-up map pans and orbit zoom works',flush=True)
+    finally:
+        f.close()
+
+
 def test_atlas_manifest(browser,base,code,require_3d):
     f=Fixture(browser,base,code)
     try:
@@ -1020,7 +1122,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['home','city','central','west','weather','bmtc','ride-modal','ride-modal-mobile','atlas','film','film-readiness','atlas-manifest','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
+    parser.add_argument('--case', choices=['home','city','central','west','weather','bmtc','ride-modal','ride-modal-mobile','atlas','film','film-readiness','atlas-manifest','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -1045,6 +1147,7 @@ def main():
             'film': lambda b,u,c:test_atlas(b,u,c,True,require_3d),
             'film-readiness': lambda b,u,c:test_film_readiness(b,u,c,require_3d),
             'atlas-manifest': lambda b,u,c:test_atlas_manifest(b,u,c,require_3d),
+            'atlas-keyboard': lambda b,u,c:test_atlas_keyboard(b,u,c,require_3d),
             'atlas-worker': lambda b,u,c:test_worker_recovery(b,u,c,False,require_3d),
             'film-worker': lambda b,u,c:test_worker_recovery(b,u,c,True,require_3d),
             'buildings3d': lambda b,u,c:test_buildings(b,u,c,False,require_3d),

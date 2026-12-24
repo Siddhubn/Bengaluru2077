@@ -917,12 +917,14 @@ function refreshCameraControls(){
   if(id==='drone')$('camera-altitude').value=Math.round(camera.position.y);
   document.querySelectorAll('[data-move="up"],[data-move="down"]').forEach(b=>{b.hidden=id==='street';});
   $('tilt').disabled=id!=='orbit';
-  put('camera-help',{
-    orbit:'Drag to orbit, right-drag to pan, scroll to zoom.',
-    map:'Orthographic and north-up. Drag to pan, scroll or pinch to zoom.',
-    drone:'Drag to look. Focus the map and use WASD to fly, Q/E to lower or raise altitude.',
-    street:'Rendered street level, not photographs or routing. Drag to look; use WASD or the arrows to move. Obstacles are approximate.'
-  }[id]);
+  const help={
+    orbit:'Drag to orbit, right-drag or use arrow keys to pan, scroll or +/− to zoom.',
+    map:'Orthographic and north-up. Drag or use arrow keys to pan, scroll, pinch or +/− to zoom.',
+    drone:'Drag to look. Focus the map and use WASD or arrow keys to fly, Q/E to lower or raise altitude.',
+    street:'Rendered street level, not photographs or routing. Drag to look; focus the map and use WASD or arrow keys to move. Obstacles are approximate.'
+  }[id];
+  put('camera-help',help);viewport.setAttribute('aria-label','Interactive '+({orbit:'orbit',map:'north-up',street:'street',drone:'drone'}[id])+' map');
+  viewport.setAttribute('aria-describedby','camera-help');
 }
 function setCameraMode(id){
   if(!navigation)return;
@@ -1059,7 +1061,7 @@ async function start(){
   const resize=()=>{camera.aspect=Math.max(1,viewport.clientWidth)/Math.max(1,viewport.clientHeight);camera.updateProjectionMatrix();quality();lastMove=clock();};
   new ResizeObserver(resize).observe(viewport);resize();
   build=workerClient(ingestEffects,{protectedAtlas:!!embeddedExperience});
-  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();contextLost=true;showFallback('Graphics context lost. The map will resume if your browser restores the context.');});
+  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();contextLost=true;navigation.stop();showFallback('Graphics context lost. The map will resume if your browser restores the context.');});
   canvas.addEventListener('webglcontextrestored',()=>{contextLost=false;renderFailed=false;imageExport.loading('Graphics restored. Waiting for a new rendered image…');if($('fallback'))$('fallback').hidden=true;delete document.body.dataset.fallback;status('Graphics restored.');lastMove=clock();});
   canvas.addEventListener('pointerdown',e=>{pointerDown=[e.clientX,e.clientY];dragDistance=0;});
   canvas.addEventListener('pointermove',e=>{if(pointerDown)dragDistance=Math.max(dragDistance,Math.hypot(e.clientX-pointerDown[0],e.clientY-pointerDown[1]));});
@@ -1068,12 +1070,18 @@ async function start(){
   orbit.addEventListener('start',()=>{positionTween=null;requestedTile=null;stage.place=null;touring=null;lastCameraMove=clock();put('tour-toggle','Start tour');});
   orbit.addEventListener('change',()=>{lastMove=clock();lastCameraMove=lastMove;labelsDirty=true;});
   viewport.addEventListener('keydown',e=>{
-    if(e.target!==viewport||signal?.active)return;
+    if(e.target!==viewport||signal?.active||accessExpired||contextLost||e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey)return;
     if((measure||scenarioActive)&&e.key==='Enter'){
       e.preventDefault();const r=viewport.getBoundingClientRect();
       selectAt(r.left+r.width/2,r.top+r.height/2);return;
     }
-    if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','+','-','='].includes(e.key)){
+    const arrow=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key);
+    const zoom=['+','-','='].includes(e.key);
+    // Focused Street/Drone arrows are exclusively owned by createTwinCamera.
+    // If it declined an event (a flight tween, etc.), never pan around it.
+    if(arrow&&['street','drone'].includes(navigation.mode)){e.preventDefault();return;}
+    if(zoom&&navigation.mode==='street'){e.preventDefault();return;}
+    if(arrow||zoom){
       e.preventDefault();const delta=camera.position.distanceTo(orbit.target)*.065;
       if(e.key==='+'||e.key==='='||e.key==='-')camera.position.lerp(orbit.target,e.key==='-'?-.17:.17);
       else{
