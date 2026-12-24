@@ -8,7 +8,7 @@
 |---|---|
 | Geographic foundation | Shared metric frame for film and explorer, OSM rings and courtyards, continuous transport strips, and relative vertical handling of tagged crossings. A valid tagged width takes precedence; the other widths are estimated. |
 | Architectural confidence | The inspector and solid-mode colour overlay distinguish a sourced height tag, a derivation from tagged floors and a footprint/type estimate. Sourced does not mean surveyed. Roof and façade reconstructions are representative. |
-| Navigation | Orbit, orthographic north-up map, drone and model-ground street navigation. Use WASD on the focused map or on-screen arrows, and Q/E for drone altitude. Street obstacle checks use approximate bounds of loaded buildings. |
+| Navigation | Orbit, orthographic north-up map, drone and model-ground street navigation. Use WASD or arrow keys on the focused map (or on-screen arrows), and Q/E for drone altitude. North-up map and orbit arrow keys pan and +/− zoom. Street obstacle checks use approximate bounds of loaded buildings. |
 | Share and export | The URL captures centre, heading, tilt, perspective distance, navigation mode, field of view, speed and visible layers. Postcards carry OSM attribution. Measurements and concepts export as separate GeoJSON files. |
 | Measure and discover | Up to 48 points; approximate spherical distance, polygon area, bearing and optional coarse DSM differences. Find indexed OSM amenities within a chosen straight-line radius, not walkable coverage. |
 | Compare two sectors | A worker derives clipped road lengths, mapped density, height-source categories, mapped rail and polygon sums. Windows can overlap. Polygon sums and amenity counts are not population or service-coverage metrics. |
