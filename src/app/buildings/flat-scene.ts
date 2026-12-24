@@ -30,7 +30,7 @@ export function flatScene(canvas:HTMLCanvasElement,m:Manifest,report:(s:Status)=
  }
  for(const p of m.boundary??[])ringPath(outline,p);
  for(const t of index){const x=t.p[0]*m.tileSize,z=t.p[1]*m.tileSize;grid.rect(x,z,m.tileSize,m.tileSize);}
- let graphics:Status['graphics']='initializing',visibleCanvas=false;
+ let graphics:Status['graphics']='initializing',visibleCanvas=false,retryEpoch=0;
  let view:View={x:0,z:0,span:2650,flat:true},selected:Feature|null=null,wanted:string[]=[],overview=false,hasView=false,visibleTiles=0,overviewReason:OverviewReason=null,disposed=false,expired=false,raf=0,last='',w=1,h=1;
  function draw(){
   raf=0;if(disposed)return;
@@ -64,7 +64,7 @@ export function flatScene(canvas:HTMLCanvasElement,m:Manifest,report:(s:Status)=
   for(const id of wanted){
    if(pending.size>=3)break;
    if(loaded.has(id)||pending.has(id)||failed.has(id))continue;
-   const c=new AbortController();pending.set(id,c);
+   const c=new AbortController(),attempt=retryEpoch;pending.set(id,c);
    const current=()=>!disposed&&!expired&&!c.signal.aborted&&pending.get(id)===c&&wanted.includes(id);
    requestBuildingTile(id,tileIndex.get(id)?.count,c.signal,12500).then(records=>{
     if(!current())return;
@@ -76,7 +76,10 @@ export function flatScene(canvas:HTMLCanvasElement,m:Manifest,report:(s:Status)=
     // A genuine timeout or network error leaves the parent un-aborted.
     if(!current())return;
     if(isAccessExpired(error)){expireAccess();return;}
-    failed.add(id);
+    // A Retry click grants every outstanding tile a fresh attempt. A
+    // pre-click failure can settle late; reuse healthy old responses but
+    // do not let that failure undo the user's retry.
+    if(attempt===retryEpoch)failed.add(id);
    }).finally(()=>{
     if(pending.get(id)===c)pending.delete(id);
     if(!disposed&&!expired){fetchTiles();status();}
@@ -110,7 +113,7 @@ export function flatScene(canvas:HTMLCanvasElement,m:Manifest,report:(s:Status)=
   }
   select(found);
  }
- function retry(){if(disposed||expired)return;failed.clear();fetchTiles();}
+ function retry(){if(disposed||expired)return;retryEpoch++;failed.clear();fetchTiles();}
  function destroy(){if(disposed)return;disposed=true;cancelAnimationFrame(raf);obs.disconnect();for(const c of pending.values())c.abort();pending.clear();loaded.clear();}
  return {viewTo,click,clear,select,retry,destroy};
 }

@@ -45,7 +45,8 @@ export function cityScene(canvas:HTMLCanvasElement,m:Manifest,report:(v:Status)=
  let view:View={x:0,z:0,span:2600,flat:false},wanted:string[]=[],disposed=false,expired=false,invalid=true,updated='',width=1,height=1,raf=0;
  let graphics:GraphicsState='initializing';
  let zoomedOut=false,hasView=false,visibleTiles=0,overviewReason:OverviewReason=null;const ray=new T.Raycaster(),vec=new T.Vector2();
- const retry=()=>{if(disposed||expired)return;failed.clear();requestTiles();};
+ let retryEpoch=0;
+ const retry=()=>{if(disposed||expired)return;retryEpoch++;failed.clear();requestTiles();};
  function status(){if(disposed)return;const meshes=[...loaded.values()].filter(b=>b.mesh),drawn=graphics==='ready';const v={graphics,shown:drawn?meshes.reduce((a,b)=>a+b.cuts.length,0):0,loading:pending.size+[...loaded.values()].filter(b=>!b.mesh).length,failed:failed.size,overview:zoomedOut,visibleTiles,selectedTiles:wanted.length,readyTiles:drawn?meshes.length:0,overviewReason};const key=JSON.stringify(v);if(key!==updated){updated=key;report(v);}}
  function deleteTile(id:string){const mesh=loaded.get(id)?.mesh;if(mesh){mesh.removeFromParent();mesh.geometry.dispose();invalid=true;}loaded.delete(id);}
  function expireAccess(){
@@ -58,7 +59,7 @@ export function cityScene(canvas:HTMLCanvasElement,m:Manifest,report:(v:Status)=
   for(const id of wanted){
    if(pending.size>=3)break;
    if(loaded.has(id)||pending.has(id)||failed.has(id))continue;
-   const c=new AbortController();pending.set(id,c);
+   const c=new AbortController(),attempt=retryEpoch;pending.set(id,c);
    const current=()=>!disposed&&!expired&&!c.signal.aborted&&pending.get(id)===c&&wanted.includes(id);
    requestBuildingTile(id,index.get(id)?.count,c.signal,12000).then(records=>{
     if(!current())return;
@@ -68,7 +69,9 @@ export function cityScene(canvas:HTMLCanvasElement,m:Manifest,report:(v:Status)=
     // A genuine timeout or network error leaves the parent un-aborted.
     if(!current())return;
     if(isAccessExpired(error)){expireAccess();return;}
-    failed.add(id);
+    // Do not let a failure from before the user's retry re-mark a tile.
+    // Successful in-flight responses can still complete normally.
+    if(attempt===retryEpoch)failed.add(id);
    }).finally(()=>{
     if(pending.get(id)===c)pending.delete(id);
     if(!disposed&&!expired){requestTiles();status();}

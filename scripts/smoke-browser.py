@@ -1649,13 +1649,17 @@ def test_buildings(browser, base, code, no_webgl, require_3d):
             # The browser may already have discarded the cancelled route.
             pass
         def drawn():
-            f.page.wait_for_function("""() => {
-              const node=document.querySelector('.cb-current');
-              const status=node?.textContent || '';
-              return status.includes('drawn nearby') && !status.startsWith('0 ') &&
-                Number(node.dataset.selectedTiles)>0 && node.dataset.selectedTiles===node.dataset.readyTiles;
+            try:
+                f.page.wait_for_function("""() => {
+                  const node=document.querySelector('.cb-current');
+                  const status=node?.textContent || '';
+                  return status.includes('drawn nearby') && !status.startsWith('0 ') &&
+                    Number(node.dataset.selectedTiles)>0 && node.dataset.selectedTiles===node.dataset.readyTiles;
 
-            }""", timeout=TIMEOUT)
+                }""", timeout=TIMEOUT)
+            except BrowserTimeout:
+                print('Buildings tile readiness diagnostics:',f.page.locator('.cb-current').evaluate('e=>({text:e.textContent,...e.dataset})'),flush=True)
+                raise
         drawn()
         assert f.page.get_by_role('button',name='Try again').count()==0, 'Obsolete cancellation was reported as failure'
         print(f'buildings {"2D" if flat else "3D"}: A→B→A replaced held tile without manual retry',flush=True)
@@ -1719,6 +1723,96 @@ def test_buildings(browser, base, code, no_webgl, require_3d):
         drawn()
         assert int(status.get_attribute('data-selected-tiles'))<=12
         print(f'buildings {"2D" if flat else "3D"}: wide/portrait resize, partial count, overview thresholds and pan',flush=True)
+    finally:
+        f.close()
+
+
+def test_buildings_deadline(browser,base,code):
+    """Real 2D view using actual packed data, with one artificial slow body
+    and a late pre-Retry 503. No external traffic or relaxed readiness."""
+    f=Fixture(browser,base,code,no_webgl=True)
+    try:
+        f.context.add_init_script("""
+            window.buildingDeadline={armed:false,id:'0_-12',attempts:0,stalled:0,timeouts:0};
+            const original=window.fetch.bind(window);
+            window.fetch=async(input,options)=>{
+              const url=new URL(typeof input==='string'?input:input.url,location.href);
+              const d=window.buildingDeadline;
+              if(!d.armed||url.pathname!=='/api/buildings'||url.searchParams.get('tile')!==d.id)return original(input,options);
+              const attempt=++d.attempts;
+              if(attempt===1)options?.signal?.addEventListener('abort',()=>{
+                if(options.signal.reason?.name==='RideRequestTimeout')d.timeouts++;
+              },{once:true});
+              const response=await original(input,options);
+              if(attempt===1&&response.ok){
+                d.stalled++;
+                response.json=()=>new Promise(()=>{});
+              }
+              return response;
+            };
+        """)
+        mode='normal'
+        before=[]
+        held=[]
+        attempts={}
+        def tile_route(route):
+            query=parse_qs(urlsplit(route.request.url).query)
+            tid=query.get('tile',[None])[0]
+            if tid is None:
+                route.fallback();return
+            if mode in ('late','healthy'):
+                attempts[tid]=attempts.get(tid,0)+1
+            if mode=='late' and len(before)<2:
+                before.append(tid)
+                if len(before)==1:
+                    route.fulfill(status=503,body='Synthetic failure before Retry')
+                else:
+                    held.append(route)
+                return
+            route.fallback()
+        f.context.route(lambda raw:urlsplit(raw).path=='/api/buildings' and 'tile' in parse_qs(urlsplit(raw).query),tile_route)
+        f.enter('/buildings')
+        page=f.page
+        jump=page.get_by_label('Jump to an area')
+        status=page.locator('.cb-current')
+        def ready():
+            try:
+                page.wait_for_function("""()=>{const el=document.querySelector('.cb-current');
+                  return el?.dataset.graphics==='ready' && el.textContent.includes('drawn nearby')
+                    && Number(el.dataset.selectedTiles)>0 && el.dataset.readyTiles===el.dataset.selectedTiles;
+                }""",timeout=TIMEOUT)
+            except BrowserTimeout:
+                print('Buildings tile readiness diagnostics:',status.evaluate('e=>({text:e.textContent,...e.dataset})'),flush=True)
+                raise
+        ready()
+        assert page.locator('canvas[aria-label="Interactive 2D city building map"]').is_visible()
+        page.evaluate('()=>buildingDeadline.armed=true')
+        jump.select_option(label='Yelahanka')
+        page.wait_for_function('()=>buildingDeadline.stalled===1')
+        ready()
+        assert page.evaluate('()=>[buildingDeadline.attempts,buildingDeadline.stalled,buildingDeadline.timeouts]')==[2,1,1]
+        assert page.get_by_role('button',name='Try again').count()==0
+        assert '13.1000, 77.5950' in page.locator('.cb-hud').inner_text()
+        # Retry should apply to an old in-flight failure too, not just the
+        # first tile whose 503 exposed the button. Healthy old work is kept.
+        mode='late'
+        jump.select_option(label='Whitefield')
+        retry=page.get_by_role('button',name='Try again')
+        retry.wait_for()
+        deadline=time.monotonic()+TIMEOUT/1000
+        while not held and time.monotonic()<deadline:
+            page.wait_for_timeout(20)
+        assert len(held)==1 and len(before)==2
+        mode='healthy'
+        retry.click()
+        while attempts.get(before[0],0)<2 and time.monotonic()<deadline:
+            page.wait_for_timeout(20)
+        assert attempts.get(before[0],0)==2
+        held[0].fulfill(status=503,body='Synthetic late failure from before Retry')
+        ready()
+        assert attempts.get(before[1],0)==2
+        assert retry.count()==0
+        print('buildings 2D readiness: stalled HTTP 200 body recovered by a single deadline retry; late pre-click 503 recovered by explicit Retry',flush=True)
     finally:
         f.close()
 
@@ -1819,7 +1913,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['access-keyboard','home','city','central','west','ride-deep-links','ride-return','weather','bmtc','cockpit-focus','ride-modal','ride-modal-mobile','reminder-capacity','atlas','film','film-readiness','atlas-manifest','atlas-discover','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
+    parser.add_argument('--case', choices=['access-keyboard','home','city','central','west','ride-deep-links','ride-return','weather','bmtc','cockpit-focus','ride-modal','ride-modal-mobile','reminder-capacity','atlas','film','film-readiness','atlas-manifest','atlas-discover','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-deadline','buildings-context'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -1856,6 +1950,7 @@ def main():
             'film-worker': lambda b,u,c:test_worker_recovery(b,u,c,True,require_3d),
             'buildings3d': lambda b,u,c:test_buildings(b,u,c,False,require_3d),
             'buildings2d': lambda b,u,c:test_buildings(b,u,c,True,require_3d),
+            'buildings-deadline': lambda b,u,c:test_buildings_deadline(b,u,c),
             'buildings-context': lambda b,u,c:test_building_context(b,u,c,require_3d),
         }
         try:
