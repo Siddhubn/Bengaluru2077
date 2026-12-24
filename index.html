@@ -19,6 +19,11 @@
   <script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
 </head>
 <body data-signal="ready">
+  <dialog id="atlas-access-renewal" class="access-renewal" aria-labelledby="atlas-access-title">
+    <h2 id="atlas-access-title">Map access expired</h2>
+    <p>Re-enter the passcode to resume this view. No more map requests will be sent until you renew access.</p>
+    <a id="atlas-access-link" href="/access" target="_top">Re-enter passcode</a>
+  </dialog>
   <a class="skip" href="#viewport">Skip to 3D map</a>
   <header class="topbar">
     <div class="identity">

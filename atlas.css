@@ -190,3 +190,5 @@ button:disabled, select:disabled, input:disabled{opacity:.5;cursor:not-allowed}
 .measuring .map-pin{pointer-events:none}
 
 .export-status{color:var(--quiet);font:10px/1.35 var(--mono);margin-top:3px;white-space:normal;overflow-wrap:anywhere}
+
+.access-renewal{background:#17262f;color:#ecf5f1;border:1px solid #75998d;border-radius:.8rem;padding:1.4rem;max-width:min(28rem,90vw);margin:auto;z-index:50}.access-renewal::backdrop{background:rgba(4,12,16,.78)}.access-renewal a{display:inline-block;margin-top:.8rem;padding:.65rem 1rem;background:#b9ecd6;color:#10231c;border-radius:.35rem;font-weight:700}.access-renewal a:focus-visible{outline:2px solid white;outline-offset:4px}

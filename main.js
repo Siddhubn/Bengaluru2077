@@ -1,3 +1,4 @@
+import {checkAtlasAccess,isAtlasAccessExpired,atlasAccessHref} from './atlas-access.js';
 import * as T from 'three';
 import {OrbitControls} from './OrbitControls.js';
 import {ORIGIN,project,inverse,distance,polygonArea,inside} from './geo.js';
@@ -29,6 +30,16 @@ const mobile=matchMedia('(pointer: coarse)').matches;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 shared.uMotion.value=reduced?0:1;
 const q=new URLSearchParams(location.search);
+const accessController=new AbortController();let accessExpired=false;
+let embeddedExperience=null;
+try{
+  if(window.parent!==window&&location.pathname==='/atlas/index.html'&&parent.location.origin===location.origin){
+    const path=parent.location.pathname.replace(/\/$/,'');
+    if(['/explore','/cinematic'].includes(path))embeddedExperience=path.slice(1);
+  }
+}catch{/* Public/third-party framed atlas must never offer private entry. */}
+const resumeFilmTime=embeddedExperience==='cinematic'&&q.get('at')?.trim()&&Number.isFinite(Number(q.get('at')))?Math.max(0,Math.min(125,Number(q.get('at')))):null;
+let resumeFilmPending=resumeFilmTime!==null;
 const layerInputs=[...document.querySelectorAll('[data-layer]')];
 const cutawayInput=$('infra-cutaway');
 if(cutawayInput)cutawayInput.checked=q.get('cutaway')==='1';
@@ -64,6 +75,31 @@ const glassPos=worldPos(GLASSHOUSE);
 const labels=document.createElement('div');labels.className='map-labels';viewport.append(labels);
 const labelMap=new Map();
 const clock=()=>performance.now()/1000;
+function expireAtlas(error){
+  if(!isAtlasAccessExpired(error)||!embeddedExperience)return false;
+  if(accessExpired)return true;
+  accessExpired=true;
+  // Snapshot the selected view before stopping navigation; a waiting film
+  // chapter uses the actual selected time, not the last successfully drawn frame.
+  const film=signal?.active||(!documentIsExploring()&&embeddedExperience==='cinematic');
+  const chosen=film?'cinematic':'explore';
+  const search=film
+    ?new URLSearchParams({at:String(signal?.active?signal.time:resumeFilmTime??0)})
+    :orbit?new URL(getShare()).searchParams:q;
+  accessController.abort();
+  for(const job of busy.values())job.abort.abort();
+  busy.clear();clearTimeout(peekTimer);touring=null;positionTween=null;
+  navigation?.stop();if(orbit)orbit.enabled=false;
+  renderer?.setAnimationLoop(null);imageExport.unavailable('Map access expired. Re-enter the passcode.');
+  $('retry').hidden=true;status('Map access expired. Re-enter the passcode.');
+  document.body.dataset.accessExpired='true';
+  const dialog=$('atlas-access-renewal'),link=$('atlas-access-link');
+  link.href=atlasAccessHref(chosen,search);
+  dialog.addEventListener('cancel',e=>e.preventDefault(),{once:false});
+  if(!dialog.open)dialog.showModal();
+  return true;
+}
+
 function textEl(tag,value,className){
  const e=document.createElement(tag);e.textContent=value;if(className)e.className=className;return e;
 }
@@ -84,12 +120,14 @@ function elevationAt(p) {
   return surface.metres[y*surface.width+x];
 }
 async function getSurface(){
-  if(surface || getSurface.loading)return;
+  if(accessExpired||surface || getSurface.loading)return;
   getSurface.loading=true;
   try {
-    const response=await fetch('./surface.json',{signal:AbortSignal.timeout(10000)});
+    const response=await fetch('./surface.json',{signal:AbortSignal.any([accessController.signal,AbortSignal.timeout(10000)])});
+    checkAtlasAccess(response);
     if(!response.ok)throw new Error('Missing elevation data');
     const x=await response.json();
+    if(accessExpired)return;
     if(x.metres.length!==x.width*x.height)throw new Error('Invalid elevation data');
     const bytes=Uint8Array.from(x.metres,v=>Math.round((v-x.minimum)/(x.maximum-x.minimum)*255));
     const texture=new T.DataTexture(bytes,x.width,x.height,T.RedFormat);
@@ -101,7 +139,7 @@ async function getSurface(){
     if(credit){credit.querySelector('a').textContent=x.attribution;credit.hidden=!['natural','blueprint'].includes(mode);}
     if(stage.place)reportPlace(stage.place);
     lastMove=clock();
-  }catch {status('Elevation tiles are unavailable. Map geometry remains usable.');}
+  }catch(error) {if(expireAtlas(error)||accessExpired)return;status('Elevation tiles are unavailable. Map geometry remains usable.');}
   finally{getSurface.loading=false;}
 }
 function reportPlace(p) {
@@ -248,7 +286,7 @@ function ingestEffects(id,data){
   lastMove=clock();
 }
 async function load(tile,priority='auto'){
-  if(!build||busy.size>=2||cache.has(tile.id)||busy.has(tile.id)||(tileErrors.get(tile.id)??0)>Date.now())return;
+  if(accessExpired||!build||busy.size>=2||cache.has(tile.id)||busy.has(tile.id)||(tileErrors.get(tile.id)??0)>Date.now())return;
   const abort=new AbortController();
   busy.set(tile.id,{abort,priority,started:clock()});
   try{
@@ -278,7 +316,7 @@ async function load(tile,priority='auto'){
     if(waitingFor===tile.id){waitingFor='';status(tile.label+' · map ready');}
     if(!tileErrors.size)$('retry').hidden=true;
   }catch(error){
-    if(abort.signal.aborted)return;
+    if(expireAtlas(error)||abort.signal.aborted||accessExpired)return;
     tileErrors.set(tile.id,Date.now()+12000);
     if(tile.id===waitingFor||!cache.size){
       status(cache.size?'Detail unavailable for '+tile.label+'. Existing map remains usable.':'Map data could not load. Retry to restore the map.');
@@ -288,7 +326,7 @@ async function load(tile,priority='auto'){
     console.warn('Bengaluru atlas tile '+tile.id,error.message);
   }finally{
     if(busy.get(tile.id)?.abort===abort)busy.delete(tile.id);
-    if(documentIsExploring()&&orbit)seek(worldPoint(orbit.target.x,orbit.target.z));
+    if(!accessExpired&&documentIsExploring()&&orbit)seek(worldPoint(orbit.target.x,orbit.target.z));
   }
 }
 function tileDistance(tile,at){
@@ -301,7 +339,7 @@ function nearestDetail(at,limit=350){
   return winner;
 }
 function prioritize(at){
-  if(!atlas||!build||!orbit||!documentIsExploring())return;
+  if(accessExpired||!atlas||!build||!orbit||!documentIsExploring())return;
   const tile=detailTiles.find(t=>t.id===at.tile&&tileDistance(t,at)<400)??nearestDetail(at);
   requestedTile=tile?{tile,until:clock()+2.2}:null;
   if(tile){
@@ -323,7 +361,7 @@ function prioritize(at){
   seek(worldPoint(orbit.target.x,orbit.target.z));
 }
 function peekPlace(p){
-  if(!orbit||!documentIsExploring())return;
+  if(accessExpired||!orbit||!documentIsExploring())return;
   const tile=detailTiles.find(t=>t.id===p.tile)??nearestDetail(p);
   if(!tile||cache.has(tile.id)||busy.has(tile.id))return;
   clearTimeout(peekTimer);
@@ -332,6 +370,7 @@ function peekPlace(p){
   },160);
 }
 function seek(at){
+  if(accessExpired)return;
   if(!firstFrame&&busy.has(firstLoadTile?.id))return;
   const now=clock(),max=mobile?3:4;
   const d=camera.position.distanceTo(orbit.target);
@@ -580,6 +619,7 @@ function drawScenario(){
 }
 async function discover(){
   if(!placeIndexReady)await loadFullIndex();
+  if(accessExpired)return;
   const list=$('discover-list'),center=orbit?worldPoint(orbit.target.x,orbit.target.z):stage.place??location0;
   list.replaceChildren();
   const items=discoverNearby(atlas.places,center,{
@@ -758,6 +798,7 @@ function guardCamera(p){
  return v;
 }
 function signalRequest(ids){
+ if(accessExpired)return;
  const allowed=new Set(ids);allowed.add(central.id);
  for(const [id,job] of busy)if(!allowed.has(id)){job.abort.abort();busy.delete(id);}
  if(cache.size>5)for(const [id,t] of cache)if(!allowed.has(id))removeTile(id,t);
@@ -768,7 +809,7 @@ function signalRequest(ids){
  }
 }
 function frame(){
-  if(contextLost||renderFailed||document.hidden)return;
+  if(accessExpired||contextLost||renderFailed||document.hidden)return;
   const now=clock();if(now-last<.012)return;last=now;
   const cin=signal?.active?signal.tick(now):null;
   if(cin?.waiting||cin?.exportWaiting){if(cin.failed||cin.exportFailed)imageExport.unavailable('Frame export unavailable. Retry the mapped sector.');else imageExport.loading('Waiting for the selected film sector to render…');}
@@ -838,6 +879,7 @@ function frame(){
       firstFrame=renderedAt;
       if($('signal-watch'))$('signal-watch').disabled=false;
       put('signal-ready-note',reduced?'Reduced motion is on. Select chapters at your own pace.':'Rendered live · no video playback · map data by OpenStreetMap contributors');
+      if(resumeFilmPending){resumeFilmPending=false;signal.enter(false);signal.seek(resumeFilmTime);}
       setTimeout(()=>void loadFullIndex(),380);
     }
   }
@@ -910,22 +952,25 @@ function setPlaceIndex(places){
   labelsDirty=true;previousMapKey='';
 }
 async function fetchIndex(file){
-  const response=await fetch(file,{signal:AbortSignal.timeout(8000)});
+  const response=await fetch(file,{signal:AbortSignal.any([accessController.signal,AbortSignal.timeout(8000)])});
+  checkAtlasAccess(response);
   if(!response.ok)throw new Error('Manifest unavailable');
   const a=await response.json();
   if(!a.tiles?.length||!Array.isArray(a.places))throw new Error('Invalid manifest');
   return a;
 }
 function loadFullIndex(){
-  if(placeIndexReady)return Promise.resolve();
+  if(accessExpired||placeIndexReady)return Promise.resolve();
   if(fullIndex)return fullIndex;
   fullIndex=fetchIndex('./atlas-data.json').then(a=>{
+    if(accessExpired)return;
     if(atlas.version&&a.version!==atlas.version)throw new Error('Inconsistent atlas revision');
     setPlaceIndex(a.places);placeIndexReady=true;
     document.body.dataset.placeIndex='full';
     if($('search')?.value&&$('search')===document.activeElement)matches();
     map2d();lastMove=clock();
-  }).catch(()=>{
+  }).catch(error=>{
+    if(expireAtlas(error)||accessExpired)return;
     document.body.dataset.placeIndex='unavailable';
     if(!$('results').hidden&&!$('results').querySelector('button'))
       $('results').replaceChildren(textEl('li','The full place index is unavailable. Curated places and coordinates still work.'));
@@ -934,17 +979,19 @@ function loadFullIndex(){
 }
 async function start(){
   try{atlas=await fetchIndex('./atlas-layout.json');}
-  catch{
+  catch(error){
+    if(expireAtlas(error))return;
     try{atlas=await fetchIndex('./atlas-data.json');placeIndexReady=true;}
-    catch{atlas={...fallbackAtlas};}
+    catch(error){if(expireAtlas(error))return;atlas={...fallbackAtlas};}
   }
+  if(accessExpired)return;
   detailTiles=atlas.tiles.filter(t=>!t.overview);
   overviewTiles=atlas.tiles.filter(t=>t.overview);
   setPlaceIndex(atlas.places);
   if(placeIndexReady)document.body.dataset.placeIndex='full';
   central=atlas.tiles.find(t=>t.id==='central')??atlas.tiles.find(t=>!t.overview)??atlas.tiles[0];
   put('snapshot-date',atlas.snapshot);
-  loadSearch();createSectorPanel(atlas);setupConditions();on('discover-run','click',discover);setMode(mode);setHour(when);
+  loadSearch();createSectorPanel(atlas,{onAccessExpired:expireAtlas,accessSignal:accessController.signal});setupConditions();on('discover-run','click',discover);setMode(mode);setHour(when);
   $('minimap')?.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){e.preventDefault();$('place')?.focus();} });
   try{
     let preset='';try{preset=localStorage.getItem('bluru2077-quality')??'';}catch{}
@@ -988,7 +1035,7 @@ async function start(){
     },reduced});
   const resize=()=>{camera.aspect=Math.max(1,viewport.clientWidth)/Math.max(1,viewport.clientHeight);camera.updateProjectionMatrix();quality();lastMove=clock();};
   new ResizeObserver(resize).observe(viewport);resize();
-  build=workerClient(ingestEffects);
+  build=workerClient(ingestEffects,{protectedAtlas:!!embeddedExperience});
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();contextLost=true;showFallback('Graphics context lost. The map will resume if your browser restores the context.');});
   canvas.addEventListener('webglcontextrestored',()=>{contextLost=false;renderFailed=false;imageExport.loading('Graphics restored. Waiting for a new rendered image…');if($('fallback'))$('fallback').hidden=true;delete document.body.dataset.fallback;status('Graphics restored.');lastMove=clock();});
   canvas.addEventListener('pointerdown',e=>{pointerDown=[e.clientX,e.clientY];dragDistance=0;});
@@ -1038,6 +1085,7 @@ async function start(){
   on('measure-kind','change',updateMeasure);on('measure-undo','click',()=>{measured.pop();updateMeasure();});
   on('measure-export','click',exportMeasurement);
   on('retry','click',()=>{
+    if(accessExpired)return;
     tileErrors.clear();$('retry').hidden=true;
     if(!cache.size)imageExport.loading('Retrying the first mapped sector…');
     if(!cache.size)void load(firstLoadTile??central,'high');
@@ -1064,4 +1112,4 @@ document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('search')?.focus();}
   if(e.key==='Escape'){if(scenarioActive)cancelScenario();touring=null;introStarted=-1;pulseStarted=-1;put('tour-toggle','Start tour');if($('results'))$('results').hidden=true;}
 });
-start().catch(error=>{showFallback('The atlas could not initialize. Reload to retry.');console.error(error);});
+start().catch(error=>{if(expireAtlas(error)||accessExpired)return;showFallback('The atlas could not initialize. Reload to retry.');console.error(error);});

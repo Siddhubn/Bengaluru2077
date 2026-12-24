@@ -1,3 +1,4 @@
+import {checkAtlasAccess} from './atlas-access.js';
 // IndexedDB holds the original compressed response, not a second, inflated copy of every object.
 const cacheVersion='b2077-atlas-compressed-v1';
 const db=new Promise(resolve=>{
@@ -34,6 +35,7 @@ export async function loadTileData(tile,version,base,signal,{priority='auto'}={}
   const cached=bytes instanceof ArrayBuffer;
   if(!cached){
     const response=await fetch(new URL(tile.url,base),{signal:AbortSignal.any([signal,AbortSignal.timeout(16000)]),priority});
+    checkAtlasAccess(response);
     if(!response.ok)throw new Error('Map HTTP '+response.status);
     bytes=await response.arrayBuffer();signal.throwIfAborted();
   }
