@@ -16,7 +16,7 @@ test('explicit consent, heartbeat and opt-out: visits never create or silently e
  const state={};
  assert.deepEqual(changeSubscription(state,'visit',sub,now),{active:false,changed:false});
  assert.deepEqual(changeSubscription(state,'enable',sub,now),{active:true,changed:true});
- assert.equal(changeSubscription(state,'enable',sub,now+DAY).changed,false);
+ assert.equal(changeSubscription(state,'enable',sub,now).changed,false);
  assert.equal(changeSubscription(state,'visit',sub,now+1000).changed,false);
  assert.equal(changeSubscription(state,'visit',sub,now+DAY).changed,true);
  const mismatched={...sub,keys:{...sub.keys,auth:Buffer.alloc(16,5).toString('base64url')}};
@@ -24,6 +24,67 @@ test('explicit consent, heartbeat and opt-out: visits never create or silently e
  assert.equal(changeSubscription(state,'disable',sub,now+DAY).changed,true);
  assert.equal(Object.keys(state).length,0);
  assert.equal(changeSubscription(state,'visit',sub,now+DAY).active,false);
+});
+test('explicit re-enable records even a recent return, is idempotent at the same time and never rewinds visit',()=>{
+ const state={},id=subscriptionId(sub);
+ changeSubscription(state,'enable',sub,now);
+ const visit=now+4*DAY;
+ assert.equal(due(state[id],visit),true);
+ assert.deepEqual(changeSubscription(state,'enable',sub,visit),{active:true,changed:true});
+ assert.deepEqual(state[id],{subscription:sub,consentAt:now,lastVisit:visit,lastSent:0,reminders:0});
+ assert.equal(due(state[id],visit),false);
+ assert.deepEqual(changeSubscription(state,'enable',sub,visit),{active:true,changed:false});
+ assert.deepEqual(changeSubscription(state,'enable',sub,visit-1000),{active:true,changed:false});
+ assert.equal(changeSubscription(state,'visit',sub,visit+1000).changed,false);
+ assert.equal(changeSubscription(state,'enable',sub,visit+1000).changed,true);
+ assert.equal(state[id].lastVisit,visit+1000);
+ assert.equal(claimDue(state,visit+3*DAY).claimed.length,0);
+ assert.equal(claimDue(state,visit+3*DAY+1000).claimed.length,1);
+});
+test('heartbeat, explicit re-enable and cron claim preserve atomic ordering and weekly claim guard',()=>{
+ const original={},id=subscriptionId(sub),returnAt=now+4*DAY;
+ changeSubscription(original,'enable',sub,now);
+ // Two snapshots of the same stored state: only one conditional write can
+ // commit. Model the two possible winners and recompute stale operations
+ // against the committed snapshot, just as updateStore does after ETag conflict.
+ const enableFirst=structuredClone(original),staleCron=structuredClone(original);
+ assert.equal(changeSubscription(enableFirst,'enable',sub,returnAt).changed,true);
+ assert.equal(claimDue(staleCron,returnAt).claimed.length,1);
+ // Cron loses its CAS: the stale claim must never be sent.
+ assert.equal(claimDue(enableFirst,returnAt).claimed.length,0);
+ assert.equal(changeSubscription(enableFirst,'visit',sub,returnAt).changed,false);
+ assert.equal(claimDue(enableFirst,returnAt+3*DAY).claimed.length,1);
+ assert.equal(claimDue(enableFirst,returnAt+3*DAY).claimed.length,0);
+
+ const cronFirst=structuredClone(original);
+ const reserved=claimDue(cronFirst,returnAt);
+ assert.equal(reserved.claimed.length,1);
+ assert.equal(changeSubscription(cronFirst,'visit',sub,returnAt).changed,true);
+ assert.equal(changeSubscription(cronFirst,'enable',sub,returnAt).changed,false);
+ // A later explicit click still advances the return timestamp and preserves
+ // the already reserved weekly send, even with the count reset.
+ assert.equal(changeSubscription(cronFirst,'enable',sub,returnAt+1000).changed,true);
+ assert.deepEqual(cronFirst[id],{subscription:sub,consentAt:now,lastVisit:returnAt+1000,lastSent:returnAt,reminders:0});
+ assert.equal(claimDue(cronFirst,returnAt+3*DAY+1000).claimed.length,0);
+ assert.equal(claimDue(cronFirst,returnAt+7*DAY-1).claimed.length,0);
+ assert.equal(claimDue(cronFirst,returnAt+7*DAY).claimed.length,1);
+ assert.equal(claimDue(cronFirst,returnAt+7*DAY).claimed.length,0);
+});
+test('re-enabling a subscription after two inactivity reminders starts a new absence without resetting weekly protection',()=>{
+ const state={},id=subscriptionId(sub);
+ changeSubscription(state,'enable',sub,now);
+ assert.equal(claimDue(state,now+3*DAY).claimed.length,1);
+ assert.equal(claimDue(state,now+10*DAY).claimed.length,1);
+ assert.equal(state[id].reminders,2);
+ const returned=now+11*DAY;
+ changeSubscription(state,'enable',sub,returned);
+ assert.equal(state[id].consentAt,now);assert.equal(state[id].reminders,0);
+ assert.equal(state[id].lastSent,now+10*DAY);
+ assert.equal(claimDue(state,returned+3*DAY).claimed.length,0);
+ assert.equal(claimDue(state,now+17*DAY).claimed.length,1);
+ assert.equal(claimDue(state,now+17*DAY).claimed.length,0);
+ assert.equal(claimDue(state,now+24*DAY).claimed.length,1);
+ assert.equal(claimDue(state,now+31*DAY).claimed.length,0);
 });
 test('not before three idle days, no more than weekly, no more than two while away, no duplicate claims',()=>{
  const state={};changeSubscription(state,'enable',sub,now);
@@ -44,6 +105,10 @@ test('subscription capacity, bounded cron batches and separate strong scheduler 
  const state={};
  for(let i=0;i<MAX_SUBSCRIPTIONS;i++)changeSubscription(state,'enable',fixture('https://fcm.googleapis.com/fcm/send/test'+i),now);
  assert.throws(()=>changeSubscription(state,'enable',fixture('https://fcm.googleapis.com/fcm/send/over'),now));
+ const existing=fixture('https://fcm.googleapis.com/fcm/send/test0');
+ assert.equal(changeSubscription(state,'enable',existing,now+DAY).changed,true);
+ assert.equal(Object.keys(state).length,MAX_SUBSCRIPTIONS);
+ assert.equal(state[subscriptionId(existing)].lastVisit,now+DAY);
  assert.equal(claimDue(state,now+3*DAY,25).claimed.length,25);
  const secret='x'.repeat(48);
  assert.ok(authorizedCron('Bearer '+secret,secret));
