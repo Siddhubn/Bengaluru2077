@@ -4,6 +4,7 @@ import {createRideBenchmark,buildRideBenchmarkReport,type RideBenchmark} from '.
 import {cityRideContact} from '../../ride/city-ride-contact';
 import {streetDetailsScope,type CityStreetSnapshot,type RideWorldMode} from '../../ride/street-details-scope';
 import {selectLinkedStart,prepareLinkedStart,resolveLinkedBuilding,rideLinkNotice} from '../../ride/deep-link';
+import {cockpitEntry,cockpitEscapeAction,focusAnchor,focusAvailable,nativeCockpitControl,returnCockpitFocus,type CockpitPanel,type FocusAnchor} from '../../ride/cockpit-panel-focus';
 import {createRideReturnGate,type RideReturnPhase} from '../../ride/ride-return';
 import {withRideDeadline} from '../../ride/request-deadline';
 import {checkAccessResponse,isAccessExpired,rideAccessHref} from '../../auth/client-access';
@@ -48,7 +49,7 @@ const buildingShowcase=[5284317,446900,3366845,52032473,52058543,372861582,37343
 function StreetDetails({world,mode,snapshot,close,inspect}:{world:Sector;mode:RideWorldMode;snapshot:CityStreetSnapshot|null;close:()=>void;inspect:(id:number)=>void}){
  const city=mode==='city',scope=streetDetailsScope(world,mode,snapshot);
  return <section className="street-details" aria-label="Street infrastructure">
-  <header><h2>Street details</h2><button type="button" onClick={close} aria-label="Close street details">×</button></header>
+  <header><h2>Street details</h2><button type="button" onClick={close} id="ride-details-close" aria-label="Close street details">×</button></header>
   <p>{city?'Buildings, surface streets and signals stream around you. Traffic, people and Metro trains are simulated. The game uses mapped Purple, Green and Yellow tracks, not live arrivals. Mapped zebra crossings, footpaths and dividers render where tagged. Selected connected flyovers and underpasses are drivable with illustrative, unsurveyed grades.':'OpenStreetMap locations. Deck heights, depths and signal hardware are visual approximations, not live conditions.'}</p>
   {city&&<><p>Mapped skywalks cross above the street and are not bike routes. Speed humps use mapped locations and modeled profiles. Metro stations show only the exterior, including street entrances for underground stations.</p>
    <p><a href="/play?start=orion-skywalk">Orion skywalk</a> · <a href="/play?start=convent-humps">Convent Road humps</a> · <a href="/play?start=indiranagar-metro">Indiranagar Metro</a></p></>}
@@ -119,7 +120,7 @@ const fill=(el:HTMLCanvasElement,w:Sector,p:BikePose,path?:Point[],scenery:Secto
  ctx.fillStyle='#d7e6d7';ctx.font='bold 12px BLRMono, monospace';ctx.fillText('N ↑',9,17);
 };
 export default function RideScreen(){
- const canvas=useRef<HTMLCanvasElement>(null),map=useRef<HTMLCanvasElement>(null),cmd=useRef<Command>(()=>{}), settings=useRef(defaults),buttons=useRef(touchDriveInputs()),menu=useRef(false),mapChoice=useRef<boolean|null>(null),toolsTrigger=useRef<HTMLButtonElement>(null),capture=useRef(new Map<number,HTMLButtonElement>()),deviceRef=useRef(detectRideDevice({}));
+ const canvas=useRef<HTMLCanvasElement>(null),map=useRef<HTMLCanvasElement>(null),cmd=useRef<Command>(()=>{}), settings=useRef(defaults),buttons=useRef(touchDriveInputs()),menu=useRef(false),mapChoice=useRef<boolean|null>(null),capture=useRef(new Map<number,HTMLButtonElement>()),deviceRef=useRef(detectRideDevice({}));
  const benchmarkRef=useRef<RideBenchmark|null>(null);
  const [benchmarkMode,setBenchmarkMode]=useState(false),[benchmarkStatus,setBenchmarkStatus]=useState('');
  const [citySnapshot,setCitySnapshot]=useState<CityStreetSnapshot|null>(null);
@@ -133,19 +134,25 @@ export default function RideScreen(){
  const [returnPhase,setReturnPhase]=useState<RideReturnPhase>('idle');
  const [toolsShown,showTools]=useState(false),[locationsShown,showLocations]=useState(false);
  const [rotationRequired,setRotationRequired]=useState(false);
- const rotation=useRef(false),rotationPrompt=useRef<HTMLElement>(null),placeTrigger=useRef<HTMLButtonElement>(null);
+ const rotation=useRef(false),rotationPrompt=useRef<HTMLElement>(null);
  const [garage,showGarage]=useState(false),[mapDetails,showDetails]=useState(false),[landmarkView,setLandmarkView]=useState(''),[places,setPlaces]=useState<string>(''),[destination,setDestination]=useState(''),[route,setRoute]=useState<string>(''),[prefs,setPrefs]=useState(defaults),[audio,setAudio]=useState(false),[audioUnavailable,setAudioUnavailable]=useState(false);
  const [device,setDevice]=useState(deviceRef.current),[lastTouch,setLastTouch]=useState(false),[,showHeld]=useState(0);
  const touchControls=usesTouchControls(prefs.controls,device,lastTouch);
  const modal=useRef(false),[modalOpen,setModalOpen]=useState(false);
+ const panelRef=useRef<CockpitPanel|null>(null),returnAnchors=useRef<FocusAnchor[]>([]),focusEpoch=useRef(0);
+ const focusPanelEntry=useCallback((panel:CockpitPanel|null)=>{
+  if(panel&&panel!=='locations')focusAvailable(document.getElementById(cockpitEntry[panel]));
+ },[]);
  const onModalChange=useCallback((open:boolean)=>{
   modal.current=open;cmd.current('clear-input');setModalOpen(open);
   if(!open)requestAnimationFrame(()=>{
    if(modal.current)return;
    if(rotation.current)rotationPrompt.current?.focus({preventScroll:true});
-   else if(document.activeElement===document.body&&!document.querySelector('.ride-overlay[role="alertdialog"]'))canvas.current?.focus({preventScroll:true});
+   else if(document.activeElement===document.body&&!document.querySelector('.ride-overlay[role="alertdialog"]')){
+    if(panelRef.current)focusPanelEntry(panelRef.current);else focusAvailable(canvas.current);
+   }
   });
- },[]);
+ },[focusPanelEntry]);
  const mobileRide=usesLandscapeRide(device),compact=device.compact||mobileRide;
  useEffect(()=>{
   const coarse=matchMedia('(pointer: coarse)'),any=matchMedia('(any-pointer: coarse)'),portrait=matchMedia('(orientation: portrait)');
@@ -174,27 +181,44 @@ export default function RideScreen(){
    for(const query of [coarse,any,portrait]){if(query.removeEventListener)query.removeEventListener('change',read);else query.removeListener(read);}
   };
  },[]);
- const openPanel=useCallback((panel:'setup'|'details'|'tools'|'locations'|null)=>{
-  menu.current=panel!==null;cmd.current('clear-input');
+ const applyPanel=useCallback((panel:CockpitPanel|null)=>{
+  panelRef.current=panel;menu.current=panel!==null;cmd.current('clear-input');
   showGarage(panel==='setup');showDetails(panel==='details');showTools(panel==='tools');showLocations(panel==='locations');
  },[]);
+ const openPanel=useCallback((panel:CockpitPanel,source:HTMLElement)=>{
+  // When a compact toolbar item opens a child section, that item is
+  // hidden on close. Retain the actual originating menu trigger as a
+  // second candidate (or the item itself if desktop resize reveals it).
+  const parent=panelRef.current==='tools'?returnAnchors.current:[];
+  returnAnchors.current=[focusAnchor(source),...parent];focusEpoch.current++;applyPanel(panel);
+ },[applyPanel]);
+ const closePanel=useCallback((restore:'origin'|'canvas'|'none'='origin')=>{
+  const anchors=returnAnchors.current,epoch=++focusEpoch.current;
+  returnAnchors.current=[];applyPanel(null);
+  if(restore==='none')return;
+  requestAnimationFrame(()=>{
+   if(epoch!==focusEpoch.current||panelRef.current||rotation.current||modal.current||document.querySelector('dialog[open],.ride-overlay[role="alertdialog"]'))return;
+   returnCockpitFocus(restore==='origin'?anchors:[],canvas.current);
+  });
+ },[applyPanel]);
  useEffect(()=>{cmd.current('clear-input');},[touchControls]);
  useEffect(()=>{
-  if(!compact&&toolsShown){menu.current=false;showTools(false);cmd.current('clear-input');}
- },[compact,toolsShown]);
- const closeTools=()=>{openPanel(null);toolsTrigger.current?.focus({preventScroll:true});};
- const closePlaces=useCallback(()=>{openPanel(null);placeTrigger.current?.focus({preventScroll:true});},[openPanel]);
+  if(!compact&&toolsShown)closePanel();
+ },[compact,toolsShown,closePanel]);
+ useEffect(()=>{
+  if(!rotationRequired&&!accessRenewal&&!modal.current)focusPanelEntry(panelRef.current);
+ },[garage,mapDetails,toolsShown,rotationRequired,accessRenewal,focusPanelEntry]);
+ const closeCockpitPanel=useCallback(()=>closePanel(),[closePanel]);
  const choosePlace=useCallback((id:string)=>{
   if(rotation.current)return;
-  openPanel(null);cmd.current('spawn',id);
-  requestAnimationFrame(()=>{if(!rotation.current)canvas.current?.focus({preventScroll:true});});
- },[openPanel]);
+  closePanel('canvas');cmd.current('spawn',id);
+ },[closePanel]);
  const wasRotated=useRef(false);
  useEffect(()=>{
   if(rotationRequired){wasRotated.current=true;rotationPrompt.current?.focus({preventScroll:true});}
   else if(wasRotated.current){
    wasRotated.current=false;
-   if(!modal.current&&!accessRenewal)canvas.current?.focus({preventScroll:true});
+   if(!panelRef.current&&!modal.current&&!accessRenewal)focusAvailable(canvas.current);
   }
  },[rotationRequired,accessRenewal]);
 
@@ -208,7 +232,7 @@ export default function RideScreen(){
    try{pauseForAccess();}catch{}
    abort.abort();try{release();}catch{}
    setReady(false);setWorld(null);setCitySnapshot(null);setPaused(true);setReturnPhase('idle');setStartError('');setLinkNotice(null);setMessage('');setLocalWeather(null);
-   showTools(false);showLocations(false);showGarage(false);showDetails(false);menu.current=false;
+   closePanel('none');
    setAccessRenewal(rideAccessHref(window.location.search,reentryStart));
   }
   const read=async()=>{
@@ -370,13 +394,27 @@ export default function RideScreen(){
    const held=new Set<string>();
    const keydown=(e:KeyboardEvent)=>{
     if(rotation.current||sessionExpired||modal.current||document.querySelector('dialog[open]'))return;
-    if(e.altKey||e.ctrlKey||e.metaKey||!keys.has(e.code)||((e.target instanceof HTMLElement)&&(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.target.isContentEditable||(['BUTTON','A'].includes(e.target.tagName)&&e.code==='Space'))))return;
-    if(menu.current&&e.code==='Escape'){e.preventDefault();closeTools();return;}
-    if(menu.current)return;
+    if(e.altKey||e.ctrlKey||e.metaKey||e.isComposing||e.defaultPrevented||!keys.has(e.code))return;
+    const native=nativeCockpitControl(e.target);
+    if(menu.current){
+     if(e.code==='Escape'){
+      const action=cockpitEscapeAction(native,e.defaultPrevented,e.isComposing,e.repeat);
+      if(action==='close'){e.preventDefault();closePanel();return;}
+      if(action==='leave-native'){
+       const panel=panelRef.current,epoch=focusEpoch.current,target=e.target;
+       requestAnimationFrame(()=>{
+        if(!e.defaultPrevented&&epoch===focusEpoch.current&&panel===panelRef.current&&!rotation.current&&!modal.current&&document.activeElement===target)
+         focusPanelEntry(panel);
+       });
+      }
+     }
+     return; // All other panel keys belong to their native controls.
+    }
+    if(native||e.target instanceof HTMLElement&&['BUTTON','A'].includes(e.target.tagName)&&e.code==='Space')return;
     e.preventDefault();if(e.repeat)return;held.add(e.code);
     if(e.code==='KeyC')cmd.current('camera');if(e.code==='KeyR')cmd.current('reset');if(e.code==='Escape')cmd.current('pause');if(e.code==='KeyM')cmd.current('map');
    };
-   const focusInput=(e:FocusEvent)=>{if(e.target instanceof HTMLElement&&(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.target.isContentEditable))clear();};
+   const focusInput=(e:FocusEvent)=>{if(nativeCockpitControl(e.target))clear();};
    const keyup=(e:KeyboardEvent)=>{held.delete(e.code);};
    let visibleAudio=true;
    pauseForAccess=()=>{halt=true;returnGate.cancel();afterReturn=undefined;loadingStart=false;jump++;jumpController?.abort();clear();sound.setVisible(false);};
@@ -455,7 +493,7 @@ export default function RideScreen(){
    setLinkNotice(rideLinkNotice(initial.issue,buildingUnavailable,spawn.name));
    frame=requestAnimationFrame(loop);
   };
-  setAccessRenewal('');setWorld(null);setCitySnapshot(null);setLinkNotice(null);setReady(false);setPaused(false);setReturnPhase('idle');setLandmarkView('');setCamera(0);showMap(true);setDestination('');setRoute('');setLocalWeather(null);setAudio(false);setAudioUnavailable(false);setMessage('Loading world and physics…');
+  closePanel('none');setAccessRenewal('');setWorld(null);setCitySnapshot(null);setLinkNotice(null);setReady(false);setPaused(false);setReturnPhase('idle');setLandmarkView('');setCamera(0);showMap(true);setDestination('');setRoute('');setLocalWeather(null);setAudio(false);setAudioUnavailable(false);setMessage('Loading world and physics…');
   read().catch(e=>{if(!stop){if(isAccessExpired(e)){expire();return;}release();if(!sessionExpired)setMessage(e instanceof Error?e.message:'Could not start the ride.');}});
   return ()=>{stop=true;abort.abort();cancelAnimationFrame(frame);release();if(benchmark)delete window.__namooruRideBenchmark;benchmarkRef.current=null;};
  },[attempt]);
@@ -492,41 +530,41 @@ export default function RideScreen(){
  const environmentLabel=prefs.weather==='Live'?(pose.light||'Live Bengaluru time')+(localWeather?' · '+localWeather.condition.replaceAll('-',' ')+' · '+Math.round(localWeather.temperatureC)+'°C'+(localWeather.stale?' (stale estimate)':''):' · weather unavailable'):prefs.weather==='Wet'?'Simulated wet road':prefs.weather==='Night'?'Simulated night':cityMode?'Simulated daylight · mapped streets · simulated street life':'Simulated daylight · interpreted scenery';
  const rideNotice=startError||(pose.tiles==='spawning'?'Loading your start…':pose.blockedBy?boundaryLabels[pose.blockedBy]:'')||linkNotice?.text;
  const showLinkNotice=!!linkNotice&&rideNotice===linkNotice.text;
- const useTool=(action:'map'|'camera'|'sound')=>{cmd.current(action);if(compact&&action!=='sound')closeTools();};
- const pauseButton=<button type="button" className="cockpit-pause" title={paused?'Resume':'Pause'} aria-label={paused?'Resume ride':'Pause ride'} onClick={()=>{if(toolsShown)closeTools();cmd.current('pause');}} disabled={!ready||returnPhase!=='idle'} ><RideGlyph name={paused?'play':'pause'}/>{!mobileRide&&<span>{paused?'Resume':'Pause'}</span>}</button>;
+ const useTool=(action:'map'|'camera'|'sound')=>{cmd.current(action);if(compact&&action!=='sound')closeCockpitPanel();};
+ const pauseButton=<button type="button" className="cockpit-pause" title={paused?'Resume':'Pause'} aria-label={paused?'Resume ride':'Pause ride'} onClick={()=>{if(toolsShown)closePanel('none');cmd.current('pause');}} disabled={!ready||returnPhase!=='idle'} ><RideGlyph name={paused?'play':'pause'}/>{!mobileRide&&<span>{paused?'Resume':'Pause'}</span>}</button>;
  return <div className="ride" data-input={touchControls?"touch":"keyboard"} data-device-os={device.os} data-compact={compact} data-mobile-ride={mobileRide} data-rotation-required={rotationRequired} data-panel-open={toolsShown||garage||mapDetails||locationsShown} data-modal-open={modalOpen} data-paused={paused} data-return-phase={returnPhase} data-map-open={mapShown} onPointerDown={e=>{if(!rotation.current&&e.target===canvas.current)canvas.current?.focus();}}>
   <div className="ride-live-content" inert={rotationRequired||!!accessRenewal}>
   <canvas ref={canvas} className="ride-canvas" aria-label="Interactive three-dimensional motorcycle view" tabIndex={0}/>
   <section className="sector-tag" aria-label="Current location"><p className="hud-label"><HudIcon name="pin"/> FREE RIDE · {cityMode?'BENGALURU CITY':west?'MAJESTIC EXPANSION':'CENTRAL SECTOR'}</p><h1 data-testid="ride-area-name" title={pose.area}>{pose.area}</h1>{pose.road&&<p className="hud-road-name" data-testid="ride-road-name" title={pose.road}>{pose.road}</p>}{pose.grade&&<p className="road-nearby">{pose.grade} · estimated grade</p>}{pose.surface!=='road'&&<p className="road-nearby" data-testid="ride-surface">{pose.surface==='divider'?'Raised median · reduced grip':pose.surface==='ground'?'Open ground · reduced grip':'Footpath · reduced grip'}</p>}{pose.roadKn&&<p className="road-nearby road-kannada" lang="kn">{pose.roadKn}</p>}{pose.nearby&&<p className="road-nearby">Near {pose.nearby}</p>}<small>{environmentLabel}</small>{ready&&cityMode&&pose.busRetrying&&<span className="bmtc-data-status" role="status">Bus stops unavailable · retrying</span>}</section>
   <div className="ride-actions" aria-label="Ride controls">
-   <button type="button" className="cockpit-search" ref={placeTrigger} onClick={()=>locationsShown?closePlaces():openPanel('locations')}
+   <button type="button" className="cockpit-search" id="ride-place-trigger" onClick={e=>locationsShown?closeCockpitPanel():openPanel('locations',e.currentTarget)}
     disabled={!ready||pose.tiles==='spawning'||returnPhase==='loading'} aria-label="Find a place" title="Find a place" aria-expanded={locationsShown} aria-haspopup="dialog">
     <RideGlyph name="search"/>{!mobileRide&&<span>Find a place</span>}
    </button>
    {mobileRide&&<button className="cockpit-map" type="button" aria-pressed={mapShown} aria-label="Ride map" title="Map" onClick={()=>useTool('map')} disabled={!ready}><RideGlyph name="map"/></button>}
    <InstallApp onDialogChange={onModalChange} blocked={rotationRequired||!!accessRenewal}/>
-   {compact&&<><button type="button" className="cockpit-menu" ref={toolsTrigger} onClick={()=>toolsShown?closeTools():openPanel('tools')} disabled={!ready}
+   {compact&&<><button type="button" className="cockpit-menu" id="ride-menu-trigger" onClick={e=>toolsShown?closeCockpitPanel():openPanel('tools',e.currentTarget)} disabled={!ready}
      aria-expanded={toolsShown} aria-label="Ride menu" title="Ride menu" aria-controls="ride-tools"><RideGlyph name="menu"/>{!mobileRide&&<span>Ride menu</span>}</button>{pauseButton}</>}
    <div id="ride-tools" className="ride-tools" hidden={compact&&!toolsShown} aria-label={compact?'Ride options':undefined} role={compact?'region':undefined}>
     {compact&&<div className="ride-menu-status"><span className="menu-kicker">COCKPIT / OPTIONS</span><strong>{pose.road||pose.area}</strong><small>{environmentLabel}</small></div>}
-    <button onClick={()=>useTool('map')} disabled={!ready} aria-pressed={mapShown}><RideGlyph name="map"/><span>{compact?(mapShown?'Hide map & starts':'Map & starts'):'Map'}</span></button>
+    <button id="ride-tools-first" onClick={()=>useTool('map')} disabled={!ready} aria-pressed={mapShown}><RideGlyph name="map"/><span>{compact?(mapShown?'Hide map & starts':'Map & starts'):'Map'}</span></button>
     <button onClick={()=>useTool('camera')} disabled={!ready||returnPhase!=='idle'}><HudIcon name="camera"/><span>Camera: {cameraLabels[camera]}</span></button>
-    <button onClick={()=>openPanel(mapDetails?null:'details')} aria-expanded={mapDetails} disabled={!ready||returnPhase!=='idle'}><HudIcon name="details"/><span>Street details</span></button>
-    <button onClick={()=>openPanel(garage?null:'setup')} aria-expanded={garage} disabled={!ready}><HudIcon name="setup"/><span>Setup</span></button>
+    <button id="ride-details-trigger" onClick={e=>mapDetails?closePanel():openPanel('details',e.currentTarget)} aria-expanded={mapDetails} disabled={!ready||returnPhase!=='idle'}><HudIcon name="details"/><span>Street details</span></button>
+    <button id="ride-setup-trigger" onClick={e=>garage?closePanel():openPanel('setup',e.currentTarget)} aria-expanded={garage} disabled={!ready}><HudIcon name="setup"/><span>Setup</span></button>
     <button onClick={()=>useTool('sound')} disabled={!ready||audioUnavailable} aria-pressed={audio} aria-label="Ride sound"><HudIcon name={audio?'sound':'muted'}/><span>{audio?'Sound: on':'Sound: off'}</span></button>
     <a className="sector-link" href={cityMode?'/play?world=west':'/play'}><HudIcon name="arrow"/>{cityMode?'Majestic routes':'City free ride'}</a>
     {!compact&&pauseButton}
     {mobileRide&&<>
-     <button type="button" onClick={()=>{closeTools();cmd.current('reset');}} disabled={!ready||returnPhase!=='idle'}><RideGlyph name="recover"/> Recover here</button>
+     <button type="button" onClick={()=>{closeCockpitPanel();cmd.current('reset');}} disabled={!ready||returnPhase!=='idle'}><RideGlyph name="recover"/> Recover here</button>
      <Link className="sector-link" href="/explore">Explore map</Link><Link className="sector-link" href="/buildings">Buildings</Link>
      <Link className="sector-link" href="/cinematic">Watch</Link><Link className="sector-link" href="/">Home &amp; install</Link>
     </>}
-    {compact&&<button onClick={closeTools} type="button">Close menu</button>}
+    {compact&&<button onClick={closeCockpitPanel} type="button">Close menu</button>}
    </div>
   </div>
-  {mapDetails&&world&&ready&&<StreetDetails world={world} mode={cityMode?'city':west?'west':'central'} snapshot={citySnapshot} close={()=>openPanel(null)} inspect={id=>{openPanel(null);cmd.current('building',String(id));}}/>}
+  {mapDetails&&world&&ready&&<StreetDetails world={world} mode={cityMode?'city':west?'west':'central'} snapshot={citySnapshot} close={closeCockpitPanel} inspect={id=>{closePanel('canvas');cmd.current('building',String(id));}}/>}
   {garage&&ready&&<section className="ride-setup" aria-label="Ride setup">
-   <header className="game-panel-head"><div><small>RIDE CONFIGURATION</small><h2>Setup</h2></div><button type="button" onClick={()=>openPanel(null)} aria-label="Close setup">×</button></header>
+   <header className="game-panel-head"><div><small>RIDE CONFIGURATION</small><h2>Setup</h2></div><button type="button" id="ride-setup-close" onClick={closeCockpitPanel} aria-label="Close setup">×</button></header>
    <label>Handling<select aria-label="Handling" value={prefs.handling} onChange={e=>cmd.current('handling',e.target.value)}><option value="balanced">Balanced</option><option value="arcade">Arcade</option><option value="simulation">Simulation-inspired</option><option value="assisted">Assisted</option></select></label>
    <label>Controls<select aria-label="Controls" value={prefs.controls} onChange={e=>cmd.current('controls',e.target.value)}><option value="Auto">Auto ({touchControls?'Touch':'Keyboard / controller'})</option><option>Touch</option><option>Keyboard</option></select></label>
    <label>Quality<select aria-label="Quality" value={prefs.quality} onChange={e=>cmd.current('quality',e.target.value)}><option>Auto</option><option>Low</option><option>High</option></select></label>
@@ -552,13 +590,13 @@ export default function RideScreen(){
     {!mobileRide&&<button type="button" className="touch-recover" aria-label="Recover here" disabled={returnPhase!=='idle'} onClick={()=>cmd.current('reset')}>↻</button>}
     <div className="touch-pedals">{touch('brake-reverse','Brake or hold to reverse')}{touch('go','Accelerate')}</div>
    </section>}
-   {rideNotice&&<p className="ride-boundary" data-testid={showLinkNotice?'ride-link-notice':undefined} data-actionable={pose.tiles==='spawning'||showLinkNotice} role="status">{rideNotice}{pose.tiles==='spawning'&&<> <button type="button" onClick={()=>cmd.current('cancel-start')}>Cancel start</button></>}{showLinkNotice&&<><button type="button" disabled={returnPhase==='loading'} onClick={()=>openPanel('locations')}>Find another place</button>{linkNotice?.buildingUnavailable&&<Link href="/buildings">Explore buildings</Link>}<button type="button" aria-label="Dismiss link notice" onClick={()=>{setLinkNotice(null);canvas.current?.focus({preventScroll:true});}}>Dismiss</button></>}</p>}</>}
+   {rideNotice&&<p className="ride-boundary" data-testid={showLinkNotice?'ride-link-notice':undefined} data-actionable={pose.tiles==='spawning'||showLinkNotice} role="status">{rideNotice}{pose.tiles==='spawning'&&<> <button type="button" onClick={()=>cmd.current('cancel-start')}>Cancel start</button></>}{showLinkNotice&&<><button type="button" id="ride-link-place-trigger" disabled={returnPhase==='loading'} onClick={e=>openPanel('locations',e.currentTarget)}>Find another place</button>{linkNotice?.buildingUnavailable&&<Link href="/buildings">Explore buildings</Link>}<button type="button" aria-label="Dismiss link notice" onClick={()=>{setLinkNotice(null);canvas.current?.focus({preventScroll:true});}}>Dismiss</button></>}</p>}</>}
   {message&&<section className="ride-overlay" role="status"><p className="game-overline"><span className="hud-dot"/> NAMOORU-RCB / FREE RIDE</p><h2>{message.startsWith('Loading')?'The city awaits.':message}</h2>{message.startsWith('Loading')&&<div className="game-loading-track" aria-hidden="true"><span/></div>}{message.startsWith('Loading')?<><p>{message}</p><button type="button" onClick={()=>retry(a=>a+1)}>Restart loading</button></>:<><button className="primary" onClick={()=>retry(a=>a+1)}>Retry</button> <Link href={cityMode?"/play?world=central":"/explore"}>{cityMode?"Try the Central ride":"Open the atlas"}</Link></>}</section>}
-  {ready&&returnPhase!=='idle'&&<section className="ride-overlay game-pause" aria-label="Returning to ride" role="status"><p className="game-overline"><span className="hud-dot"/> FREE RIDE / RETURNING</p><h2>{returnPhase==='loading'?'Loading your ride…':'Could not load your ride.'}</h2><p>Your bike is right where you left it. {returnPhase==='loading'?'Restoring the nearby streets and scenery before driving resumes.':'Check your connection and retry.'}</p>{returnPhase==='loading'?<div className="game-loading-track" aria-hidden="true"><span/></div>:<div className="game-pause-actions"><button type="button" className="primary" disabled={pose.tiles==='spawning'} onClick={()=>cmd.current('retry-return')}>Retry return</button><button type="button" disabled={pose.tiles==='spawning'} onClick={()=>openPanel('locations')}>Choose another start</button></div>}</section>}
-  {paused&&ready&&returnPhase==='idle'&&(landmarkView?<section className="building-view-banner" aria-label="Building view"><small>BUILDING VIEW · RIDER PAUSED</small><h2>{landmarkView}</h2><button onClick={()=>cmd.current('pause')}>Back to the ride</button></section>:!(garage||mapDetails||toolsShown||locationsShown)&&<section className="ride-overlay game-pause" aria-label="Ride paused"><p className="game-overline"><span className="hud-dot"/> FREE RIDE / PAUSED</p><h2>Take a breather.</h2><p>Your bike is right where you left it.</p><button className="primary game-resume" onClick={()=>cmd.current('pause')}><RideGlyph name="play"/> Resume ride</button><div className="game-pause-actions"><button onClick={()=>openPanel('setup')}><HudIcon name="setup"/> Setup</button><button onClick={()=>openPanel('locations')}><RideGlyph name="search"/> Find a place</button></div></section>)}
+  {ready&&returnPhase!=='idle'&&<section className="ride-overlay game-pause" aria-label="Returning to ride" role="status"><p className="game-overline"><span className="hud-dot"/> FREE RIDE / RETURNING</p><h2>{returnPhase==='loading'?'Loading your ride…':'Could not load your ride.'}</h2><p>Your bike is right where you left it. {returnPhase==='loading'?'Restoring the nearby streets and scenery before driving resumes.':'Check your connection and retry.'}</p>{returnPhase==='loading'?<div className="game-loading-track" aria-hidden="true"><span/></div>:<div className="game-pause-actions"><button type="button" className="primary" disabled={pose.tiles==='spawning'} onClick={()=>cmd.current('retry-return')}>Retry return</button><button type="button" id="ride-return-place-trigger" disabled={pose.tiles==='spawning'} onClick={e=>openPanel('locations',e.currentTarget)}>Choose another start</button></div>}</section>}
+  {paused&&ready&&returnPhase==='idle'&&(landmarkView?<section className="building-view-banner" aria-label="Building view"><small>BUILDING VIEW · RIDER PAUSED</small><h2>{landmarkView}</h2><button onClick={()=>cmd.current('pause')}>Back to the ride</button></section>:!(garage||mapDetails||toolsShown||locationsShown)&&<section className="ride-overlay game-pause" aria-label="Ride paused"><p className="game-overline"><span className="hud-dot"/> FREE RIDE / PAUSED</p><h2>Take a breather.</h2><p>Your bike is right where you left it.</p><button className="primary game-resume" onClick={()=>cmd.current('pause')}><RideGlyph name="play"/> Resume ride</button><div className="game-pause-actions"><button id="ride-paused-setup-trigger" onClick={e=>openPanel('setup',e.currentTarget)}><HudIcon name="setup"/> Setup</button><button id="ride-paused-place-trigger" onClick={e=>openPanel('locations',e.currentTarget)}><RideGlyph name="search"/> Find a place</button></div></section>)}
   <footer className="ride-credit"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · ODbL · {cityMode?'Simulated traffic and pedestrians':'No live traffic'}{prefs.weather==='Live'&&localWeather&&<> · <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo estimate</a></>}</footer>
   {locationsShown&&!rotationRequired&&world&&ready&&
-   <RideLocationPicker places={world.landmarks} current={places} mobile={mobileRide} onChoose={choosePlace} onClose={closePlaces}/>}
+   <RideLocationPicker places={world.landmarks} current={places} mobile={mobileRide} onChoose={choosePlace} onClose={closeCockpitPanel}/>}
   </div>
   {accessRenewal&&<section className="ride-overlay" role="alertdialog" aria-modal="true" aria-labelledby="ride-access-heading"><h2 id="ride-access-heading">Ride access expired</h2><p>Re-enter the passcode to return to your selected start. The ride is paused and no map requests will continue.</p><a ref={renewalLink} className="primary" href={accessRenewal}>Re-enter passcode</a></section>}
   {rotationRequired&&!accessRenewal&&<section ref={rotationPrompt} className="ride-rotation-gate" role="dialog" aria-modal="true"

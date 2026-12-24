@@ -649,6 +649,164 @@ def test_bmtc_recovery(browser,base,code,require_3d):
         f.close()
 
 
+def test_cockpit_focus(browser,base,code,require_3d):
+    f=Fixture(browser,base,code)
+    try:
+        f.enter('/play?benchmark=1')
+        page=f.page
+        if not ride_ready(page,require_3d):
+            print('cockpit focus: explicit WebGL fallback (no 3D pass)',flush=True)
+            return
+        ride=page.locator('.ride')
+        canvas=page.locator('.ride-canvas')
+        setup=page.locator('#ride-setup-trigger')
+        setup_close=page.locator('#ride-setup-close')
+        details=page.locator('#ride-details-trigger')
+        details_close=page.locator('#ride-details-close')
+        menu=page.locator('#ride-menu-trigger')
+        first=page.locator('#ride-tools-first')
+        place=page.locator('#ride-place-trigger')
+        def activate(button):
+            button.focus()
+            button.press('Enter')
+        def throttle():
+            return page.evaluate("()=>window.__namooruRideBenchmark.snapshot().gauges['ride.inputThrottle']?.last")
+        def reset_meter():
+            page.evaluate('()=>window.__namooruRideBenchmark.reset()')
+        # Hold a drive key while opening a panel entirely with the keyboard.
+        canvas.focus();page.keyboard.down('w')
+        page.wait_for_function("()=>window.__namooruRideBenchmark.snapshot().gauges['ride.inputThrottle']?.last===1")
+        activate(setup)
+        expect(setup_close).to_be_focused()
+        expect(ride).to_have_attribute('data-panel-open','true')
+        expect(ride).to_have_attribute('data-paused','false')
+        page.wait_for_function("()=>window.__namooruRideBenchmark.snapshot().gauges['ride.inputThrottle']?.last===0")
+        before=page.evaluate("()=>window.__namooruRideBenchmark.snapshot().counters['ride.activeMs']??0")
+        page.wait_for_timeout(350)
+        assert page.evaluate("()=>window.__namooruRideBenchmark.snapshot().counters['ride.activeMs']??0")==before
+        # Native select keys remain with the select. Escape leaves the native
+        # control first, and only a panel Escape closes the cockpit.
+        quality=page.get_by_label('Quality',exact=True)
+        quality.focus();old=quality.input_value()
+        quality.press('ArrowDown');quality.press('Enter')
+        assert quality.input_value()!=old,'native select did not respond to keyboard'
+        page.keyboard.press('Escape')
+        expect(setup_close).to_be_visible()
+        if not setup_close.evaluate('e=>document.activeElement===e'):
+            # A native popup may consume the first Escape before it ever
+            # reaches the application. The next one leaves that editor.
+            page.keyboard.press('Escape')
+        expect(setup_close).to_be_focused()
+        reset_meter()
+        setup_close.press('Escape')
+        expect(ride).to_have_attribute('data-panel-open','false')
+        expect(setup).to_be_focused()
+        page.keyboard.down('w') # held repeat must not be reused after closing
+        page.wait_for_function("()=>window.__namooruRideBenchmark.snapshot().counters['ride.activeMs']>200")
+        assert page.evaluate("()=>window.__namooruRideBenchmark.snapshot().gauges['ride.inputThrottle'].max")==0
+        page.keyboard.up('w')
+        expect(ride).to_have_attribute('data-paused','false')
+        # Fresh keyboard driving still works.
+        canvas.focus();page.keyboard.down('w')
+        page.wait_for_function("()=>window.__namooruRideBenchmark.snapshot().gauges['ride.inputThrottle']?.last===1")
+        page.keyboard.up('w')
+        # Street details closes via Escape from a link, or via its close button.
+        activate(details);expect(details_close).to_be_focused()
+        details_close.press('Tab')
+        assert page.evaluate("()=>document.activeElement.closest('.street-details')!==null")
+        page.keyboard.press('Escape')
+        expect(details).to_be_focused()
+        activate(details);expect(details_close).to_be_focused()
+        details_close.press('Enter');expect(details).to_be_focused()
+        # The native location dialog maintains its established search entry
+        # and restores its actual trigger through the unified close path.
+        activate(place)
+        location=page.get_by_role('dialog',name='Find a place')
+        expect(location.get_by_label('Search locations')).to_be_focused()
+        page.keyboard.press('Escape')
+        expect(location).to_be_hidden();expect(place).to_be_focused()
+        # An overlay action remounts when a manually paused panel closes.
+        canvas.focus();canvas.press('Escape')
+        expect(ride).to_have_attribute('data-paused','true')
+        paused_setup=page.locator('#ride-paused-setup-trigger')
+        activate(paused_setup);expect(setup_close).to_be_focused()
+        setup_close.press('Escape');expect(paused_setup).to_be_focused()
+        expect(ride).to_have_attribute('data-paused','true')
+        activate(page.locator('.game-resume'))
+        expect(ride).to_have_attribute('data-paused','false')
+        # Desktop -> compact while Setup is open: the original toolbar is
+        # hidden. Close goes to the visible canvas rather than a hidden item.
+        activate(setup);expect(setup_close).to_be_focused()
+        page.set_viewport_size({'width':900,'height':500})
+        expect(ride).to_have_attribute('data-compact','true')
+        expect(setup_close).to_be_focused()
+        setup_close.press('Escape');expect(canvas).to_be_focused()
+        # Compact child-panel return uses the original visible menu trigger.
+        activate(menu);expect(first).to_be_focused()
+        for _ in range(3): page.keyboard.press('Tab')
+        expect(setup).to_be_focused();setup.press('Enter')
+        expect(setup_close).to_be_focused()
+        setup_close.press('Escape');expect(menu).to_be_focused()
+        activate(menu);expect(first).to_be_focused()
+        first.press('Escape');expect(menu).to_be_focused()
+        # Compact menu -> desktop removes the menu trigger and closes ownership.
+        activate(menu);expect(first).to_be_focused()
+        page.set_viewport_size({'width':1366,'height':850})
+        expect(ride).to_have_attribute('data-compact','false')
+        expect(ride).to_have_attribute('data-panel-open','false')
+        expect(canvas).to_be_focused()
+        expect(ride).to_have_attribute('data-paused','false')
+        print('cockpit focus: keyboard desktop and compact entry, native select Escape, remounted paused trigger, resize and fresh driving passed',flush=True)
+    finally:
+        f.close()
+    f=Fixture(browser,base,code,mobile=True)
+    try:
+        f.enter('/play?benchmark=1')
+        page=f.page
+        expect(page.get_by_role('button',name='Find a place')).to_be_enabled(timeout=TIMEOUT)
+        ride=page.locator('.ride')
+        menu=page.locator('#ride-menu-trigger')
+        setup=page.locator('#ride-setup-trigger')
+        setup_close=page.locator('#ride-setup-close')
+        first=page.locator('#ride-tools-first')
+        place=page.locator('#ride-place-trigger')
+        expect(ride).to_have_attribute('data-mobile-ride','true')
+        activate(menu);expect(first).to_be_focused()
+        for _ in range(3): page.keyboard.press('Tab')
+        expect(setup).to_be_focused();setup.press('Enter')
+        expect(setup_close).to_be_focused()
+        # Rotation temporarily hides cockpit UI without allowing physics;
+        # rotating back must restore focus inside the still-open panel.
+        page.set_viewport_size({'width':420,'height':900})
+        expect(ride).to_have_attribute('data-rotation-required','true')
+        expect(page.locator('.ride-rotation-gate')).to_be_focused()
+        page.set_viewport_size({'width':900,'height':420})
+        expect(ride).to_have_attribute('data-rotation-required','false')
+        expect(ride).to_have_attribute('data-panel-open','true')
+        expect(setup_close).to_be_focused()
+        setup_close.press('Escape');expect(menu).to_be_focused()
+        expect(ride).to_have_attribute('data-paused','false')
+        # The native dialog remounts on rotation; its close entry must own
+        # focus rather than a now-inert canvas.
+        activate(place)
+        location=page.get_by_role('dialog',name='Find a place')
+        close=location.get_by_role('button',name='Close location search')
+        expect(close).to_be_focused()
+        page.set_viewport_size({'width':420,'height':900})
+        expect(ride).to_have_attribute('data-rotation-required','true')
+        expect(location).to_have_count(0)
+        expect(page.locator('.ride-rotation-gate')).to_be_focused()
+        page.set_viewport_size({'width':900,'height':420})
+        expect(ride).to_have_attribute('data-rotation-required','false')
+        expect(close).to_be_focused()
+        close.press('Escape');expect(location).to_be_hidden()
+        expect(place).to_be_focused()
+        expect(ride).to_have_attribute('data-panel-open','false')
+        print('cockpit focus: keyboard mobile compact setup and location dialog rotation, visible origin restoration passed',flush=True)
+    finally:
+        f.close()
+
+
 def test_ride_modal(browser,base,code,mobile,require_3d):
     f=Fixture(browser,base,code,mobile=mobile)
     try:
@@ -1578,7 +1736,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['access-keyboard','home','city','central','west','ride-deep-links','ride-return','weather','bmtc','ride-modal','ride-modal-mobile','atlas','film','film-readiness','atlas-manifest','atlas-discover','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
+    parser.add_argument('--case', choices=['access-keyboard','home','city','central','west','ride-deep-links','ride-return','weather','bmtc','cockpit-focus','ride-modal','ride-modal-mobile','atlas','film','film-readiness','atlas-manifest','atlas-discover','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -1600,6 +1758,7 @@ def main():
             'ride-return': lambda b,u,c:test_ride_return(b,u,c,require_3d),
             'weather': lambda b,u,c:test_weather_freshness(b,u,c,require_3d),
             'bmtc': lambda b,u,c:test_bmtc_recovery(b,u,c,require_3d),
+            'cockpit-focus': lambda b,u,c:test_cockpit_focus(b,u,c,require_3d),
             'ride-modal': lambda b,u,c:test_ride_modal(b,u,c,False,require_3d),
             'ride-modal-mobile': lambda b,u,c:test_ride_modal(b,u,c,True,require_3d),
             'atlas': lambda b,u,c:test_atlas(b,u,c,False,require_3d),
