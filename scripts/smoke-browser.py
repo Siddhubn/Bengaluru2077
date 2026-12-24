@@ -164,8 +164,9 @@ def test_home(browser, base, code):
     f = Fixture(browser, base, code)
     try:
         f.enter('/')
-        assert f.page.get_by_role('heading', name='The city is your road.').is_visible()
-        assert f.page.get_by_role('link', name='Start free ride', exact=False).is_visible()
+        # A form click may return before Firefox commits the navigation.
+        expect(f.page.get_by_role('heading', name='The city is your road.')).to_be_visible(timeout=TIMEOUT)
+        expect(f.page.get_by_role('link', name='Start free ride', exact=False)).to_be_visible(timeout=TIMEOUT)
         print('home: gated landing and ride entry', flush=True)
     finally:
         f.close()
