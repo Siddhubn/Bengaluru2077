@@ -266,6 +266,36 @@ def test_ride(browser, base, code, world, require_3d):
             f.fault = None
             f.page.get_by_role('button', name='Retry', exact=True).click()
         if ride_ready(f.page, require_3d):
+            f.page.get_by_role('button',name='Street details',exact=True).click()
+            panel=f.page.get_by_role('region',name='Street infrastructure')
+            expect(panel).to_be_visible()
+            stats=panel.get_by_test_id('street-stats')
+            routes=panel.get_by_test_id('street-routes')
+            if world=='city':
+                snapshot=json.loads((ROOT/'data/ride-city/manifest.json').read_text())['stats']
+                expect(stats).to_contain_text('Base city street snapshot')
+                expect(stats).to_contain_text(f"{snapshot['signals']:,} mapped signal nodes")
+                expect(stats).to_contain_text(f"{snapshot['structuresRuns']:,} mapped road/rail structure runs")
+                assert '44 mapped signal nodes' not in stats.inner_text()
+                expect(routes).to_contain_text('selected connected motor-road flyovers and underpasses')
+                expect(routes).to_contain_text('Not every mapped grade is rideable')
+                expect(routes).to_contain_text('not live schedules')
+                expect(panel.get_by_role('heading',name='Inspect mapped structures in the city atlas')).to_be_visible()
+            else:
+                pilot=json.loads((ROOT/'public/ride'/('world.json' if world=='central' else 'world-west-stream.json')).read_text())
+                rails=sum(s['kind']=='rail' and s.get('scope')!='nearby' for s in pilot['structures'])
+                expect(stats).to_contain_text('Central pilot snapshot' if world=='central' else 'West expansion snapshot')
+                expect(stats).to_contain_text(f"{rails} mapped metro segments")
+                expect(stats).to_contain_text(f"{len(pilot['signals'])} mapped signal nodes")
+                expect(routes).to_contain_text('playable surface network')
+                expect(routes).to_contain_text('inspection, not driving')
+                expect(panel.get_by_role('heading',name='Inspect mapped structures, including beyond this pilot')).to_be_visible()
+            # Existing mapped-place and building-inspection actions are still available.
+            expect(panel.get_by_role('link',name=re.compile(r'^Richmond Circle Flyover'))).to_be_visible()
+            expect(panel.get_by_role('link',name='Explore the citywide building index',exact=False)).to_be_visible()
+            panel.get_by_role('button',name='Close street details').click()
+            expect(panel).to_be_hidden()
+            print(f'ride {world}: correct Street details snapshot scope, route coverage and atlas links',flush=True)
             print(f'ride {world}: rendered and camera control works' +
                   (' after injected fetch failure/retry' if world == 'central' else ''), flush=True)
         else:

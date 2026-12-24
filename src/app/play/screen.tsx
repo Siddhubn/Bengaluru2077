@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {createRideBenchmark,buildRideBenchmarkReport,type RideBenchmark} from '../../ride/ride-benchmark';
 import {cityRideContact} from '../../ride/city-ride-contact';
+import {streetDetailsScope,type CityStreetSnapshot,type RideWorldMode} from '../../ride/street-details-scope';
 import {createRideReturnGate,type RideReturnPhase} from '../../ride/ride-return';
 import {withRideDeadline} from '../../ride/request-deadline';
 import {checkAccessResponse,isAccessExpired,rideAccessHref} from '../../auth/client-access';
@@ -43,9 +44,8 @@ const buildingNames:Record<number,string>={52058543:'Bengaluru General Post Offi
 const buildingName=(b:{id:number;name?:string})=>buildingNames[b.id]??b.name??'Mapped building';
 const referenceExteriors=new Set([5284317,446900,52032473,52058543]);
 const buildingShowcase=[5284317,446900,3366845,52032473,52058543,372861582,373431282,1124083558];
-function StreetDetails({world,city,close,inspect}:{world:Sector;city:boolean;close:()=>void;inspect:(id:number)=>void}){
- const structures=world.structures??[], signals=world.signals??[];
- const visible=structures.filter(f=>f.scope!=='nearby');
+function StreetDetails({world,mode,snapshot,close,inspect}:{world:Sector;mode:RideWorldMode;snapshot:CityStreetSnapshot|null;close:()=>void;inspect:(id:number)=>void}){
+ const city=mode==='city',scope=streetDetailsScope(world,mode,snapshot);
  return <section className="street-details" aria-label="Street infrastructure">
   <header><h2>Street details</h2><button type="button" onClick={close} aria-label="Close street details">×</button></header>
   <p>{city?'Buildings, surface streets and signals stream around you. Traffic, people and Metro trains are simulated. The game uses mapped Purple, Green and Yellow tracks, not live arrivals. Mapped zebra crossings, footpaths and dividers render where tagged. Selected connected flyovers and underpasses are drivable with illustrative, unsurveyed grades.':'OpenStreetMap locations. Deck heights, depths and signal hardware are visual approximations, not live conditions.'}</p>
@@ -58,11 +58,12 @@ function StreetDetails({world,city,close,inspect}:{world:Sector;city:boolean;clo
    <span><i className="tunnel-dot"/>Below ground</span>
    <span><i className="signal-dot"/>Mapped signals</span>
   </div>
-  <p className="street-scope">{visible.filter(f=>f.kind==='rail').length} mapped metro segments · {signals.length} mapped signal nodes. Routes stay on the playable surface network.</p>
+  <p className="street-scope" data-testid="street-stats">{scope.statistics}</p>
+  <p className="street-scope" data-testid="street-routes">{scope.routes}</p>
   {world.coverage&&<p className="street-scope">West expansion · {world.stats.projectedGameAreaKm2} km² map window. Surface roads only. Exteriors use OpenStreetMap outlines and estimated heights where tags are missing.</p>}
   {world.scenery&&<p className="street-scope">Nearby buildings load as you ride. Routes stay available even if scenery is still loading.</p>}
   {city&&<><h3>Esteem Mall and Airport Road</h3><p><a href="/play?start=grade-369868961">Northbound flyover</a> · <a href="/play?start=grade-369845099">Southbound flyover</a> · <a href="/play?start=esteem-ground">Street below</a></p></>}
-  <h3>Inspect beyond the ride boundary</h3>
+  <h3>{scope.inspection}</h3>
   <ul>{pinnedViews.map(s=><li key={s.osm}><a href={atlasLink(s.lat,s.lon,s.osm,s.kind.includes('underpass'))} target="_blank" rel="noreferrer">{s.name} ↗</a><a className="osm-way" href={`https://www.openstreetmap.org/way/${s.osm}`} target="_blank" rel="noreferrer" aria-label={`OpenStreetMap source for ${s.name}`}>OSM</a></li>)}</ul>
   <h3>Mapped building examples</h3>
   <p><Link href="/buildings">Explore the citywide building index ↗</Link></p>
@@ -120,6 +121,7 @@ export default function RideScreen(){
  const canvas=useRef<HTMLCanvasElement>(null),map=useRef<HTMLCanvasElement>(null),cmd=useRef<Command>(()=>{}), settings=useRef(defaults),buttons=useRef(touchDriveInputs()),menu=useRef(false),mapChoice=useRef<boolean|null>(null),toolsTrigger=useRef<HTMLButtonElement>(null),capture=useRef(new Map<number,HTMLButtonElement>()),deviceRef=useRef(detectRideDevice({}));
  const benchmarkRef=useRef<RideBenchmark|null>(null);
  const [benchmarkMode,setBenchmarkMode]=useState(false),[benchmarkStatus,setBenchmarkStatus]=useState('');
+ const [citySnapshot,setCitySnapshot]=useState<CityStreetSnapshot|null>(null);
  const [attempt,retry]=useState(0),[world,setWorld]=useState<Sector|null>(null),[message,setMessage]=useState('Loading world and physics…'),[ready,setReady]=useState(false);
  const [accessRenewal,setAccessRenewal]=useState(''),renewalLink=useRef<HTMLAnchorElement>(null);
  useEffect(()=>{if(accessRenewal)renewalLink.current?.focus({preventScroll:true});},[accessRenewal]);
@@ -203,7 +205,7 @@ export default function RideScreen(){
    sessionExpired=true;cancelAnimationFrame(frame);
    try{pauseForAccess();}catch{}
    abort.abort();try{release();}catch{}
-   setReady(false);setWorld(null);setPaused(true);setReturnPhase('idle');setStartError('');setMessage('');setLocalWeather(null);
+   setReady(false);setWorld(null);setCitySnapshot(null);setPaused(true);setReturnPhase('idle');setStartError('');setMessage('');setLocalWeather(null);
    showTools(false);showLocations(false);showGarage(false);showDetails(false);menu.current=false;
    setAccessRenewal(rideAccessHref(window.location.search,reentryStart));
   }
@@ -441,12 +443,12 @@ export default function RideScreen(){
     if(benchmark)benchmark.sample('frame.cpuWork',performance.now()-benchmarkStart);
     }catch{weatherController.dispose();cancelAnimationFrame(frame);sound.setVisible(false);setReady(false);setMessage('The ride stopped unexpectedly. Reload the sector to recover.');}
    }
-   setWorld(data);setReady(true);setMessage('');setPlaces(spawn.id);
+   setWorld(data);setCitySnapshot(city?.snapshotStats??null);setReady(true);setMessage('');setPlaces(spawn.id);
    const requested=new URLSearchParams(window.location.search).get('building');
    if(requested&&buildingShowcase.includes(Number(requested))) cmd.current('building',requested);
    frame=requestAnimationFrame(loop);
   };
-  setAccessRenewal('');setWorld(null);setReady(false);setPaused(false);setReturnPhase('idle');setLandmarkView('');setCamera(0);showMap(true);setDestination('');setRoute('');setLocalWeather(null);setAudio(false);setAudioUnavailable(false);setMessage('Loading world and physics…');
+  setAccessRenewal('');setWorld(null);setCitySnapshot(null);setReady(false);setPaused(false);setReturnPhase('idle');setLandmarkView('');setCamera(0);showMap(true);setDestination('');setRoute('');setLocalWeather(null);setAudio(false);setAudioUnavailable(false);setMessage('Loading world and physics…');
   read().catch(e=>{if(!stop){if(isAccessExpired(e)){expire();return;}release();if(!sessionExpired)setMessage(e instanceof Error?e.message:'Could not start the ride.');}});
   return ()=>{stop=true;abort.abort();cancelAnimationFrame(frame);release();if(benchmark)delete window.__namooruRideBenchmark;benchmarkRef.current=null;};
  },[attempt]);
@@ -514,7 +516,7 @@ export default function RideScreen(){
     {compact&&<button onClick={closeTools} type="button">Close menu</button>}
    </div>
   </div>
-  {mapDetails&&world&&ready&&<StreetDetails world={world} city={cityMode} close={()=>openPanel(null)} inspect={id=>{openPanel(null);cmd.current('building',String(id));}}/>}
+  {mapDetails&&world&&ready&&<StreetDetails world={world} mode={cityMode?'city':west?'west':'central'} snapshot={citySnapshot} close={()=>openPanel(null)} inspect={id=>{openPanel(null);cmd.current('building',String(id));}}/>}
   {garage&&ready&&<section className="ride-setup" aria-label="Ride setup">
    <header className="game-panel-head"><div><small>RIDE CONFIGURATION</small><h2>Setup</h2></div><button type="button" onClick={()=>openPanel(null)} aria-label="Close setup">×</button></header>
    <label>Handling<select aria-label="Handling" value={prefs.handling} onChange={e=>cmd.current('handling',e.target.value)}><option value="balanced">Balanced</option><option value="arcade">Arcade</option><option value="simulation">Simulation-inspired</option><option value="assisted">Assisted</option></select></label>
