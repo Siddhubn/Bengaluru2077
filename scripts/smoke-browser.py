@@ -191,7 +191,14 @@ def test_access_keyboard(browser):
                 page.goto(entry)
                 field=page.get_by_label('Passcode',exact=True)
                 button=page.get_by_role('button',name='Enter the city')
-                assert page.evaluate('navigator.maxTouchPoints')>0
+                assert page.evaluate('navigator.userAgent')==agent
+                assert page.evaluate('innerWidth')==390 and page.evaluate('innerHeight')==844
+                # Chromium exposes emulated touch hardware. Desktop Firefox
+                # and WebKit may report no hardware even in a has_touch context;
+                # still test the real mobile-profile HTML and all input paths.
+                touch_reported=page.evaluate('navigator.maxTouchPoints')>0
+                if browser.browser_type.name=='chromium':
+                    assert touch_reported,'Chromium touch fixture not active'
                 for attr,value in [('type','password'),('inputmode','text'),('autocomplete','current-password'),('autocapitalize','none'),('maxlength','128')]:
                     expect(field).to_have_attribute(attr,value)
                 assert field.get_attribute('required') is not None
@@ -229,7 +236,7 @@ def test_access_keyboard(browser):
                         button.click()
                     assert response.value.status==303
                     expect(page.get_by_role('heading',name='The city is your road.')).to_be_visible(timeout=TIMEOUT)
-                print(f'access keyboard: {profile} touch emulation {kind} login; typing, {"browser clipboard paste" if browser.browser_type.name=="chromium" else "multi-character insertion"}, fill and invalid rejection passed',flush=True)
+                print(f'access keyboard: {profile} mobile-profile ({'touch reported' if touch_reported else 'no touch hardware reported'}) {kind} login; typing, {"browser clipboard paste" if browser.browser_type.name=="chromium" else "multi-character insertion"}, fill and invalid rejection passed',flush=True)
             finally:
                 f.close()
                 stop_server(server,log)
