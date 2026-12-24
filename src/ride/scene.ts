@@ -21,6 +21,7 @@ import {getBengaluruClock,getRideLighting} from './bengaluru-clock';
 import type {LiveWeather} from './live-weather';
 import {coveredUnderpass,gradeHits} from './grade-contact';
 import type { BikePose } from './physics';
+import {riderDataStatus,type RideWorldStatus} from './ride-return';
 import type { RideWorld, WorldPoint } from './world';
 import {createRoadIndex} from './world';
 import {civicRoof, closedRing, coversSurfaceStreet, facade, roadFinish} from './streetscape';
@@ -31,7 +32,7 @@ import {buildRideCanopy,type RideTree} from './ride-canopy';
 import {createSceneryStream,distanceToScenery,validSceneryManifest,type SceneryTile} from './scenery-stream';
 import {buildLandmarkFacade,hasLandmarkFacade,landmarkFronts,landmarkMaterial,openAssemblyPortico} from './landmark-facades';
 import {libraryExteriorDimensions} from './library-facade';
-import {boxDistance,tileBox,tileKey,type CityStream,type BuildingTile,type ContextTile} from './city-stream';
+import {boxDistance,tileBox,tileKey,COLLISION_BUILDING_MARGIN,COLLISION_DETAIL_MARGIN,LOCAL_ROAD_MARGIN,type CityStream,type BuildingTile,type ContextTile} from './city-stream';
 import {streetDetailGeometry} from './detail-geometry';
 import {speedHumpGeometry,speedHumpsInTile} from './speed-humps';
 import {createSkywalkScenery} from './skywalks';
@@ -835,6 +836,24 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   if(canvas.dataset.cityRoadTiles!==String(district.size))canvas.dataset.cityRoadTiles=String(district.size);
   canvas.dataset.citySpeedHumps=String([...district.keys()].reduce((n,id)=>n+speedHumpsInTile(id).length,0));
  }
+ // Called only after draw() has switched focus back to the rider. The
+ // normal bounded streamer restores warm tiles or fetches cold ones, and
+ // buildCity incrementally rebuilds the matching GPU geometry. Never use
+ // distant inspector meshes or counts as evidence that the ride is ready.
+ function riderWorldStatus(p:BikePose):RideWorldStatus{
+  if(!city)return 'loaded';
+  const {x,z}=p,y=p.y-.82,surface=city.citySurfaceAt(x,z,y),height=surface?.height??y;
+  const ground=!surface?.grade&&Math.abs(height)<=.48;
+  const coverage=riderDataStatus(city,p);
+  if(coverage!=='loaded')return coverage;
+  // Road/support collision meshes are built one district per frame. Wait
+  // for each collision-relevant local road rather than the first distant mesh.
+  if([...city.roads.values()].some(t=>boxDistance(x,z,t.bounds)<=LOCAL_ROAD_MARGIN&&!district.get(t.id)?.group.visible))return 'loading';
+  if(ground&&[...city.details.keys()].some(id=>boxDistance(x,z,tileBox(id,600))<=COLLISION_DETAIL_MARGIN&&!detailedTiles.get(id)?.group.visible))return 'loading';
+  if(height>-.85&&[...city.buildings.values()].some(t=>boxDistance(x,z,t.bounds)<=COLLISION_BUILDING_MARGIN&&
+   (!shellChunks.has(t.id)||shellChunks.get(t.id)!.some(c=>boxDistance(x,z,c.bounds)<=LOCAL_ROAD_MARGIN&&!c.m?.visible))))return 'loading';
+  return 'loaded';
+ }
  function cityMap(x:number,z:number){
   if(!city)return undefined;
   const r=180,local=[...city.roads.values()].filter(t=>boxDistance(x,z,t.bounds)<r+65);
@@ -1026,7 +1045,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   else renderer.render(scene,camera);
  }
  function dispose(){life?.dispose();delete canvas.dataset.cityBusData;delete canvas.dataset.cityBusBerths;skywalks?.dispose();delete canvas.dataset.citySkywalks;metroArt?.dispose();metroSpans.clear();metroTiles.clear();stationTiles.clear();roadBentTiles.clear();city?.dispose();for(const t of district.values())cleanStreet(t.group);district.clear();for(const d of detailedTiles.values())cleanStreet(d.group);detailedTiles.clear();cutTiles.clear();for(const g of waterChunks.values())cleanStreet(g);waterChunks.clear();stream?.dispose();delete canvas.dataset.sceneryTiles;obs.disconnect();infrastructure.group.removeFromParent();infrastructure.dispose();scene.traverse(o=>{if(o instanceof T.Mesh){if(o instanceof T.InstancedMesh)o.dispose();else o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])toClean.add(m);}});for(const m of toClean)m.dispose();trunkGeometry.dispose();crownGeometry.dispose();trunkMaterial.dispose();crownMaterial.dispose();rainGeo.dispose();rainMaterial.dispose();concreteMaterial.dispose();renderer.dispose();}
- return {draw,dispose,setQuality,setWeather,setLiveWeather,viewBuilding,sceneryForMap,cityMap,trafficContact:(x:number,z:number,y=0)=>life?.contact(x,z,y)??null,
+ return {draw,dispose,setQuality,setWeather,setLiveWeather,viewBuilding,sceneryForMap,cityMap,riderWorldStatus,trafficContact:(x:number,z:number,y=0)=>life?.contact(x,z,y)??null,
   flyoverContact:(x:number,z:number,y=0)=>{
    const a=Math.floor(x/600),b=Math.floor(z/600);
    // Outer portal posts can belong to the adjacent deck tile.

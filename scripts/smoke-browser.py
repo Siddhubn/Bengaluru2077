@@ -203,6 +203,99 @@ def test_ride(browser, base, code, world, require_3d):
         f.close()
 
 
+def test_ride_return(browser,base,code,require_3d):
+    # Real Whitefield to the central Vidhana Soudha inspection. In the cold
+    # case only the disposable fixture's initial local building tile is
+    # enlarged with distant, off-camera buildings to exceed the existing
+    # CPU warm-cache weight budget (without changing the production cache).
+    for cold in (False,True):
+        f=Fixture(browser,base,code)
+        requests={'tile':0,'fail':False,'delay':False}
+        try:
+            if cold:
+                def building_tile(route):
+                    requests['tile']+=1
+                    if requests['fail']:
+                        time.sleep(.7)
+                        route.fulfill(status=503,body='Disposable cold return failure')
+                        return
+                    res=route.fetch()
+                    if requests['tile']==1:
+                        payload=res.json()
+                        assert payload['id']=='14_-2'
+                        ring=[[17970,-2390],[17971,-2390],[17971,-2391],[17970,-2391],[17970,-2390]]
+                        # 20k small far-corner footprints cost >15MB in the
+                        # existing conservative retained-geometry budget.
+                        payload['buildings'] += [{'id':9000000000+i,'type':'way','h':2,'basis':'estimated','rings':[ring]} for i in range(20000)]
+                        assert len(payload['buildings'])<25000
+                        route.fulfill(response=res,json=payload)
+                    else:
+                        if requests['delay']:time.sleep(.7)
+                        route.fulfill(response=res)
+                f.context.route('**/api/buildings?tile=14_-2',building_tile)
+            f.enter('/play?start=whitefield&benchmark=1')
+            page=f.page
+            if not ride_ready(page,require_3d):
+                print('ride return: explicit WebGL fallback (no 3D pass)',flush=True)
+                return
+            canvas=page.locator('.ride-canvas')
+            ride=page.locator('.ride')
+            page.wait_for_function("""() => {
+              const d=document.querySelector('.ride-canvas').dataset;
+              return Number(d.riderX)>16000 && Number(d.cityRoadTiles)>0 && Number(d.cityBuildings)>0;
+            }""",timeout=TIMEOUT)
+            pose=lambda:canvas.evaluate("(c)=>[c.dataset.riderX,c.dataset.riderZ,c.dataset.riderHeight,c.dataset.riderHeading]")
+            page.get_by_role('button',name='Street details',exact=True).click()
+            page.get_by_role('button',name=re.compile(r'View .*Vidhana Soudha.* in the ride',re.I)).click()
+            expect(page.get_by_role('region',name='Building view')).to_be_visible()
+            before=pose()
+            page.wait_for_function("""()=> {
+              const b=window.__namooruRideBenchmark.snapshot().counters;
+              return b['street.evicted']>0&&b['buildings.evicted']>0;
+            }""",timeout=TIMEOUT)
+            assert pose()==before
+            if cold: requests['fail']=True
+            page.get_by_role('button',name='Back to the ride').click()
+            if cold:
+                page.keyboard.down('w')
+                expect(ride).to_have_attribute('data-return-phase','failed',timeout=TIMEOUT)
+                expect(ride).to_have_attribute('data-paused','true')
+                assert pose()==before,'failed re-prime changed the rider position/grade/heading'
+                assert requests['tile']>=2,'required building tile was not re-requested'
+                requests['fail']=False;requests['delay']=True
+                page.keyboard.up('w')
+                page.get_by_role('button',name='Retry return').click()
+                page.keyboard.down('w')
+            expect(ride).to_have_attribute('data-return-phase','idle',timeout=TIMEOUT)
+            expect(ride).to_have_attribute('data-paused','false')
+            page.wait_for_timeout(400)
+            after=pose()
+            assert all(abs(float(a)-float(b))<=tol for a,b,tol in zip(before,after,[.03,.03,.05,.001])),'return consumed stale throttle or altered the rider pose'
+            page.keyboard.up('w')
+            if cold:
+                assert requests['tile']>=3,'explicit retry did not fetch the cold tile'
+            else:
+                counters=page.evaluate("window.__namooruRideBenchmark.snapshot().counters")
+                assert counters.get('street.warmHits',0)>0,'warm rider street was not restored'
+            page.keyboard.down('w')
+            page.wait_for_function("()=>window.__namooruRideBenchmark.snapshot().gauges['ride.inputThrottle']?.last===1",timeout=TIMEOUT)
+            page.keyboard.up('w')
+            print('ride return: real Whitefield inspection; '+('cold tile failure, explicit retry' if cold else 'warm tile restoration')+'; position, height, heading and input preserved',flush=True)
+            if not cold:
+                # Explicit start selection from inspection must retain normal relocation.
+                page.get_by_role('button',name='Street details',exact=True).click()
+                page.get_by_role('button',name=re.compile(r'View .*Vidhana Soudha.* in the ride',re.I)).click()
+                expect(page.get_by_role('region',name='Building view')).to_be_visible()
+                page.get_by_label('Start',exact=True).select_option('egl-bmtc')
+                page.wait_for_function("()=>{const d=document.querySelector('.ride-canvas').dataset;return Math.abs(Number(d.riderX)-4880.45)<80&&Math.abs(Number(d.riderZ)-2269.99)<80}",timeout=TIMEOUT)
+                expect(ride).to_have_attribute('data-return-phase','idle',timeout=TIMEOUT)
+                expect(ride).to_have_attribute('data-paused','false')
+                print('ride return: explicit new start from inspection preserved',flush=True)
+
+        finally:
+            f.close()
+
+
 def test_weather_freshness(browser,base,code,require_3d):
     f=Fixture(browser,base,code)
     try:
@@ -1183,7 +1276,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['home','city','central','west','weather','bmtc','ride-modal','ride-modal-mobile','atlas','film','film-readiness','atlas-manifest','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
+    parser.add_argument('--case', choices=['home','city','central','west','ride-return','weather','bmtc','ride-modal','ride-modal-mobile','atlas','film','film-readiness','atlas-manifest','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-context'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -1200,6 +1293,7 @@ def main():
             'city': lambda b,u,c:test_ride(b,u,c,'city',require_3d),
             'central': lambda b,u,c:test_ride(b,u,c,'central',require_3d),
             'west': lambda b,u,c:test_ride(b,u,c,'west',require_3d),
+            'ride-return': lambda b,u,c:test_ride_return(b,u,c,require_3d),
             'weather': lambda b,u,c:test_weather_freshness(b,u,c,require_3d),
             'bmtc': lambda b,u,c:test_bmtc_recovery(b,u,c,require_3d),
             'ride-modal': lambda b,u,c:test_ride_modal(b,u,c,False,require_3d),
