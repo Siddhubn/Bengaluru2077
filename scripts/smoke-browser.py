@@ -18,7 +18,7 @@ from urllib.error import URLError
 from urllib.parse import quote, urlsplit, parse_qs
 from urllib.request import urlopen
 
-from playwright.sync_api import sync_playwright, expect, TimeoutError as BrowserTimeout
+from playwright.sync_api import sync_playwright, expect, Error as BrowserError, TimeoutError as BrowserTimeout
 
 ROOT = Path(__file__).resolve().parents[1]
 TIMEOUT = 75_000
@@ -317,6 +317,17 @@ def test_atlas_manifest(browser,base,code,require_3d):
 def test_buildings(browser, base, code, no_webgl, require_3d):
     f = Fixture(browser, base, code, no_webgl=no_webgl)
     try:
+        # Hold one initial tile while A→B→A runs in the same browser task.
+        # An obsolete abort must schedule a replacement without a Retry click.
+        held=[]
+        initial_requests=[]
+        def first_tile(route):
+            initial_requests.append(route.request.url)
+            if not held:
+                held.append(route)
+                return
+            route.fallback()
+        f.context.route(lambda raw: urlsplit(raw).path=='/api/buildings' and parse_qs(urlsplit(raw).query).get('tile')==['0_0'],first_tile)
         f.enter('/buildings')
         jump = f.page.get_by_label('Jump to an area')
         f.page.wait_for_function("""() => {
@@ -326,12 +337,33 @@ def test_buildings(browser, base, code, no_webgl, require_3d):
         flat = f.page.locator('canvas[aria-label="Interactive 2D city building map"]').is_visible()
         assert not no_webgl or flat
         assert not require_3d or no_webgl or not flat
+        deadline=time.monotonic()+TIMEOUT/1000
+        while not held and time.monotonic()<deadline:
+            f.page.wait_for_timeout(50)
+        assert held, 'Initial building tile was not requested'
+        f.page.evaluate("""() => {
+          const jump=document.querySelector('#cb-jump');
+          for(const area of ['Whitefield','City centre']){
+            jump.value=area;
+            jump.dispatchEvent(new Event('change',{bubbles:true}));
+          }
+        }""")
+        while len(initial_requests)<2 and time.monotonic()<deadline:
+            f.page.wait_for_timeout(50)
+        assert len(initial_requests)>=2, 'Returned tile was not requested again after cancellation'
+        try:
+            held[0].abort()
+        except BrowserError:
+            # The browser may already have discarded the cancelled route.
+            pass
         def drawn():
             f.page.wait_for_function("""() => {
               const status=document.querySelector('.cb-current')?.textContent || '';
               return status.includes('drawn nearby') && !status.startsWith('0 ');
             }""", timeout=TIMEOUT)
         drawn()
+        assert f.page.get_by_role('button',name='Try again').count()==0, 'Obsolete cancellation was reported as failure'
+        print(f'buildings {"2D" if flat else "3D"}: A→B→A replaced held tile without manual retry',flush=True)
         f.fault = lambda u: 503 if u.path == '/api/buildings' and 'tile=' in u.query else None
         jump.select_option(label='Whitefield')
         retry = f.page.get_by_role('button', name='Try again')

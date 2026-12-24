@@ -1,4 +1,5 @@
-import {checkAccessResponse,isAccessExpired} from '../../auth/client-access';
+import {isAccessExpired} from '../../auth/client-access';
+import {requestBuildingTile} from './tile-request';
 import * as T from 'three';
 import {buildingRoof} from '../../ride/building-volumes';
 export type Point=[number,number];
@@ -55,17 +56,19 @@ export function cityScene(canvas:HTMLCanvasElement,m:Manifest,report:(v:Status)=
    if(pending.size>=3)break;
    if(loaded.has(id)||pending.has(id)||failed.has(id))continue;
    const c=new AbortController();pending.set(id,c);
-   const timer=setTimeout(()=>c.abort(),12000);
-   fetch('/api/buildings?tile='+encodeURIComponent(id),{cache:'no-store',signal:c.signal}).then(async resp=>{
-    if(disposed||expired||c.signal.aborted)return;
-    checkAccessResponse(resp);
-    if(!resp.ok)throw Error('Tile unavailable');const d=await resp.json();
-    if(d.id!==id||!Array.isArray(d.buildings)||d.buildings.length!==index.get(id)?.count)throw Error('Invalid tile');
-    if(!disposed&&!expired&&pending.get(id)===c&&wanted.includes(id))loaded.set(id,{records:d.buildings,cursor:0,p:[],c:[],cuts:[]});
-   }).catch(error=>{if(isAccessExpired(error)){expireAccess();return;}if(!disposed&&!expired&&pending.get(id)===c&&wanted.includes(id))failed.add(id);}).finally(()=>{
-    clearTimeout(timer);
+   const current=()=>!disposed&&!expired&&!c.signal.aborted&&pending.get(id)===c&&wanted.includes(id);
+   requestBuildingTile(id,index.get(id)?.count,c.signal,12000).then(records=>{
+    if(!current())return;
+    loaded.set(id,{records,cursor:0,p:[],c:[],cuts:[]});
+   }).catch(error=>{
+    // Cancellation for a prior view is not a failure of the current view.
+    // A genuine timeout or network error leaves the parent un-aborted.
+    if(!current())return;
+    if(isAccessExpired(error)){expireAccess();return;}
+    failed.add(id);
+   }).finally(()=>{
     if(pending.get(id)===c)pending.delete(id);
-    if(!disposed){requestTiles();status();}
+    if(!disposed&&!expired){requestTiles();status();}
    });
   }status();
  }
