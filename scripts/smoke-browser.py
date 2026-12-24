@@ -84,9 +84,11 @@ def is_local_blob(raw, base):
 
 
 class Fixture:
-    def __init__(self, browser, base, code, *, no_webgl=False):
+    def __init__(self, browser, base, code, *, no_webgl=False, mobile=False):
         self.base, self.code = base, code
-        self.context = browser.new_context(viewport={'width': 1366, 'height': 850},
+        self.context = browser.new_context(viewport={'width': 900, 'height': 420} if mobile else {'width': 1366, 'height': 850},
+                                           has_touch=mobile,
+                                           user_agent='Mozilla/5.0 (Linux; Android 14; Mobile)' if mobile else None,
                                            service_workers='block', reduced_motion='reduce')
         if no_webgl:
             self.context.add_init_script("""
@@ -188,6 +190,162 @@ def test_ride(browser, base, code, world, require_3d):
                   (' after injected fetch failure/retry' if world == 'central' else ''), flush=True)
         else:
             print(f'ride {world}: WebGL unavailable; documented fallback verified (no 3D pass)', flush=True)
+    finally:
+        f.close()
+
+
+def test_ride_modal(browser,base,code,mobile,require_3d):
+    f=Fixture(browser,base,code,mobile=mobile)
+    try:
+        # No physical controller, OS install/permission prompt or push service
+        # is required. The real ride loop polls this deterministic controller
+        # and drives the real dialog controls against an isolated fixture.
+        f.context.add_init_script("""
+            const pad={connected:true,axes:[0],buttons:Array.from({length:8},()=>({value:0,pressed:false}))};
+            window.modalPad=pad;
+            Object.defineProperty(navigator,'getGamepads',{value:()=>[pad]});
+            Object.defineProperty(navigator,'serviceWorker',{value:{
+                register:async()=>({}),ready:Promise.resolve({pushManager:{getSubscription:async()=>null}})
+            }});
+            Object.defineProperty(window,'PushManager',{value:function(){}});
+            Object.defineProperty(window,'Notification',{value:{
+                permission:'default',requestPermission:()=>new Promise(resolve=>window.finishPermission=resolve)
+            }});
+            try{localStorage.setItem('namooru-install-dismissed-v1',String(Date.now()));}catch{}
+        """)
+        f.enter('/play?benchmark=1')
+        page=f.page
+        page.wait_for_function("""() => {
+            const b=document.querySelector('button[aria-label="Find a place"]');
+            return (b&&!b.disabled)||Array.from(document.querySelectorAll('.ride-overlay h2'))
+                .some(e=>e.textContent.includes('WebGL 2 is unavailable'));
+        }""")
+        if not page.get_by_role('button',name='Find a place').is_enabled():
+            assert not require_3d
+            assert page.get_by_text('WebGL 2 is unavailable.',exact=False).is_visible()
+            print('ride modal: explicit WebGL fallback (no 3D pass)',flush=True)
+            return
+        ride=page.locator('.ride')
+        trigger=page.locator('.app-install-trigger')
+        canvas=page.locator('.ride-canvas')
+        dialog=page.locator('dialog.app-install-help')
+        trigger.wait_for()
+        expect(ride).to_have_attribute('data-modal-open','false')
+        page.wait_for_function("()=>window.__namooruRideBenchmark?.snapshot().gauges['ride.speedKph']")
+        def metrics():
+            snapshot=page.evaluate('()=>window.__namooruRideBenchmark.snapshot()')
+            return (snapshot['counters'].get('ride.activeMs',0),snapshot['counters'].get('ride.distanceM',0),
+                    snapshot['gauges']['ride.speedKph']['last'])
+        def frozen():
+            expect(ride).to_have_attribute('data-modal-open','true')
+            def drawn_frames():
+                return page.evaluate("()=>window.__namooruRideBenchmark.snapshot().timings['frame.cpuWork']?.count??0")
+            # Observe at least one complete paused render before sampling
+            # (the prior driving frame used interpolated physics state).
+            page.wait_for_function("(n)=>(window.__namooruRideBenchmark.snapshot().timings['frame.cpuWork']?.count??0)>n",arg=drawn_frames())
+            before=metrics()
+            page.wait_for_timeout(500)
+            page.wait_for_function("(n)=>(window.__namooruRideBenchmark.snapshot().timings['frame.cpuWork']?.count??0)>n",arg=drawn_frames())
+            assert metrics()==before, (before,metrics())
+        def pad(value):
+            page.evaluate("(v)=>{window.modalPad.buttons[7]={value:v,pressed:v>.5}}",value)
+        def moving():
+            page.wait_for_function("""()=>{const g=window.__namooruRideBenchmark.snapshot().gauges;
+                return g['ride.speedKph'].last>3&&g['ride.inputThrottle']?.last===1}""")
+        def reset_meter():
+            page.evaluate('()=>window.__namooruRideBenchmark.reset()')
+        def neutral_after_resume():
+            page.wait_for_function("()=>window.__namooruRideBenchmark.snapshot().counters['ride.activeMs']>400")
+            assert page.evaluate("()=>window.__namooruRideBenchmark.snapshot().gauges['ride.inputThrottle'].max")==0
+
+        def close():
+            dialog.get_by_role('button',name='Done').click()
+            expect(ride).to_have_attribute('data-modal-open','false')
+            expect(trigger).to_be_focused()
+        if mobile:
+            expect(ride).to_have_attribute('data-rotation-required','false')
+            gas=page.get_by_role('button',name='Accelerate',exact=True)
+            gas.wait_for()
+            box=gas.bounding_box()
+            page.mouse.move(box['x']+box['width']/2,box['y']+box['height']/2)
+            page.mouse.down()
+            expect(gas).to_have_attribute('data-held','true')
+            moving()
+            # A second action opens the dialog while the first pointer is held.
+            trigger.evaluate('e=>e.click()')
+            frozen()
+            expect(gas).to_have_attribute('data-held','false')
+            assert gas.is_disabled()
+            page.mouse.up()
+            page.set_viewport_size({'width':420,'height':900})
+            expect(ride).to_have_attribute('data-rotation-required','true')
+            expect(dialog).to_be_hidden()
+            expect(ride).to_have_attribute('data-modal-open','false')
+            expect(page.locator('.ride-rotation-gate')).to_be_focused()
+            page.set_viewport_size({'width':900,'height':420})
+            expect(ride).to_have_attribute('data-rotation-required','false')
+            expect(canvas).to_be_focused()
+            expect(gas).to_have_attribute('data-held','false')
+            trigger.click();frozen();close()
+            print('ride modal mobile: held driving pointer clears; rotation closes dialog and restores focus',flush=True)
+            return
+        # Start moving with the controller, then open manual install help.
+        pad(1);moving();trigger.click();frozen()
+        page.keyboard.down('w');page.wait_for_timeout(100);page.keyboard.up('w')
+        reset_meter();close()
+        neutral_after_resume()
+        pad(0);page.wait_for_timeout(200)
+        page.keyboard.press('r')
+        page.wait_for_function("()=>window.__namooruRideBenchmark.snapshot().gauges['ride.speedKph'].last<.2")
+        # Re-pressing the released controller can drive normally.
+        pad(1);moving();pad(0)
+        # Simulate native install userChoice. While it is outstanding, both
+        # real physics and keyboard/controller driving must stay suspended.
+        page.evaluate("""()=>{const e=new Event('beforeinstallprompt',{cancelable:true});
+            e.prompt=async()=>{};e.userChoice=new Promise(r=>window.finishInstall=r);window.dispatchEvent(e);}""")
+        page.keyboard.down('w');moving()
+        trigger.click();assert not dialog.is_visible();frozen()
+        page.keyboard.down('w') # repeat from the held pre-modal key
+        reset_meter()
+        page.evaluate("()=>window.finishInstall({outcome:'dismissed'})")
+        expect(ride).to_have_attribute('data-modal-open','false')
+        expect(trigger).to_be_focused()
+        page.keyboard.down('w')
+        neutral_after_resume()
+        page.keyboard.up('w')
+        # A failed native prompt falls straight back to manual help without
+        # releasing ownership, and an existing user pause survives Escape.
+        page.get_by_role('button',name='Pause ride').click()
+        expect(ride).to_have_attribute('data-paused','true')
+        page.evaluate("""()=>{const e=new Event('beforeinstallprompt',{cancelable:true});
+            e.prompt=async()=>{throw Error('fixture install refused')};e.userChoice=Promise.resolve({outcome:'dismissed'});window.dispatchEvent(e);}""")
+        trigger.evaluate('e=>e.click()');expect(dialog).to_be_visible();frozen()
+        page.keyboard.press('Escape')
+        expect(ride).to_have_attribute('data-modal-open','false')
+        expect(ride).to_have_attribute('data-paused','true')
+        page.locator('.game-resume').click()
+        expect(ride).to_have_attribute('data-paused','false')
+        # Accepted native prompt switches to notification UI without a real
+        # OS install, releasing the modal owner and focusing the new trigger.
+        page.evaluate("""()=>{const e=new Event('beforeinstallprompt',{cancelable:true});
+            e.prompt=async()=>{};e.userChoice=new Promise(r=>window.finishInstall=r);window.dispatchEvent(e);}""")
+        trigger.click();frozen()
+        page.evaluate("()=>window.finishInstall({outcome:'accepted'})")
+        expect(ride).to_have_attribute('data-modal-open','false')
+        expect(trigger).to_have_attribute('aria-label','Notifications')
+        page.wait_for_function("()=>[document.querySelector('.app-install-trigger'),document.querySelector('.ride-canvas')].includes(document.activeElement)")
+        pad(1);moving();trigger.click();frozen()
+        dialog.get_by_role('button',name='Enable notifications').click()
+        page.wait_for_function("()=>typeof window.finishPermission==='function'")
+        dialog.get_by_role('button',name='Done').click()
+        # Even with the HTML dialog closed, the pending permission prompt
+        # retains ownership until the (mocked) OS decision settles.
+        frozen()
+        page.evaluate("()=>window.finishPermission('denied')")
+        expect(ride).to_have_attribute('data-modal-open','false')
+        pad(0)
+        trigger.click();frozen();close()
+        print('ride modal desktop: controller/keyboard, native install/permission, pause and repeated dialogs',flush=True)
     finally:
         f.close()
 
@@ -517,7 +675,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['home','city','central','west','atlas','film','atlas-manifest','atlas-worker','film-worker','buildings3d','buildings2d'],
+    parser.add_argument('--case', choices=['home','city','central','west','ride-modal','ride-modal-mobile','atlas','film','atlas-manifest','atlas-worker','film-worker','buildings3d','buildings2d'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -534,6 +692,8 @@ def main():
             'city': lambda b,u,c:test_ride(b,u,c,'city',require_3d),
             'central': lambda b,u,c:test_ride(b,u,c,'central',require_3d),
             'west': lambda b,u,c:test_ride(b,u,c,'west',require_3d),
+            'ride-modal': lambda b,u,c:test_ride_modal(b,u,c,False,require_3d),
+            'ride-modal-mobile': lambda b,u,c:test_ride_modal(b,u,c,True,require_3d),
             'atlas': lambda b,u,c:test_atlas(b,u,c,False,require_3d),
             'film': lambda b,u,c:test_atlas(b,u,c,True,require_3d),
             'atlas-manifest': lambda b,u,c:test_atlas_manifest(b,u,c,require_3d),

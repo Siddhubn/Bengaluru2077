@@ -50,3 +50,20 @@ export function rideNeedsRotation(device:RideDevice,width:number,height:number,o
  if(orientationType?.startsWith('landscape'))return width<=height;
  return width<=height;
 }
+
+// Clearing a drive session must also release controller ownership. Unlike
+// keyup/pointerup, gamepad state is sampled, so require a neutral sample before
+// accepting new controls after a pause, modal, blur or rotation.
+export function rideGamepadGate(){
+ let waitForRelease=false;
+ return {
+  suspend(){waitForRelease=true;},
+  read(pad:Gamepad|null|undefined){
+   if(!pad?.connected)return null;
+   if(!waitForRelease)return pad;
+   if(Math.abs(pad.axes[0]??0)<=.14&&(pad.buttons[7]?.value??0)<=.05
+    &&(pad.buttons[6]?.value??0)<=.05&&!pad.buttons[2]?.pressed)waitForRelease=false;
+   return null;
+  }
+ };
+}

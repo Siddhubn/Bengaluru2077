@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {detectRideDevice, usesTouchControls, touchDriveInputs} from './src/ride/input-device.ts';
+import {detectRideDevice, usesTouchControls, touchDriveInputs, rideGamepadGate} from './src/ride/input-device.ts';
 
 test('Android phone and desktop-site iPad prefer touch independently of orientation',()=>{
  const android=detectRideDevice({platform:'Linux armv8',userAgent:'Mozilla/5.0 (Linux; Android 14)',touchPoints:5,primaryCoarse:true,width:390,height:800,cores:4,memory:4});
@@ -28,4 +28,19 @@ test('independent pointers hold steering and throttle; cancelling one never stic
  assert.ok(touch.end(2));assert.equal(touch.has('left'),false);assert.ok(touch.has('go'));
  assert.ok(touch.start('key-brake','brake-reverse'));assert.ok(touch.has('brake-reverse'));
  assert.ok(touch.clear());assert.equal(touch.mask(),0);assert.equal(touch.end(3),false);
+});
+
+test('modal, pause and rotation release controller ownership until every driving input is neutral',()=>{
+ const gate=rideGamepadGate();
+ const pad={connected:true,axes:[0],buttons:Array.from({length:8},()=>({value:0,pressed:false}))};
+ const set=(index,value)=>{pad.buttons[index]={value,pressed:value>.5};};
+ set(7,1);assert.equal(gate.read(pad),pad);
+ gate.suspend();assert.equal(gate.read(pad),null);assert.equal(gate.read(undefined),null);
+ set(7,0);set(6,1);assert.equal(gate.read(pad),null);
+ set(6,0);set(2,1);assert.equal(gate.read(pad),null);
+ set(2,0);pad.axes[0]=.7;assert.equal(gate.read(pad),null);
+ pad.axes[0]=.04;set(7,.02);assert.equal(gate.read(pad),null); // neutral sample only arms
+ set(7,1);assert.equal(gate.read(pad),pad);
+ gate.suspend();gate.suspend();assert.equal(gate.read(pad),null);
+ set(7,0);assert.equal(gate.read(pad),null);assert.equal(gate.read(pad),pad);
 });
