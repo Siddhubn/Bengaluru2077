@@ -1,4 +1,5 @@
 import source from './ride-area-data.json';
+import busStopSource from './ride-bus-stop-labels.json';
 
 type Kind='neighbourhood'|'quarter'|'suburb'|'village'|'hamlet'|'junction';
 type AreaRow=readonly [id:number,x:number,z:number,kind:Kind,name:string];
@@ -32,6 +33,57 @@ export function createRideAreaTracker(rows:readonly AreaRow[]=places){
    }
    current=candidate;
    return candidate?.[4]??fallback;
+  },
+ };
+}
+
+type StopRow=readonly [id:string,x:number,z:number,name:string];
+const stops=busStopSource.places as unknown as readonly StopRow[];
+const stopRange=300,stopExitRange=325,stopSwitchMargin=25,stopCell=350;
+const usableStop=(row:StopRow)=>typeof row[0]==='string'&&Number.isFinite(row[1])&&Number.isFinite(row[2])&&typeof row[3]==='string'&&!!row[3].trim()&&row[3].trim()!=='Mapped bus stop'&&!/^platform\s+\d+[a-z]?$/i.test(row[3].trim());
+function indexStops(rows:readonly StopRow[]){
+ const cells=new Map<string,StopRow[]>();
+ for(const row of rows){
+  if(!usableStop(row))continue;
+  const key=Math.floor(row[1]/stopCell)+':'+Math.floor(row[2]/stopCell);
+  const cell=cells.get(key);if(cell)cell.push(row);else cells.set(key,[row]);
+ }
+ return cells;
+}
+const defaultStopIndex=indexStops(stops);
+/** Nearest named boarding point from the pinned map, not a claim about legal
+ * locality, street connectivity, transit operator or live bus availability. */
+export function createRideBusStopTracker(rows:readonly StopRow[]=stops){
+ const cells=rows===stops?defaultStopIndex:indexStops(rows);let current:StopRow|undefined;
+ return {
+  reset(){current=undefined;},
+  read(x:number,z:number,allow=true){
+   if(!allow||!Number.isFinite(x)||!Number.isFinite(z)){current=undefined;return null;}
+   const cx=Math.floor(x/stopCell),cz=Math.floor(z/stopCell);
+   let nearest:StopRow|undefined,distance=Infinity,matched:StopRow|undefined,matchedDistance=Infinity;
+   for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++)for(const row of cells.get((cx+dx)+':'+(cz+dz))??[]){
+    const d=Math.hypot(x-row[1],z-row[2]);
+    if(d<=stopRange&&(d<distance||(d===distance&&nearest&&row[0]<nearest[0]))){nearest=row;distance=d;}
+    if(current&&row[3]===current[3]&&d<=stopExitRange&&(d<matchedDistance||(d===matchedDistance&&matched&&row[0]<matched[0]))){matched=row;matchedDistance=d;}
+   }
+   // Opposing boarding points often share an exact name. Compare a new
+   // candidate against the closest point with the *current name*, not a
+   // stale platform on the other side of an intersection.
+   if(matched&&(!nearest||nearest[3]===matched[3]||distance+stopSwitchMargin>=matchedDistance)){
+    current=matched;return {name:matched[3],distance:Math.round(matchedDistance)};
+   }
+   current=nearest;
+   return current?{name:current[3],distance:Math.round(distance)}:null;
+  },
+ };
+}
+export function createRideLocationTracker(areaRows:readonly AreaRow[]=places,stopRows:readonly StopRow[]=stops){
+ const areas=createRideAreaTracker(areaRows),busStops=createRideBusStopTracker(stopRows);
+ return {
+  reset(){areas.reset();busStops.reset();},
+  read(x:number,z:number,atSurface=true){
+   const fallbackArea=areas.read(x,z),stop=busStops.read(x,z,atSurface);
+   return stop?{area:stop.name,areaSource:'bus-stop' as const,stopDistance:stop.distance}:{area:fallbackArea,areaSource:'area' as const,stopDistance:null};
   },
  };
 }

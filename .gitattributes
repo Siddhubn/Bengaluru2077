@@ -11,3 +11,4 @@ data/ride-city/manifest.json -diff linguist-generated=true
 data/ride-city/*.bin -diff linguist-generated=true
 data/ride-street-detail/manifest.json -diff linguist-generated=true
 data/ride-street-detail/*.bin -diff linguist-generated=true
+src/ride/ride-bus-stop-labels.json -diff linguist-generated=true

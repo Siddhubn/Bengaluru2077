@@ -11,7 +11,7 @@ import {checkAccessResponse,isAccessExpired,rideAccessHref} from '../../auth/cli
 import Link from 'next/link';
 import {createRideSound} from '../../ride/sound';
 import {detectRideDevice,rideNeedsRotation,usesLandscapeRide,touchDriveInputs,rideGamepadGate,usesTouchControls,type DriveAction,type RideControlMode} from '../../ride/input-device';
-import {createRideAreaTracker,rideRoadLabel} from '../../ride/ride-location-hud';
+import {createRideLocationTracker,rideRoadLabel} from '../../ride/ride-location-hud';
 import {getBengaluruClock} from '../../ride/bengaluru-clock';
 import type {LiveWeather} from '../../ride/live-weather';
 import {createRideWeatherClient,rideWeatherGrip,rideWeatherFreshness} from '../../ride/ride-weather-client';
@@ -73,8 +73,8 @@ function StreetDetails({world,mode,snapshot,close,inspect}:{world:Sector;mode:Ri
   <ul className="building-views">{buildingShowcase.flatMap(id=>world.buildings.filter(b=>b.id===id&&!b.part)).map(b=><li key={b.id}><div><a href={`https://www.openstreetmap.org/${b.sourceType??'way'}/${b.id}`} target="_blank" rel="noreferrer">{buildingName(b)} ↗</a><small>{referenceExteriors.has(b.id)?'Photo-referenced exterior':world.buildingParts?.some(p=>p.parentId===b.id)?'Mapped building parts':b.heightBasis==='Sourced'?'Tagged height':'Estimated height'}</small></div><button aria-label={`View ${buildingName(b)} in the ride`} onClick={()=>inspect(b.id)}>View</button></li>)}</ul>
  </section>;
 }
-type Display={speed:number;gear:number;rpm:number;blockedBy:RideBlockReason|null;area:string;road:string;roadKn:string;nearby:string; progress:number; tiles:string; reversing:boolean; grade:string; surface:BikeSurfaceKind;light:string;busRetrying:boolean;trafficStalled:boolean};
-const initial:Display={speed:0,gear:1,rpm:0,blockedBy:null,area:'Bengaluru',road:'',roadKn:'',nearby:'',progress:0,tiles:'loaded',reversing:false,grade:'',surface:'road',light:'',busRetrying:false,trafficStalled:false};
+type Display={speed:number;gear:number;rpm:number;blockedBy:RideBlockReason|null;area:string;areaSource:'area'|'bus-stop';stopDistance:number|null;road:string;roadKn:string;nearby:string; progress:number; tiles:string; reversing:boolean; grade:string; surface:BikeSurfaceKind;light:string;busRetrying:boolean;trafficStalled:boolean};
+const initial:Display={speed:0,gear:1,rpm:0,blockedBy:null,area:'Bengaluru',areaSource:'area',stopDistance:null,road:'',roadKn:'',nearby:'',progress:0,tiles:'loaded',reversing:false,grade:'',surface:'road',light:'',busRetrying:false,trafficStalled:false};
 // Contact is handled by physics. Announce only boundary/data conditions that
 // the rider cannot infer from a visible object or from the bike slowing.
 const boundaryLabels:Partial<Record<RideBlockReason,string>>={
@@ -266,7 +266,7 @@ export default function RideScreen(){
      {...hebbalLand.lake,sourceType:'relation',geometryBasis:'Mapped site perimeter',rings:hebbalLand.lake.rings as Point[][]}];
    }
    const geo=city??createRoadIndex(data);
-   const areaTracker=createRideAreaTracker();
+   const areaTracker=createRideLocationTracker();
    const navigatorGraph=city?null:createRideNavigator(data);
    const selection=selectLinkedStart(data.landmarks,data.defaultSpawn,params.get('start'));
    const initial=await prepareLinkedStart(selection,spot=>city?readySpawn(city,spot,abort.signal):Promise.resolve(spot),
@@ -485,7 +485,7 @@ export default function RideScreen(){
       const road=rideRoadLabel(p.rideSurface,activeDeck,activeDeck||p.rideSurface==='ground'?null:geo.nearestRoad(p.x,p.z,32));
       const dest=data.landmarks.find(s=>s.id===goal);
       const nearby=data.places?.map(place=>({place,d:Math.hypot(p.x-place.x,p.z-place.z)})).filter(x=>x.d<245).sort((a,b)=>a.d-b.d)[0]?.place;
-      setPose({speed:Math.round(p.speed*3.6),gear:p.gear,rpm:p.rpm,blockedBy:p.blockedBy,area:areaTracker.read(p.x,p.z),...road,nearby:nearby?.name??'',progress:dest?Math.hypot(dest.x-p.x,dest.z-p.z):0,tiles:loadingStart?'spawning':'loaded',reversing:p.reversing,surface:p.rideSurface,busRetrying:c.dataset.cityBusData==='retrying',trafficStalled:c.dataset.cityTrafficStalled==='true',light:clock.timeLabel+' · '+(clock.phase==='twilight'?'Twilight':clock.phase==='night'?'Night':'Daylight'),grade:activeDeck&&Math.abs(activeDeck.height)>.3?(activeDeck.height>0?'Flyover':'Underpass'):''});
+      setPose({speed:Math.round(p.speed*3.6),gear:p.gear,rpm:p.rpm,blockedBy:p.blockedBy,...areaTracker.read(p.x,p.z,!activeDeck||Math.abs(activeDeck.height)<=.3),...road,nearby:nearby?.name??'',progress:dest?Math.hypot(dest.x-p.x,dest.z-p.z):0,tiles:loadingStart?'spawning':'loaded',reversing:p.reversing,surface:p.rideSurface,busRetrying:c.dataset.cityBusData==='retrying',trafficStalled:c.dataset.cityTrafficStalled==='true',light:clock.timeLabel+' · '+(clock.phase==='twilight'?'Twilight':clock.phase==='night'?'Night':'Daylight'),grade:activeDeck&&Math.abs(activeDeck.height)>.3?(activeDeck.height>0?'Flyover':'Underpass'):''});
       if(map.current&&shown){const cityMap=render.cityMap(p.x,p.z);fill(map.current,data,p,path,cityMap?.outlines??render.sceneryForMap(p.x,p.z),cityMap);}
     }
     if(benchmark)benchmark.sample('frame.cpuWork',performance.now()-benchmarkStart);
@@ -539,7 +539,7 @@ export default function RideScreen(){
  return <div className="ride" data-input={touchControls?"touch":"keyboard"} data-device-os={device.os} data-compact={compact} data-mobile-ride={mobileRide} data-rotation-required={rotationRequired} data-panel-open={toolsShown||garage||mapDetails||locationsShown} data-modal-open={modalOpen} data-paused={paused} data-return-phase={returnPhase} data-map-open={mapShown} onPointerDown={e=>{if(!rotation.current&&e.target===canvas.current)canvas.current?.focus();}}>
   <div className="ride-live-content" inert={rotationRequired||!!accessRenewal}>
   <canvas ref={canvas} className="ride-canvas" aria-label="Interactive three-dimensional motorcycle view" tabIndex={0}/>
-  <section className="sector-tag" aria-label="Current location"><p className="hud-label"><HudIcon name="pin"/> FREE RIDE · {cityMode?'BENGALURU CITY':west?'MAJESTIC EXPANSION':'CENTRAL SECTOR'}</p><h1 data-testid="ride-area-name" title={pose.area}>{pose.area}</h1>{pose.road&&<p className="hud-road-name" data-testid="ride-road-name" title={pose.road}>{pose.road}</p>}{pose.grade&&<p className="road-nearby">{pose.grade} · estimated grade</p>}{pose.surface!=='road'&&<p className="road-nearby" data-testid="ride-surface">{pose.surface==='divider'?'Raised median · reduced grip':pose.surface==='ground'?'Open ground · reduced grip':'Footpath · reduced grip'}</p>}{pose.roadKn&&<p className="road-nearby road-kannada" lang="kn">{pose.roadKn}</p>}{pose.nearby&&<p className="road-nearby">Near {pose.nearby}</p>}<small>{environmentLabel}</small>{ready&&cityMode&&pose.busRetrying&&<span className="bmtc-data-status" role="status">Bus stops unavailable · retrying</span>}</section>
+  <section className="sector-tag" aria-label="Current location"><p className="hud-label"><HudIcon name="pin"/> FREE RIDE · {pose.areaSource==='bus-stop'?'NEAR BUS STOP':cityMode?'BENGALURU CITY':west?'MAJESTIC EXPANSION':'CENTRAL SECTOR'}</p><h1 data-testid="ride-area-name" data-area-source={pose.areaSource} title={pose.areaSource==='bus-stop'?`${pose.area} · mapped bus stop ${pose.stopDistance} m away`:pose.area}>{pose.area}</h1>{pose.road&&<p className="hud-road-name" data-testid="ride-road-name" title={pose.road}>{pose.road}</p>}{pose.grade&&<p className="road-nearby">{pose.grade} · estimated grade</p>}{pose.surface!=='road'&&<p className="road-nearby" data-testid="ride-surface">{pose.surface==='divider'?'Raised median · reduced grip':pose.surface==='ground'?'Open ground · reduced grip':'Footpath · reduced grip'}</p>}{pose.roadKn&&<p className="road-nearby road-kannada" lang="kn">{pose.roadKn}</p>}{pose.nearby&&<p className="road-nearby">Near {pose.nearby}</p>}<small>{environmentLabel}</small>{ready&&cityMode&&pose.busRetrying&&<span className="bmtc-data-status" role="status">Bus stops unavailable · retrying</span>}</section>
   <div className="ride-actions" aria-label="Ride controls">
    <button type="button" className="cockpit-search" id="ride-place-trigger" onClick={e=>locationsShown?closeCockpitPanel():openPanel('locations',e.currentTarget)}
     disabled={!ready||pose.tiles==='spawning'||returnPhase==='loading'} aria-label="Find a place" title="Find a place" aria-expanded={locationsShown} aria-haspopup="dialog">
