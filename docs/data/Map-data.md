@@ -15,14 +15,14 @@ Names and optional Kannada labels come from the source. A search camera target i
 
 1. Install the parser into a Python virtual environment: `python -m pip install osmium==4.3.1`.
 2. Download the dated Karnataka PBF from the provider above. Retain its SHA-256 for release provenance. Do not commit the raw statewide PBF.
-3. Run `python prepare-atlas.py karnataka.pbf --central bengaluru-osm.json --date YYYY-MM-DD --output data`. Use the provider's actual dated listing in place of YYYY-MM-DD.
+3. Run `python scripts/atlas/prepare-atlas.py karnataka.pbf --central bengaluru-osm.json --date YYYY-MM-DD --output data`. Use the provider's actual dated listing in place of YYYY-MM-DD.
 4. Reassemble the four vetted landmark multipolygons (requires GDAL 3 and its Python bindings; uses the same downloaded PBF):
 
        ogr2ogr --config OGR_GEOMETRY_ACCEPT_UNCLOSED_RING NO -q -f GPKG -spat 77.449 12.811 77.791 13.233 -oo INTERLEAVED_READING=YES -overwrite -nlt GEOMETRY -lco SPATIAL_INDEX=NO city.gpkg karnataka.pbf points lines multipolygons
-       /usr/bin/python3 supplement-landmarks.py city.gpkg data final-data
-       python verify-atlas.py final-data
+       /usr/bin/python3 scripts/atlas/supplement-landmarks.py city.gpkg data final-data
+       python scripts/atlas/verify-atlas.py final-data
 
-   Do not commit the intermediate GeoPackage. Only vetted relation IDs are exported. For this Pages layout, run python pack-atlas.py final-data --output . to update atlas-data.json and the compressed tile-*.json.gz files.
+   Do not commit the intermediate GeoPackage. Only vetted relation IDs are exported. For this Pages layout, run python scripts/atlas/pack-atlas.py final-data --output . to update atlas-data.json and the compressed tile-*.json.gz files.
 5. Review bounding boxes, populated geometry, source tags, search index, and map appearance before publishing.
 
 This release contains 13 detailed windows, one metropolitan overview, 171,864 unique exported geometric elements, 4,877 indexed places, and 22 featured sites. Exactly 84 entries in the place index are OSM-tagged metro station names; they are not a service roster. Before transport encoding, the map and search assets total 47,729,151 bytes; compressing the files individually with gzip level 9 totals 6,553,517 bytes. Actual HTTP transfer size depends on server encoding, cache, and what the user explores.

@@ -14,7 +14,7 @@ Updated Hebbal context: [Karnataka Economic Survey 2025–26, infrastructure cha
 
 ## Flyover merge fixes and citywide coverage audit
 
-**Updated:** [KR Puram and Ragigudda–Silk Board now have dedicated reconstructions](docs/KR-PURAM-SILK-BOARD-FLYOVERS.md).
+**Updated:** [KR Puram and Ragigudda–Silk Board now have dedicated reconstructions](../KR-PURAM-SILK-BOARD-FLYOVERS.md).
 
 Parapets now open only along the part of the edge actually occupied by a connected, same-level road branch. A projected crossing, road underneath, or Metro crossing cannot remove a guardrail. This fixes the all-or-nothing midpoint test without changing road height, traffic logic, ride permissions or lane widths.
 
