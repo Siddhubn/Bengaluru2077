@@ -1,0 +1,68 @@
+name: Publish verified v1.2.0 stable baseline
+on:
+  push:
+    branches: ["release/v1.2.0-publish"]
+    paths: [".github/workflows/publish-v1-2-0.yml"]
+permissions: {}
+jobs:
+  release:
+    if: github.repository == 'Siddhubn/namooru-RCB' && github.ref == 'refs/heads/release/v1.2.0-publish'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Publish exact verified game baseline (never overwrite)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          target=5b167829c0b79288f541dcea0fea37406ff0b05f
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$target"
+          test "$(gh api "repos/$GH_REPO/actions/runs/51824181198" --jq .head_sha)" = "$target"
+          test "$(gh api "repos/$GH_REPO/actions/runs/51824181198" --jq .conclusion)" = success
+          if gh release view v1.2.0 >/dev/null 2>&1; then
+            echo 'Release already exists; not modifying it.'
+            exit 1
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/v1.2.0" >/dev/null 2>&1; then
+            echo 'Tag already exists; not modifying it.'
+            exit 1
+          fi
+          cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
+          Second stable game baseline, before the Bengaluru locality-by-locality real-world fidelity project.
+
+          - Citywide Free Ride, Digital Twin/City Atlas, City Signal, and Buildings Explorer.
+          - Improved motorcycle visuals, original engine and horn sound synthesis, and mapped bus-stop names in the ride area HUD.
+          - Stabilized streamed maps, access recovery, PWA interactions, and automated cross-browser regression gates.
+          - Reorganized repository and project showcase; existing public URLs preserved.
+
+          Verified: 478 tests, syntax, types, production build, Chromium, WebKit, Firefox, and Vercel deployment. See [main regression run](https://github.com/Siddhubn/namooru-RCB/actions/runs/51824181198).
+
+          This is a dated map snapshot, not a live photographic replica. Real-device performance/installed reminders, production reminder storage/capacity, and source-verified underpass coverage remain tracked separately.
+
+          [Project showcase](https://siddhubn.github.io/namooru-RCB/) · [Source baseline](https://github.com/Siddhubn/namooru-RCB/commit/5b167829c0b79288f541dcea0fea37406ff0b05f)
+          NOTES
+          gh release create v1.2.0 --target "$target" --title "namooru-RCB v1.2.0: Second Stable Game" --notes-file "$RUNNER_TEMP/release-notes.md" --latest
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/v1.2.0" --jq .object.sha)" = "$target"
+  areas-label:
+    if: github.repository == 'Siddhubn/namooru-RCB' && github.ref == 'refs/heads/release/v1.2.0-publish'
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      issues: write
+    steps:
+      - name: Create the locality enhancement label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh label list --limit 100 --json name --jq '.[].name' | grep -Fxq areas; then
+            echo 'Label already exists; leaving unchanged.'
+          else
+            gh label create areas --color 1D76DB --description "Bengaluru area-by-area real-world scenery and architecture"
+          fi
