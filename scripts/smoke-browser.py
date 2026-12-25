@@ -736,7 +736,12 @@ def test_cockpit_focus(browser,base,code,require_3d):
         canvas.focus();canvas.press('Escape')
         expect(ride).to_have_attribute('data-paused','true')
         paused_setup=page.locator('#ride-paused-setup-trigger')
-        activate(paused_setup);expect(setup_close).to_be_focused()
+        # The native location close may still have a scheduled focus
+        # return. Focus the newly mounted visible Setup and ensure the
+        # old return cannot steal it before keyboard activation.
+        paused_setup.focus()
+        expect(paused_setup).to_be_focused()
+        paused_setup.press('Enter');expect(setup_close).to_be_focused()
         setup_close.press('Escape');expect(paused_setup).to_be_focused()
         expect(ride).to_have_attribute('data-paused','true')
         activate(page.locator('.game-resume'))
