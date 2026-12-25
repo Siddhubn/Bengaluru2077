@@ -35,8 +35,13 @@ def request(method, url, bearer=None, body=None, content_type="application/json"
         with opener.open(urllib.request.Request(url, data=body, headers=headers, method=method), timeout=30) as response:
             return response.status, json.loads(response.read(2_000_000))
     except urllib.error.HTTPError as error:
-        # Never print provider response bodies or secrets.
-        return error.code, {}
+        # Parse only for allowlisted diagnostic codes; callers never print
+        # provider response bodies, arbitrary messages or secret values.
+        try:
+            payload = json.loads(error.read(32_768))
+            return error.code, payload if isinstance(payload, dict) else {}
+        except (ValueError, OSError):
+            return error.code, {}
     except (OSError, ValueError):
         raise Halt("Network or invalid response; inspect the dedicated resources and rerun safely.") from None
 
@@ -44,12 +49,18 @@ def provision(account, token, secret, module, schema, call=request):
     if not re.fullmatch(r"[a-fA-F0-9]{32}", account) or not token or not re.fullmatch(r"[a-fA-F0-9]{64}", secret):
         raise Halt("Missing/invalid account ID, API token or independent 64-hex-character Worker secret.")
     base = API + "/accounts/" + account
-    def api(method, path, body=None, content_type="application/json", missing=False):
+    def api(method, path, body=None, content_type="application/json", missing=False, label=None):
         status, result = call(method, base + path, token, body, content_type)
         if missing and status == 404:
             return None
         if not (200 <= status < 300) or result.get("success") is not True:
-            raise Halt(f"Cloudflare {method} {path.split('?')[0]} failed (HTTP {status}); no plan changes attempted.")
+            errors = result.get("errors", [])
+            codes = [str(e["code"]) for e in errors if isinstance(e, dict) and type(e.get("code")) is int] if isinstance(errors, list) else []
+            # Categorize provider errors without displaying arbitrary content.
+            messages = " ".join(str(e.get("message", "")).lower() for e in errors if isinstance(e, dict)) if isinstance(errors, list) else ""
+            categories = [word for word in ("no statement", "syntax error", "not authorized", "no such table", "database not found", "invalid binding", "rate limit", "quota", "permission") if word in messages]
+            detail = ", ".join(codes + categories) or "no classified detail"
+            raise Halt(f"Cloudflare {label or method + ' ' + path.split('?')[0]} failed (HTTP {status}; {detail}); no plan changes attempted.")
         return result["result"]
 
     sub = api("GET", "/workers/subdomain")
@@ -74,24 +85,31 @@ def provision(account, token, secret, module, schema, call=request):
         if not any(b.get("type") == "d1" and b.get("name") == "REMINDERS_DB" and b.get("id") == db_id for b in bindings):
             raise Halt("Existing managed Worker does not bind to the dedicated database.")
     query_path = "/d1/database/" + db_id + "/query"
-    def query(sql):
-        results = api("POST", query_path, {"sql": sql})
-        if not isinstance(results, list) or not results or not all(r.get("success") is True for r in results):
-            raise Halt("D1 schema statement failed.")
-        return results[-1].get("results", [])
+    def query(sql, label):
+        results = api("POST", query_path, {"sql": sql, "params": []}, label=label)
+        if not isinstance(results, list) or len(results) != 1 or not all(r.get("success") is True for r in results):
+            raise Halt(f"D1 {label} failed.")
+        return results[0].get("results", [])
 
     # Never inspect subscription contents. An existing database must have
     # our marker, or be empty apart from Cloudflare's system tables.
-    tables = {r["name"] for r in query("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*'")}
+    tables = {r["name"] for r in query("SELECT name FROM sqlite_schema WHERE type='table'", "schema inventory") if not r["name"].startswith(("sqlite_", "_cf_"))}
     if tables:
-        if "reminder_meta" not in tables or query("SELECT version FROM reminder_meta WHERE id=1") != [{"version": 1}]:
+        if "reminder_meta" not in tables or query("SELECT version FROM reminder_meta WHERE id=1", "schema marker") != [{"version": 1}]:
             raise Halt("Existing database has no recognized schema marker; refusing to alter it.")
         if not tables <= {"reminder_meta", "reminder_subscriptions", "reminder_slots"}:
             raise Halt("Unexpected tables in dedicated database; refusing to alter it.")
-    # Schema is repository-owned, fixed statements with no interpolated input.
-    for statement in schema.split(";"):
-        if statement.strip():
-            query(statement)
+    # Schema is repository-owned fixed SQL (no interpolated input). Remove
+    # whole-line comments BEFORE statement splitting: the introductory
+    # comment contains a semicolon, which otherwise becomes comment-only SQL
+    # and D1 rejects it. Use the documented REST batch to avoid partial setup.
+    sql = "\n".join(line for line in schema.splitlines() if not line.lstrip().startswith("--"))
+    statements = [statement.strip() for statement in sql.split(";") if statement.strip()]
+    if not statements or not all(s.startswith(("CREATE TABLE IF NOT EXISTS ", "INSERT OR IGNORE ")) for s in statements):
+        raise Halt("Unexpected schema operation; refusing to provision.")
+    results = api("POST", query_path, {"batch": [{"sql": statement, "params": []} for statement in statements]}, label="schema initialization")
+    if not isinstance(results, list) or len(results) != len(statements) or not all(r.get("success") is True for r in results):
+        raise Halt("D1 schema initialization incomplete.")
     meta = {
         "main_module": "worker.mjs",
         "compatibility_date": "2026-12-25",
