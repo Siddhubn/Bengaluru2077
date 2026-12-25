@@ -1,5 +1,7 @@
 # namooru-RCB
 
+**[Project showcase](https://siddhubn.github.io/namooru-RCB/)** · [Public Atlas and City Signal preview](https://siddhubn.github.io/namooru-RCB/atlas/)
+
 **[Play the motorcycle simulator](https://namooru-rcb.vercel.app/play)** · [namooru-RCB home](https://namooru-rcb.vercel.app/)
 
 **[Watch City Signal live](https://namooru-rcb.vercel.app/cinematic)** · **[Open the interactive atlas](https://namooru-rcb.vercel.app/explore)**
@@ -59,7 +61,7 @@ Watch Bengaluru assemble layer by layer in a nine-chapter, 125-second film rende
 
 Open [localhost:8000](http://localhost:8000/) with WebGL 2. Drag to orbit, right-drag to pan, and scroll or pinch to zoom. Focus the map to use the arrow keys; **Ctrl/Cmd + K** opens search. Press **Escape** to stop a tour or skip the intro. If WebGL is unavailable, place search, sector comparison, source links and a film excerpt are still available.
 
-No API keys, backend, package installation or build step are required to serve the site. GitHub Pages automatically publishes the repository root from main; the public atlas is located at `/atlas/`. Existing root shared-view links are redirected to the new path.
+No API keys, backend, package installation or build step are required to serve the site. GitHub Pages publishes the repository root from main: the project showcase is at `/`, and the public atlas and film are at `/atlas/`. Existing root shared-view links are redirected to the new path; showcase anchors and ordinary tracking links stay on the showcase.
 
 ## How it works
 

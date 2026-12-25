@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "node --import tsx --test \"tests/**/*.test.mjs\"",
-    "check": "for file in atlas/*.js; do node --check \"$file\" || exit 1; done",
+    "check": "for file in atlas/*.js script.js; do node --check \"$file\" || exit 1; done",
     "predev": "node scripts/stage-atlas.mjs",
     "dev": "next dev",
     "prebuild": "node scripts/stage-atlas.mjs",
