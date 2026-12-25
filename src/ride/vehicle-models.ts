@@ -878,21 +878,21 @@ export function createPlayerMotorcycle(){
   body.bar(0x23262a,[side*.139,.105,.553],[side*.116,.121,.716],.014,8);
   body.bar(0x23262a,[side*.116,.121,.716],[side*.109,.041,.751],.012,7);
  }
- body.ellipsoid(0x262a2d,0,-.265,-.100,.350,.282,.399,14,7);
- loft(body,0x262a2d,[[-.335,.052,.025,-.505],[-.270,.126,.077,-.531],[-.025,.153,.110,-.548],[.115,.126,.061,-.531],[.174,.056,.029,-.492]],14);
+ body.ellipsoid(0x262a2d,0,-.365,-.100,.350,.300,.399,14,7);
+ loft(body,0x262a2d,[[-.365,.047,.015,-.571],[-.295,.121,.048,-.583],[-.025,.153,.065,-.590],[.116,.117,.048,-.573],[.185,.052,.025,-.548]],8);
  body.ellipsoid(0x242729,0,-.160,-.233,.245,.298,.270,12,6);
  for(let j=0;j<8;j++){
   body.box(j%2?0x3e4649:0x687276,0,-.275+j*.029,-.224,.271,.009,.232,.07);
  }
  for(const sign of [-1,1]){
-  body.add(new T.CylinderGeometry(.112,.108,.018,20).rotateZ(Math.PI/2),darkAlloy,sign*.169,-.205,-.084);
-  machined.add(new T.CylinderGeometry(.082,.077,.022,18).rotateZ(Math.PI/2),0x55595c,sign*.180,-.205,-.084);
+  body.add(new T.CylinderGeometry(.112,.108,.018,20).rotateZ(Math.PI/2),darkAlloy,sign*.169,-.360,-.084);
+  machined.add(new T.CylinderGeometry(.082,.077,.022,18).rotateZ(Math.PI/2),0x55595c,sign*.180,-.360,-.084);
   for(let j=0;j<5;j++){
    const a=j*2*Math.PI/5;
-   machined.add(new T.CylinderGeometry(.009,.009,.011,7).rotateZ(Math.PI/2),0x494f51,sign*.194,-.205+.068*Math.cos(a),-.084+.068*Math.sin(a));
+   machined.add(new T.CylinderGeometry(.009,.009,.011,7).rotateZ(Math.PI/2),0x494f51,sign*.194,-.360+.068*Math.cos(a),-.084+.068*Math.sin(a));
   }
  }
- machined.add(new T.CylinderGeometry(.078,.074,.055,14).rotateZ(Math.PI/2),allMetal,.173,-.244,-.095);
+ machined.add(new T.CylinderGeometry(.078,.074,.055,14).rotateZ(Math.PI/2),allMetal,.173,-.388,-.095);
  // Air-cooled carburetted single: compact intake bell, rubber boot and
  // metallic float-bowl near the rear of the cylinder, not a liquid radiator.
  machined.add(new T.CylinderGeometry(.036,.029,.070,10).rotateX(Math.PI/2),0x66706e,0,-.086,.105);
@@ -927,8 +927,10 @@ export function createPlayerMotorcycle(){
  disc(body,.034,.032,-.192,-.334,-.005,0x84908d,10);
  // Ribbed black heat shield and brushed bands separate the exhaust from the frame.
  body.add(new T.CylinderGeometry(.073,.065,.086,10).rotateX(Math.PI/2),0x3b4249,-.214,-.283,.561);
- body.bar(cast,[.103,-.113,-.254],[.182,-.327,-.345],.029);
- body.bar(cast,[.182,-.327,-.345],[.211,-.303,.34],.029);
+ // Exposed header curves around the cylinder and under the low crankcase,
+ // then rises into the existing right-hand upswept exhaust.
+ const header:P[]=[[.103,-.113,-.254],[.165,-.238,-.351],[.182,-.420,-.337],[.200,-.516,-.112],[.207,-.472,.192],[.211,-.303,.34]];
+ for(let i=1;i<header.length;i++)body.bar(0x424b4d,header[i-1],header[i],.029,8);
  body.bar(0x242b30,[.211,-.303,.34],[.240,-.226,.825],.059,15);
  machined.bar(0x697479,[.238,-.242,.737],[.240,-.226,.824],.060,15);
  machined.add(new T.CylinderGeometry(.046,.038,.018,16).rotateX(Math.PI/2),0x626d6f,.240,-.226,.831);
@@ -1024,6 +1026,7 @@ export function createPlayerMotorcycle(){
     fender(x,r,segment),fender(next,r,segment),fender(next,r,segment+1),fender(x,r,segment+1));
   }
  }
+ droppedArc(fork,.324,.121,.70,1.37,9,0,0,0x25292d);
  for(const [i,holder] of [front,rear].entries()){
   const wheel=new Parts(),w=i===0?.100:.130,radius=i===0?roadsterSpec.frontRadius:roadsterSpec.rearRadius;
   // Road tyre: pinched bead, flatter running surface and radiused shoulders.
@@ -1046,9 +1049,12 @@ export function createPlayerMotorcycle(){
   for(let j=0;j<5;j++){
    const a=(j*2*Math.PI/5)+.14,m=Math.sin(a),n=Math.cos(a);
    const p=(r:number,d:number,x:number):P=>[x,m*r*.88+n*d,n*r*.88-m*d];
-   wheel.panel(0x34383b,p(.05,-.016,-.007),p(.225,-.012,-.007),p(.223,.008,-.004),p(.075,.014,-.004));
-   wheel.panel(0x50575d,p(.075,.014,.009),p(.223,.008,.009),p(.225,-.012,.007),p(.05,-.016,.007));
-   wheel.bar(0x39454a,p(.05,0,0),p(.224,.005,0),.008,5);
+   for(const side of [-1,1]){
+    const inner=side*.006,outer=side*.025;
+    wheel.panel(0x34383b,p(.05,inner-.007,-.007),p(.225,outer-.005,-.007),p(.223,outer+.005,-.004),p(.075,inner+.007,-.004));
+    wheel.panel(0x50575d,p(.075,inner+.007,.009),p(.223,outer+.005,.009),p(.225,outer-.005,.007),p(.05,inner-.007,.007));
+    wheel.bar(0x39454a,p(.05,inner,0),p(.224,outer,0),.006,5);
+   }
   }
   const rotorSide=i===0?.057:.081;
   wheel.add(new T.RingGeometry(i===0?.091:.075,i===0?.138:.110,28).rotateY(Math.sign(rotorSide)*Math.PI/2),0x7b8383,rotorSide);
