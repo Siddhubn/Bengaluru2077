@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {PerspectiveCamera, OrthographicCamera, Vector3} from '../../three.module.js';
-import {createTwinCamera, encodeTwinView, readTwinView} from '../../twin-camera.js';
-import {createWeatherFeed, formatLocalTime, localSunHour, solarPosition} from '../../twin-weather.js';
+import {PerspectiveCamera, OrthographicCamera, Vector3} from '../../atlas/three.module.js';
+import {createTwinCamera, encodeTwinView, readTwinView} from '../../atlas/twin-camera.js';
+import {createWeatherFeed, formatLocalTime, localSunHour, solarPosition} from '../../atlas/twin-weather.js';
 
 function makeNav(opts={}) {
   globalThis.window ??= new EventTarget();

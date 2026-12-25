@@ -40,12 +40,12 @@ Scope is the nine authored scenes and existing Atlas coverage, not uniform high-
 
 ## Browser capture gallery
 
-These are frames from the running browser renderer, not mockups or reference-video stills. [Watch a short Vidhana Soudha excerpt](../../signal-clip.mp4), assembled from 42 successive browser captures. Its encode rate is not a measured real-time frame rate.
+These are frames from the running browser renderer, not mockups or reference-video stills. [Watch a short Vidhana Soudha excerpt](../../atlas/signal-clip.mp4), assembled from 42 successive browser captures. Its encode rate is not a measured real-time frame rate.
 
-- [Landing](../../signal-title.jpg), [Acquisition](../../signal-acquisition.jpg), [Reconstruction](../../signal-reconstruction.jpg)
-- [Whitefield](../../signal-whitefield.jpg), [MG Road](../../signal-mg-road.jpg), [Metro X-Ray](../../signal-metro-xray.jpg), [Metropolitan network](../../signal-network.jpg)
-- [Ulsoor](../../signal-ulsoor.jpg), [Vidhana Soudha](../../signal-vidhana-soudha.jpg), [Final pullback](../../signal-final-reveal.jpg)
-- [Lalbagh Glass House in the atlas](../../signal-glasshouse.jpg), [mobile chapter view](../../signal-mobile.jpg)
+- [Landing](../../atlas/signal-title.jpg), [Acquisition](../../atlas/signal-acquisition.jpg), [Reconstruction](../../atlas/signal-reconstruction.jpg)
+- [Whitefield](../../atlas/signal-whitefield.jpg), [MG Road](../../atlas/signal-mg-road.jpg), [Metro X-Ray](../../atlas/signal-metro-xray.jpg), [Metropolitan network](../../atlas/signal-network.jpg)
+- [Ulsoor](../../atlas/signal-ulsoor.jpg), [Vidhana Soudha](../../atlas/signal-vidhana-soudha.jpg), [Final pullback](../../atlas/signal-final-reveal.jpg)
+- [Lalbagh Glass House in the atlas](../../atlas/signal-glasshouse.jpg), [mobile chapter view](../../atlas/signal-mobile.jpg)
 
 ## Geometry and performance
 
@@ -72,7 +72,7 @@ Run JavaScript checks and geography, timeline, metro, landmark and canopy unit t
     npm run check
     npm test
 
-With Python Playwright and Chromium installed, serve the repository root and run:
+With Python Playwright and Chromium installed, serve the `atlas/` directory with `python3 -m http.server 8000 --directory atlas` and run:
 
     python scripts/atlas/verify-city-signal.py --url http://localhost:8000/
 

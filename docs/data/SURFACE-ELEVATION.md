@@ -15,7 +15,7 @@ With GDAL and its Python bindings, run:
 
     gdalbuildvrt -overwrite glo30.vrt glo30-12.tif glo30-13.tif
     gdal_translate -projwin 77.449 13.233 77.791 12.811 -outsize 128 160 -r average glo30.vrt terrain.tif
-    python scripts/atlas/prepare-elevation.py terrain.tif surface.json
+    python scripts/atlas/prepare-elevation.py terrain.tif atlas/surface.json
 
 The 128 × 160 grid is row-major from north-west, each value representing the center of a cell. The validated raster had 100% data and a range of 721 to 970 m.
 

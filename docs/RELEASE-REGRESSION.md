@@ -49,3 +49,7 @@ For a candidate release, record commit, OS/browser/device, hardware or software 
 | Sound and notifications | Silent by default, sound only after opt-in; permission granted/denied, reminder enable/opt-out, offline and server failure in an authorized disposable environment. Never send real notifications during smoke tests. |
 
 Performance measurements remain separate in [issue #39](https://github.com/Siddhubn/namooru-RCB/issues/39), and backend concurrency capacity in [issue #68](https://github.com/Siddhubn/namooru-RCB/issues/68). Do not infer those results from a functional test, mobile emulation or software WebGL. The [bounded local API baseline](API-CAPACITY-BASELINE.md) is preliminary evidence only; it does not establish deployment capacity.
+
+### Public GitHub Pages layout
+
+The Chromium regression job also runs `python scripts/smoke-static-pages.py` against a disposable static HTTP server using the real `/namooru-RCB/` repository prefix. It verifies old shared-view links retain the query, the relocated Atlas renders real geometry, and City Signal opens. No external provider traffic or credentials are used.

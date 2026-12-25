@@ -1,9 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {Box3,Scene} from '../../three.module.js';
-import {inverse} from '../../geo.js';
-import {addVidhanaSoudha,VIDHANA} from '../../landmark-detail.js';
-import {sampleParkCanopy,createParkCanopy} from '../../park-canopy.js';
+import {Box3,Scene} from '../../atlas/three.module.js';
+import {inverse} from '../../atlas/geo.js';
+import {addVidhanaSoudha,VIDHANA} from '../../atlas/landmark-detail.js';
+import {sampleParkCanopy,createParkCanopy} from '../../atlas/park-canopy.js';
 
 test('Vidhana Soudha is geographically anchored and its detail has a bounded height',()=>{
   const scene=new Scene(),detail=addVidhanaSoudha(scene);

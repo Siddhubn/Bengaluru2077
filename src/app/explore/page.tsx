@@ -1,4 +1,4 @@
-import {atlasFrameSrc} from '../../../atlas-access.js';
+import {atlasFrameSrc} from '../../../atlas/atlas-access.js';
 export const metadata={title:'Digital Twin Explorer'};
 export default async function Explore({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
  const q=new URLSearchParams();

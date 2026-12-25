@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getEventListeners} from 'node:events';
-import {GeometryWorkerError,workerClient} from '../../tile-store.js';
+import {GeometryWorkerError,workerClient} from '../../atlas/tile-store.js';
 
 function fixture(t){
   const previous=globalThis.Worker,workers=[];

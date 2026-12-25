@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {CHAPTERS, DURATION, chapterAt, sampleShot} from '../../signal.js';
-import {streetPath} from '../../signal-activity.js';
-import {corridorKind,prepareMetroLines} from '../../metro-signal.js';
+import {CHAPTERS, DURATION, chapterAt, sampleShot} from '../../atlas/signal.js';
+import {streetPath} from '../../atlas/signal-activity.js';
+import {corridorKind,prepareMetroLines} from '../../atlas/metro-signal.js';
 
 test('all nine chapters cover a contiguous, deterministic 125 seconds',()=>{
  assert.equal(CHAPTERS.length,9);assert.equal(CHAPTERS[0].start,0);assert.equal(CHAPTERS.at(-1).end,DURATION);

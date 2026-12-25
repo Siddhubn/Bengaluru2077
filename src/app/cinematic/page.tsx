@@ -1,4 +1,4 @@
-import {atlasFrameSrc} from '../../../atlas-access.js';
+import {atlasFrameSrc} from '../../../atlas/atlas-access.js';
 export const metadata={title:'City Signal'};
 export default async function Cinematic({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
  const q=new URLSearchParams();

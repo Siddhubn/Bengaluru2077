@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {AtlasAccessExpired,checkAtlasAccess,isAtlasAccessExpired,safeAtlasView,atlasFrameSrc,atlasAccessHref} from '../../atlas-access.js';
-import {loadTileData} from '../../tile-data.js';
-import {workerClient} from '../../tile-store.js';
+import {AtlasAccessExpired,checkAtlasAccess,isAtlasAccessExpired,safeAtlasView,atlasFrameSrc,atlasAccessHref} from '../../atlas/atlas-access.js';
+import {loadTileData} from '../../atlas/tile-data.js';
+import {workerClient} from '../../atlas/tile-store.js';
 const origin='https://fixture.invalid';
 test('401 and followed same-origin access redirects are distinct from ordinary failures',()=>{
  assert.throws(()=>checkAtlasAccess({status:401,redirected:false},origin),AtlasAccessExpired);
@@ -49,10 +49,10 @@ test('optional protected supplemental tags report expiry, but ordinary network f
  const prior=globalThis.fetch;
  try{
   globalThis.fetch=async()=>new Response(null,{status:401});
-  const expired=await import('../../osm-way-tags.js?access-test-expired');
+  const expired=await import('../../atlas/osm-way-tags.js?access-test-expired');
   await assert.rejects(expired.loadWayTags(),isAtlasAccessExpired);
   globalThis.fetch=async()=>new Response(null,{status:503});
-  const unavailable=await import('../../osm-way-tags.js?access-test-unavailable');
+  const unavailable=await import('../../atlas/osm-way-tags.js?access-test-unavailable');
   assert.equal(await unavailable.loadWayTags(),null);
  }finally{globalThis.fetch=prior;}
 });

@@ -7,7 +7,7 @@ from pathlib import Path
 
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument("generated",type=Path)
-parser.add_argument("--output",type=Path,default=Path("."))
+parser.add_argument("--output",type=Path,default=Path("atlas"))
 args=parser.parse_args()
 manifest=json.loads((args.generated/"atlas.json").read_text())
 args.output.mkdir(parents=True,exist_ok=True)

@@ -6,14 +6,14 @@
 import fs from 'node:fs';
 import {gunzipSync,gzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
-import {project, ORIGIN, polygonArea} from '../geo.js';
-import {corridor, dimensions} from '../geo-geometry.js';
-import {enrichWayTags} from '../osm-way-tags.js';
+import {project, ORIGIN, polygonArea} from '../atlas/geo.js';
+import {corridor, dimensions} from '../atlas/geo-geometry.js';
+import {enrichWayTags} from '../atlas/osm-way-tags.js';
 import {enrichRideBuildings} from './build-ride-building-details.mjs';
 
 const read=(name)=>fs.readFileSync(new URL('../'+name,import.meta.url));
-const tile=read('tile-central.json.gz');
-const supplement=read('osm-way-tags.json.gz');
+const tile=read('atlas/tile-central.json.gz');
+const supplement=read('atlas/osm-way-tags.json.gz');
 const {elements,captured,baseSnapshot,attribution,license}=JSON.parse(gunzipSync(tile));
 const tagsDoc=JSON.parse(gunzipSync(supplement));
 const {ways}=tagsDoc;

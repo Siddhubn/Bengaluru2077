@@ -15,6 +15,9 @@ p.add_argument('--mbps',type=float,default=8)
 p.add_argument('--chrome',help='Chromium executable (optional if installed with Playwright)')
 a=p.parse_args()
 root=a.checkout.resolve()
+# Accept both the current repository layout and historical standalone checkouts.
+if (root/'atlas'/'atlas-data.json').is_file():
+    root=root/'atlas'
 atlas=json.loads((root/'atlas-data.json').read_text())
 targets=[next(p for p in atlas['places'] if p['featured'] and p.get('tile')==tile and p['category']!='metro') for tile in ('whitefield','electronic-city','airport','manyata')]
 def trace(source):

@@ -66,7 +66,7 @@ def build(source, atlas, output):
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('source',type=Path,help='Pinned OsmAnd Karnataka OSM PBF')
-    p.add_argument('--atlas',type=Path,default=Path('.'),help='Published atlas tile directory')
-    p.add_argument('--output',type=Path,default=Path('osm-way-tags.json.gz'))
+    p.add_argument('--atlas',type=Path,default=Path('atlas'),help='Published atlas tile directory')
+    p.add_argument('--output',type=Path,default=Path('atlas/osm-way-tags.json.gz'))
     a = p.parse_args()
     build(a.source,a.atlas,a.output)

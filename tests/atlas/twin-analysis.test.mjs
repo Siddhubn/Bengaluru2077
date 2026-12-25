@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
-import {parseCoordinates, bearing, measurePath, measurePolygon, measurementGeoJSON, discoverNearby, discoverSnapshot, summarizeTile} from '../../twin-analysis.js';
+import {parseCoordinates, bearing, measurePath, measurePolygon, measurementGeoJSON, discoverNearby, discoverSnapshot, summarizeTile} from '../../atlas/twin-analysis.js';
 
 const point=(lat,lon)=>({lat,lon}), origin=point(12.97,77.59);
 const box=[point(12.97,77.59),point(12.97,77.591),point(12.971,77.591),point(12.971,77.59)];
@@ -41,7 +41,7 @@ test('GeoJSON uses longitude first and includes only documented derived metrics'
   assert.equal(measurementGeoJSON(box.slice(0,2)).geometry.type,'LineString');
 });
 test('live manifest searches support ranked nearest mapped places, categories and Kannada',()=>{
-  const atlas=JSON.parse(readFileSync(new URL('./atlas-data.json',repositoryFixtureUrl)));
+  const atlas=JSON.parse(readFileSync(new URL('./atlas/atlas-data.json',repositoryFixtureUrl)));
   const park=atlas.places.find(p=>p.name==='Cubbon Park');
   const [a]=discoverNearby(atlas.places,park,{category:'park',query:park.kn,radiusM:300});
   assert.equal(a.id,park.id);assert.equal(a.distanceM,0);
@@ -50,8 +50,8 @@ test('live manifest searches support ranked nearest mapped places, categories an
   assert.deepEqual(discoverNearby(atlas.places,park,{category:'metro',radiusM:1}),[]);
 });
 test('Discover distinguishes startup partial matches and no-match from full-index results',()=>{
-  const startup=JSON.parse(readFileSync(new URL('./atlas-layout.json',repositoryFixtureUrl)));
-  const full=JSON.parse(readFileSync(new URL('./atlas-data.json',repositoryFixtureUrl)));
+  const startup=JSON.parse(readFileSync(new URL('./atlas/atlas-layout.json',repositoryFixtureUrl)));
+  const full=JSON.parse(readFileSync(new URL('./atlas/atlas-data.json',repositoryFixtureUrl)));
   const center={lat:12.9716,lon:77.5946};
   const park={category:'park',radiusM:500,limit:8};
   const partial=discoverSnapshot(startup.places,center,park,'unavailable');
@@ -86,7 +86,7 @@ test('analytical sectors clip lines, subtract courtyard area, and deduplicate so
 });
 test('Central and Whitefield published sector tiles produce independent, plausible source-based totals',()=>{
   for(const name of ['central','whitefield']) {
-    const payload=JSON.parse(gunzipSync(readFileSync(new URL(`./tile-${name}.json.gz`,repositoryFixtureUrl))));
+    const payload=JSON.parse(gunzipSync(readFileSync(new URL(`./atlas/tile-${name}.json.gz`,repositoryFixtureUrl))));
     const totals=summarizeTile(payload);
     assert.ok(totals.buildingCount>100&&totals.footprintM2>1e4&&totals.roadKm>2);
     assert.equal(Object.values(totals.heights).reduce((a,b)=>a+b,0),totals.buildingCount);

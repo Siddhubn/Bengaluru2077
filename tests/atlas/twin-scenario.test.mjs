@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSketchbook,decodeScenario,validateSketch} from '../../twin-scenario.js';
+import {createSketchbook,decodeScenario,validateSketch} from '../../atlas/twin-scenario.js';
 const a={lat:12.9716,lon:77.5946},b={lat:12.973,lon:77.596},c={lat:12.9722,lon:77.5962};
 test('scenario history is isolated from source coordinates and round-trips as labelled GeoJSON',()=>{
   const s=createSketchbook(),points=[{...a},b,c];

@@ -1,6 +1,6 @@
 // Verified building parts augment, never replace, the existing mapped shells.
-import {project,polygonArea} from '../geo.js';
-import {osmMetres} from '../geo-geometry.js';
+import {project,polygonArea} from '../atlas/geo.js';
+import {osmMetres} from '../atlas/geo-geometry.js';
 const point=p=>project(p).map(n=>Math.round(n*100)/100);
 const label=v=>typeof v==='string'&&v.trim()?v.trim().normalize('NFC').slice(0,150):undefined;
 const quantity=(v,max)=>typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v.trim())&&+v>0&&+v<=max?+v:undefined;
