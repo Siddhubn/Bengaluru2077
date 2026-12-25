@@ -950,10 +950,15 @@ def test_ride_modal(browser,base,code,mobile,require_3d):
         page.evaluate("""()=>{const e=new Event('beforeinstallprompt',{cancelable:true});
             e.prompt=async()=>{};e.userChoice=new Promise(r=>window.finishInstall=r);window.dispatchEvent(e);}""")
         trigger.click();frozen()
+        pad(0);reset_meter()
         page.evaluate("()=>window.finishInstall({outcome:'accepted'})")
         expect(ride).to_have_attribute('data-modal-open','false')
         expect(trigger).to_have_attribute('aria-label','Notifications')
         page.wait_for_function("()=>[document.querySelector('.app-install-trigger'),document.querySelector('.ride-canvas')].includes(document.activeElement)")
+        # Focus may now return before the first resumed physics frame.
+        # Verify a real neutral interval so the deliberately latched
+        # controller cannot interpret a pre-resume press as fresh input.
+        neutral_after_resume()
         pad(1);moving();trigger.click();frozen()
         dialog.get_by_role('button',name='Enable notifications').click()
         page.wait_for_function("()=>typeof window.finishPermission==='function'")
