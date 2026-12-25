@@ -1,0 +1,33 @@
+name: Recover verified isolated D1 test fixtures
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/recover-reminder-d1-fixtures.yml]
+permissions:
+  contents: read
+concurrency:
+  group: provision-reminders-d1
+  cancel-in-progress: false
+jobs:
+  recover:
+    # One initial authorized recovery only. The script checks exact prior run.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == '3b4a9c51548055eb18ec0eb016c71d586d27422d')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify and remove only prior synthetic fixtures
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: python3 scripts/recover-reminder-d1-fixtures.py
+      - name: Complete the authorized isolated capacity test after verified cleanup
+        if: github.event_name == 'push' && success()
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          REMINDER_WORKER_SECRET: ${{ secrets.REMINDER_WORKER_SECRET }}
+        run: python3 scripts/check-reminder-d1-capacity.py
