@@ -1,0 +1,35 @@
+name: Provision reminder D1 (Free)
+on:
+  workflow_dispatch:
+  # One authorized initial provision when this workflow first lands on main.
+  # Subsequent deployments are manual, even if this file changes again.
+  push:
+    branches: [main]
+    paths: [.github/workflows/provision-reminders-d1.yml]
+permissions:
+  contents: read
+concurrency:
+  group: provision-reminders-d1
+  cancel-in-progress: false
+jobs:
+  provision:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == 'd50d2139e8cb8c52f7debe581e2241cc549a944f')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24.24.0'
+          cache: npm
+      - run: npm ci
+      - name: Bundle Worker without credentials
+        run: node_modules/.bin/esbuild cloudflare/reminders/worker.ts --bundle --platform=browser --format=esm --external:node:crypto --outfile="$RUNNER_TEMP/worker.mjs"
+      - name: Provision dedicated resources and verify health
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          REMINDER_WORKER_SECRET: ${{ secrets.REMINDER_WORKER_SECRET }}
+        run: python3 scripts/provision-reminders-d1.py "$RUNNER_TEMP/worker.mjs"
