@@ -649,6 +649,70 @@ def test_bmtc_recovery(browser,base,code,require_3d):
         f.close()
 
 
+def test_ride_horn(browser,base,code,require_3d):
+    # Chromium exercises real Web Audio with a disposable test-only graph probe.
+    # The probe observes parameters, not recorded audio, and stays out of prod.
+    if not require_3d:
+        print('ride horn: Chromium real audio-graph case only',flush=True)
+        return
+    f=Fixture(browser,base,code)
+    try:
+        f.context.add_init_script("""
+            const Native=window.AudioContext, links=new WeakMap(), targets=new WeakMap(), events=new WeakMap();
+            const oscillators=[], contexts=[];
+            const connect=AudioNode.prototype.connect;
+            AudioNode.prototype.connect=function(node,...rest){links.set(this,node);return connect.call(this,node,...rest);};
+            const schedule=AudioParam.prototype.setTargetAtTime;
+            AudioParam.prototype.setTargetAtTime=function(v,...rest){
+                targets.set(this,v);events.set(this,(events.get(this)||0)+1);return schedule.call(this,v,...rest);
+            };
+            window.AudioContext=class extends Native {
+                constructor(...a){super(...a);contexts.push(this);}
+                createOscillator(){const o=super.createOscillator();oscillators.push(o);return o;}
+            };
+            window.__rideHornProbe=()=>{
+                const horn=oscillators.find(o=>Math.abs(o.frequency.value-420)<.01);
+                const gain=horn&&links.get(links.get(horn))?.gain;
+                return {contexts:contexts.length,oscillators:oscillators.length,running:contexts[0]?.state==='running',
+                    horn:gain?(targets.get(gain)??gain.value):0,events:gain?(events.get(gain)??0):0};
+            };
+        """)
+        f.enter('/play?world=central')
+        page=f.page;assert ride_ready(page,True)
+        canvas=page.locator('.ride-canvas');sound=page.get_by_role('button',name='Ride sound')
+        canvas.focus();page.keyboard.press('h')
+        assert page.evaluate('window.__rideHornProbe().contexts')==0
+        sound.click();expect(sound).to_have_attribute('aria-pressed','true')
+        page.wait_for_function('window.__rideHornProbe().running')
+        canvas.focus()
+        def horn(value):
+            page.wait_for_function('(value)=>Math.abs(window.__rideHornProbe().horn-value)<.0001',arg=value,timeout=TIMEOUT)
+        horn(0);page.keyboard.down('h');horn(.19)
+        count=page.evaluate('window.__rideHornProbe().events');osc=page.evaluate('window.__rideHornProbe().oscillators')
+        page.keyboard.down('h')  # real key repeat: no new voice or repeated ramp
+        assert page.evaluate('window.__rideHornProbe().events')==count
+        assert page.evaluate('window.__rideHornProbe().oscillators')==osc
+        page.keyboard.up('h');horn(0)
+        page.keyboard.down('h');horn(.19);page.keyboard.press('Escape');horn(0)
+        expect(page.locator('.ride')).to_have_attribute('data-paused','true')
+        page.keyboard.press('Escape');expect(page.locator('.ride')).to_have_attribute('data-paused','false');horn(0)
+        page.keyboard.up('h')
+        canvas.focus();page.keyboard.down('h');horn(.19)
+        page.get_by_role('button',name='Setup').click();horn(0);page.keyboard.up('h')
+        page.get_by_label('Controls',exact=True).focus();page.keyboard.press('h');horn(0)
+        page.get_by_role('button',name='Close setup').click()
+        canvas.focus();page.keyboard.down('h');horn(.19)
+        page.evaluate("window.dispatchEvent(new Event('blur'))");horn(0);page.keyboard.up('h')
+        canvas.focus();page.keyboard.down('h');horn(.19)
+        sound.click();expect(sound).to_have_attribute('aria-pressed','false');horn(0);page.keyboard.up('h')
+        canvas.focus();page.keyboard.press('h');horn(0)
+        assert page.evaluate('window.__rideHornProbe().contexts')==1
+        assert not f.errors,f.errors
+        print('ride horn: actual Web Audio opt-in, H hold/release, repeat, pause, panel, blur and mute',flush=True)
+    finally:
+        f.close()
+
+
 def test_cockpit_focus(browser,base,code,require_3d):
     f=Fixture(browser,base,code)
     try:
@@ -1930,7 +1994,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['access-keyboard','home','city','central','west','ride-deep-links','ride-return','weather','bmtc','cockpit-focus','ride-modal','ride-modal-mobile','reminder-capacity','atlas','film','film-readiness','atlas-manifest','atlas-discover','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-deadline','buildings-context'],
+    parser.add_argument('--case', choices=['access-keyboard','home','city','central','west','ride-deep-links','ride-return','weather','bmtc','ride-horn','cockpit-focus','ride-modal','ride-modal-mobile','reminder-capacity','atlas','film','film-readiness','atlas-manifest','atlas-discover','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-deadline','buildings-context'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -1952,6 +2016,7 @@ def main():
             'ride-return': lambda b,u,c:test_ride_return(b,u,c,require_3d),
             'weather': lambda b,u,c:test_weather_freshness(b,u,c,require_3d),
             'bmtc': lambda b,u,c:test_bmtc_recovery(b,u,c,require_3d),
+            'ride-horn': lambda b,u,c:test_ride_horn(b,u,c,require_3d),
             'cockpit-focus': lambda b,u,c:test_cockpit_focus(b,u,c,require_3d),
             'ride-modal': lambda b,u,c:test_ride_modal(b,u,c,False,require_3d),
             'ride-modal-mobile': lambda b,u,c:test_ride_modal(b,u,c,True,require_3d),
