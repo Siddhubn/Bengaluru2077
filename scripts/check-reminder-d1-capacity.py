@@ -134,7 +134,11 @@ def verify(account, token, secret, call=p.request, clock=time.time, parallel=Non
         return [r.get("results",[]) for r in response]
     def counts():
         rows=sql([("SELECT (SELECT count(*) FROM reminder_subscriptions) AS subscriptions,(SELECT count(*) FROM reminder_slots) AS slots",[])], "aggregate empty-state/count check")[0]
-        return rows[0]["subscriptions"],rows[0]["slots"]
+        def count(value):
+            if type(value) is int and value>=0:return value
+            if isinstance(value,str) and re.fullmatch(r"[0-9]{1,16}",value):return int(value)
+            raise Halt("Unrecognized count response; no synthetic writes attempted.")
+        return count(rows[0]["subscriptions"]),count(rows[0]["slots"])
     if counts() != (0,0):
         raise Halt("Dedicated registry or claim counters are not empty; no synthetic writes attempted.")
     print("Dedicated registry and counters verified empty; no prior fixtures remain.")
