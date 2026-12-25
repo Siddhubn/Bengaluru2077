@@ -34,7 +34,7 @@ class Fixture:
             if url.endswith("/scripts/"+v.p.NAME+"/subdomain"):return ok({"enabled":True})
             if url.endswith("/query"):
                 out=[]
-                for q in body["batch"]:
+                for q in body.get("batch",[body]):
                     assert len(q["params"])<=100
                     if q["sql"].startswith("INSERT INTO reminder_subscriptions"):
                         self.seeded=True
@@ -90,6 +90,20 @@ class Test(unittest.TestCase):
             with self.assertRaises(v.Halt):self.run_fixture(f)
             self.assertEqual(len(f.calls),1)
             self.assertFalse(f.seeded)
+    def test_preflight_error_is_classified_without_leaking_credentials(self):
+        f=Fixture()
+        def bad(method,url,bearer,body=None,content_type="application/json"):
+            if url.endswith("/query"):
+                self.assertIn("sql",body)
+                return 400,{"errors":[{"code":7500,"message":"syntax error "+SECRET+" "+TOKEN}]}
+            return f(method,url,bearer,body,content_type)
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(v.Halt) as raised:
+            v.verify(ACCOUNT,TOKEN,SECRET,call=bad,clock=lambda:NOW)
+        self.assertIn("aggregate empty-state/count check",str(raised.exception))
+        self.assertIn("7500",str(raised.exception))
+        self.assertNotIn(SECRET,str(raised.exception))
+        self.assertNotIn(TOKEN,str(raised.exception))
+        self.assertFalse(f.seeded)
     def test_nonempty_never_seed_or_delete(self):
         f=Fixture(occupied=True)
         with self.assertRaises(v.Halt):self.run_fixture(f)

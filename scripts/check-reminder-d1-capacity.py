@@ -81,7 +81,7 @@ def verify(account, token, secret, call=p.request, clock=time.time, parallel=Non
     worker_lock=threading.Lock()
     direct_read=direct_write=0
     cleaning=False
-    def api(method,path,body=None):
+    def api(method,path,body=None,label=None):
         nonlocal calls
         calls+=1
         # Reserve four calls for exact cleanup and its verification.
@@ -89,7 +89,12 @@ def verify(account, token, secret, call=p.request, clock=time.time, parallel=Non
             raise Halt("REST request budget exhausted. Do not activate backend.")
         status,response=call(method,base+path,token,body)
         if status != 200 or response.get("success") is not True:
-            raise Halt(f"Dedicated Cloudflare API request failed (HTTP {status}).")
+            errors=response.get("errors",[])
+            codes=[str(e["code"]) for e in errors if isinstance(e,dict) and type(e.get("code")) is int] if isinstance(errors,list) else []
+            message=" ".join(str(e.get("message","")).lower() for e in errors if isinstance(e,dict)) if isinstance(errors,list) else ""
+            categories=[word for word in ("no statement","syntax error","not authorized","no such table","database not found","invalid binding","rate limit","quota","permission","too many","invalid query","invalid parameter","not found") if word in message]
+            detail=", ".join(codes+categories) or "no classified detail"
+            raise Halt(f"Dedicated Cloudflare {label or method + ' ' + path.split('?')[0]} failed (HTTP {status}; {detail}).")
         return response["result"]
     databases=api("GET","/d1/database?name="+p.NAME)
     match=[d for d in databases if d.get("name")==p.NAME]
@@ -105,11 +110,16 @@ def verify(account, token, secret, call=p.request, clock=time.time, parallel=Non
     route=api("GET","/workers/scripts/"+p.NAME+"/subdomain")
     if route.get("enabled") is not True:
         raise Halt("Worker route unavailable.")
-    def sql(batch):
+    print("Dedicated database ownership and Worker route verified.")
+    def sql(batch,label):
         nonlocal direct_read,direct_write
-        response=api("POST","/d1/database/"+db_id+"/query",{"batch":[{"sql":statement,"params":params} for statement,params in batch]})
+        statements=[{"sql":statement,"params":params} for statement,params in batch]
+        # Use the documented singleton query shape for individual read or
+        # cleanup statements; batch shape only for multi-statement seeding.
+        body=statements[0] if len(statements)==1 else {"batch":statements}
+        response=api("POST","/d1/database/"+db_id+"/query",body,label=label)
         if len(response)!=len(batch) or not all(r.get("success") is True for r in response):
-            raise Halt("Dedicated D1 synthetic SQL batch failed.")
+            raise Halt(f"Dedicated D1 {label} failed.")
         for r in response:
             metrics=r.get("meta",{})
             # Actual direct REST row usage, Worker reads separately bounded
@@ -123,15 +133,19 @@ def verify(account, token, secret, call=p.request, clock=time.time, parallel=Non
             raise Halt("Direct D1 test-row budget reached; cleanup will run.")
         return [r.get("results",[]) for r in response]
     def counts():
-        a,b=sql([("SELECT count(*) AS n FROM reminder_subscriptions",[]),("SELECT count(*) AS n FROM reminder_slots",[])])
-        return a[0]["n"],b[0]["n"]
+        rows=sql([("SELECT (SELECT count(*) FROM reminder_subscriptions) AS subscriptions,(SELECT count(*) FROM reminder_slots) AS slots",[])], "aggregate empty-state/count check")[0]
+        return rows[0]["subscriptions"],rows[0]["slots"]
     if counts() != (0,0):
         raise Halt("Dedicated registry or claim counters are not empty; no synthetic writes attempted.")
+    print("Dedicated registry and counters verified empty; no prior fixtures remain.")
     begun=clock()
     utc_day=int(begun//86400)
     if begun%86400> 86400-600:
         raise Halt("Too close to UTC quota rollover; no test writes attempted.")
-    prefix="https://fcm.googleapis.com/fcm/send/rcb-test-"+uuid.uuid4().hex+"-"
+    run_id,attempt=os.environ.get("GITHUB_RUN_ID",""),os.environ.get("GITHUB_RUN_ATTEMPT","")
+    marker=(run_id+"-"+attempt) if re.fullmatch(r"[0-9]{1,20}",run_id) and re.fullmatch(r"[0-9]{1,8}",attempt) else uuid.uuid4().hex
+    prefix="https://fcm.googleapis.com/fcm/send/rcb-test-"+marker+"-"
+    print("Starting synthetic-only validation with fixture marker "+marker+".")
     synthetic={id_for(fixture(prefix,i)):fixture(prefix,i) for i in range(1001)}
     accepted=set(synthetic.keys())  # including the two competing final entries
     def worker(body):
@@ -147,7 +161,7 @@ def verify(account, token, secret, call=p.request, clock=time.time, parallel=Non
     def change(action,sub):
         return worker({"op":"change","action":action,"subscription":sub})
     def count_nonfixture():
-        result=sql([("SELECT count(*) AS n FROM reminder_subscriptions WHERE endpoint NOT LIKE ?",[prefix+"%"])])
+        result=sql([("SELECT count(*) AS n FROM reminder_subscriptions WHERE endpoint NOT LIKE ?",[prefix+"%"])],"non-fixture aggregate check")
         return result[0][0]["n"]
     seeded=False
     result=None
@@ -162,7 +176,8 @@ def verify(account, token, secret, call=p.request, clock=time.time, parallel=Non
                 params.extend([id_for(sub),sub["endpoint"],sub["keys"]["p256dh"],sub["keys"]["auth"],old,old])
             values.append(("INSERT INTO reminder_subscriptions(id,endpoint,p256dh,auth,consent_at,last_visit) VALUES "+",".join(["(?,?,?,?,?,?)"]*len(group)),params))
         for i in range(0,len(values),20):
-            sql(values[i:i+20])
+            sql(values[i:i+20], "synthetic seed batch")
+        print("Synthetic prefill completed; verifying exactly 999 rows.")
         if counts() != (999,0):
             raise Halt("Synthetic prefill did not produce exactly 999 entries.")
         # Only two concurrent requests, not a production traffic load.
@@ -175,7 +190,7 @@ def verify(account, token, secret, call=p.request, clock=time.time, parallel=Non
         if sum(r.get("active") is True for r in changes)!=1 or sum(r.get("capacity") is True and r.get("active") is False for r in changes)!=1 or counts()!=(1000,0):
             raise Halt("Final-slot contention did not enforce 1,000 capacity.")
         # Backdate ONLY these fixtures; no live consent timestamps exist.
-        sql([("UPDATE reminder_subscriptions SET last_visit=?,consent_at=? WHERE endpoint LIKE ?",[old,old,prefix+"%"])])
+        sql([("UPDATE reminder_subscriptions SET last_visit=?,consent_at=? WHERE endpoint LIKE ?",[old,old,prefix+"%"])],"synthetic timestamp setup")
         seen=set()
         for slot in range(5):
             if count_nonfixture()!=0:
@@ -207,12 +222,12 @@ def verify(account, token, secret, call=p.request, clock=time.time, parallel=Non
             cleaning=True
             # Remove only our known synthetic namespace. Never delete an
             # unexpected subscription or an unrelated real daily budget.
-            sql([("DELETE FROM reminder_subscriptions WHERE endpoint LIKE ?",[prefix+"%"])])
+            sql([("DELETE FROM reminder_subscriptions WHERE endpoint LIKE ?",[prefix+"%"])],"exact fixture cleanup")
             if count_nonfixture()!=0:
                 raise Halt("Non-fixture subscription appeared. Test fixtures removed; counters preserved. Do not activate.")
             if int(clock()//86400)!=utc_day:
                 raise Halt("UTC day changed during test. Fixture subscriptions removed; slot cleanup requires review.")
-            sql([("DELETE FROM reminder_slots WHERE day=? AND slot BETWEEN 0 AND 4",[str(utc_day)])])
+            sql([("DELETE FROM reminder_slots WHERE day=? AND slot BETWEEN 0 AND 4",[str(utc_day)])],"isolated slot cleanup")
             if counts()!=(0,0):
                 raise Halt("Isolated cleanup not verified. Do not activate backend.")
             print("Synthetic cleanup verified: 0 subscriptions, 0 slot counters.")
