@@ -1,0 +1,34 @@
+name: Verify isolated D1 reminder capacity
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_unactivated:
+        description: Confirm this is the empty, unactivated dedicated backend and the test is authorized
+        required: true
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: [.github/workflows/verify-reminder-d1.yml]
+permissions:
+  contents: read
+concurrency:
+  group: provision-reminders-d1
+  cancel-in-progress: false
+jobs:
+  verify:
+    # One explicitly authorized test upon initial reviewed merge only.
+    # Future manual runs still fail closed on nonempty registry or unknown quota.
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.confirm_unactivated) || github.event.before == 'dce02b4831e25060e7a211f377fdad0348187993')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify quota and isolated capacity; never send push notifications
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          REMINDER_WORKER_SECRET: ${{ secrets.REMINDER_WORKER_SECRET }}
+        run: python3 scripts/check-reminder-d1-capacity.py
