@@ -9,6 +9,7 @@ import contextlib
 from datetime import datetime, timezone
 import hashlib
 import http.client
+import hmac
 import json
 import math
 import os
@@ -61,7 +62,8 @@ def assert_private(result):
     assert 'no-store' in header(result,'Cache-Control').lower(),f"missing no-store on {result['status']}"
 
 @contextlib.contextmanager
-def server(mode):
+def server(mode,session_count=0):
+    assert 0<=session_count<=125
     with socket.socket() as sock:
         sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     code=secrets.token_hex(18);salt=secrets.token_bytes(24)
@@ -69,8 +71,9 @@ def server(mode):
     # Whitelist ordinary process settings; don't inherit credentials, cloud
     # integration tokens, provider proxies, or user-defined NODE_OPTIONS.
     env={k:os.environ[k] for k in ('PATH','HOME','LANG','LC_ALL','LC_CTYPE','TZ','TMPDIR') if k in os.environ}
+    signing_key=secrets.token_bytes(32)
     env.update(RIDE_ACCESS_REQUIRED='1',RIDE_ACCESS_VERIFIER=f'{b64(salt)}.{b64(verifier)}',
-        RIDE_ACCESS_SIGNING_KEY=b64(secrets.token_bytes(32)),NODE_ENV='production',NEXT_TELEMETRY_DISABLED='1',
+        RIDE_ACCESS_SIGNING_KEY=b64(signing_key),NODE_ENV='production',NEXT_TELEMETRY_DISABLED='1',
         NODE_OPTIONS=f'--import={FIXTURE.as_uri()}',NAMOORU_API_FIXTURE_PORT=str(port),NAMOORU_API_FIXTURE_MODE=mode)
     with tempfile.TemporaryFile() as log:
         proc=subprocess.Popen(['node','node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port',str(port)],
@@ -82,9 +85,19 @@ def server(mode):
                     if request(port,'/access')['status']==200:break
                 except (OSError,http.client.HTTPException):time.sleep(.1)
             else:raise RuntimeError('Local fixture failed to start')
-            # No bypass: each session enters with a unique fresh signed
-            # cookie issued by the genuine passcode handler. Never print it.
-            yield port,code,proc,log
+            # Disposable fixture mode only. No production keys or tokens.
+            # The default baseline uses genuine passcode-issued cookies.
+            if session_count:
+                # Prior-authenticated fixture sessions. The server still
+                # validates unique signed cookies using its ephemeral key;
+                # do not alter the real passcode rate limiter or WAF.
+                sessions=[]
+                for _ in range(session_count):
+                    payload=f'{int(time.time())+3600}.'+b64(secrets.token_bytes(18))
+                    mac=hmac.digest(signing_key,b'namooru-rcb:access:v1\0'+payload.encode(),'sha256')
+                    sessions.append('namooru_access_local='+payload+'.'+b64(mac))
+                yield port,code,proc,log,sessions
+            else:yield port,code,proc,log
         finally:
             proc.terminate()
             try:proc.wait(timeout=5)
@@ -116,8 +129,8 @@ def proc_tree(pid):
         ids=new
     return sum(rows[i][1] for i in ids),sum(rows[i][2] for i in ids)
 
-def run_batch(port,pid,items):
-    assert 0<len(items)<=32
+def run_batch(port,pid,items,*,workers=28,retain_body=True,measure_transport_errors=False):
+    assert 0<len(items)<=1000 and 1<=workers<=125
     lock=threading.Lock();active=peak=0
     samples=[];done=threading.Event()
     before=proc_tree(pid)
@@ -132,7 +145,11 @@ def run_batch(port,pid,items):
         kind,path,cookie=item
         with lock:active+=1;peak=max(peak,active)
         try:
-            result=request(port,path,cookie=cookie)
+            started=time.perf_counter()
+            try:result=request(port,path,cookie=cookie)
+            except (OSError,http.client.HTTPException) as error:
+                if not measure_transport_errors:raise
+                return {'kind':kind,'status':0,'ms':(time.perf_counter()-started)*1000,'bytes':0,'error':type(error).__name__}
             assert_private(result)
             result['kind']=kind
             if result['status']==200:
@@ -149,12 +166,13 @@ def run_batch(port,pid,items):
                     if kind=='building':
                         expected=next(t['count'] for t in MANIFESTS[kind]['tiles'] if t['id']==tid)
                         assert len(body['buildings'])==expected
+            if not retain_body:result.pop('body',None);result.pop('headers',None)
             return result
         finally:
             with lock:active-=1
     started=time.perf_counter()
     try:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=28) as pool:results=list(pool.map(one,items))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:results=list(pool.map(one,items))
     finally:
         done.set();monitor.join()
     after=proc_tree(pid)
@@ -166,6 +184,7 @@ def run_batch(port,pid,items):
             'statuses':{str(s):sum(r['status']==s for r in subset) for s in sorted({r['status'] for r in subset})}}
     summary={'requests':len(results),'peak_in_flight':peak,'elapsed_ms':round((time.perf_counter()-started)*1000,2),'routes':group,
         'non_2xx':sum(not 200<=r['status']<300 for r in results),'body_bytes':sum(r['bytes'] for r in results)}
+    if measure_transport_errors:summary['transport_errors']={name:sum(r.get('error')==name for r in results) for name in sorted({r['error'] for r in results if 'error' in r})}
     if before and after:
         summary['local_tree_cpu_seconds']=round(max(0,after[0]-before[0]),3)
         summary['local_tree_peak_rss_mib']=round(max([before[1],after[1]]+[s[1] for s in samples])/2**20,2)
