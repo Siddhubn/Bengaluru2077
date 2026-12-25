@@ -1,8 +1,10 @@
 'use client';
-import {memo,useEffect,useRef,useState} from 'react';
+import {memo,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {usePathname} from 'next/navigation';
 
 import {observeInstallEvidence,type InstallPrompt} from './install-evidence';
+import {focusAvailable} from '../ride/cockpit-panel-focus';
+import {schedulePopupFocus} from './install-focus';
 import {isReminderCapacity,REMINDER_CAPACITY_MESSAGE} from './reminder-capacity';
 import {postPush,readPendingReminders,turnOffReminders,discardCapacitySubscription,type PendingReminder} from './reminder-opt-out';
 type Platform='ios'|'android'|'mac'|'desktop';
@@ -47,6 +49,8 @@ function InstallApp({onDialogChange,blocked=false}:{onDialogChange?:(open:boolea
  const trigger=useRef<HTMLButtonElement>(null),opener=useRef<HTMLElement|null>(null);
  const popup=useRef<'help'|'notify'|'native'|null>(null),blockedRef=useRef(blocked);
  const permissionPrompt=useRef(false),owned=useRef(false);
+ const restoreFocus=useRef<{source:HTMLElement|null;epoch:number}|null>(null),focusEpoch=useRef(0);
+ const [focusRevision,requestFocus]=useState(0);
  blockedRef.current=blocked;
  function syncOwnership(){
   const open=popup.current!==null||permissionPrompt.current;
@@ -56,16 +60,28 @@ function InstallApp({onDialogChange,blocked=false}:{onDialogChange?:(open:boolea
   if(popup.current!==kind)return;
   popup.current=null;syncOwnership();
   const previous=opener.current;opener.current=null;
-  if(restore)requestAnimationFrame(()=>{
-   if(blockedRef.current||owned.current)return;
-   const target=previous?.isConnected?previous:trigger.current;
-   target?.focus({preventScroll:true});
-  });
+  if(restore){const epoch=++focusEpoch.current;restoreFocus.current={source:previous,epoch};requestFocus(epoch);}
+  else{focusEpoch.current++;restoreFocus.current=null;}
  }
  function beginPopup(kind:'help'|'notify'|'native',source:HTMLElement){
   if(blockedRef.current||owned.current)return false;
+  focusEpoch.current++;restoreFocus.current=null;
   popup.current=kind;opener.current=source;syncOwnership();return true;
  }
+ // Restore after React commits the changed trigger, not while a native
+ // install result can temporarily remove the old button. Allow two more
+ // frames only for a lost/disconnected focus; never steal focus from a
+ // new modal, rotation/access overlay, or another user-focused control.
+ useLayoutEffect(()=>{
+  const pending=restoreFocus.current;if(!pending)return;
+  return schedulePopupFocus({
+   source:pending.source,trigger:()=>trigger.current,body:document.body,
+   available:()=>restoreFocus.current===pending&&pending.epoch===focusEpoch.current&&!blockedRef.current&&!owned.current,
+   active:()=>document.activeElement,focus:focusAvailable,
+   schedule:callback=>requestAnimationFrame(callback),cancel:frame=>cancelAnimationFrame(frame),
+   done:()=>{if(restoreFocus.current===pending)restoreFocus.current=null;},
+  });
+ },[focusRevision,installed,pushSupported]);
  function showPopup(kind:'help'|'notify'){
   const dialog=kind==='help'?help.current:notify.current;
   try{if(blockedRef.current||!dialog)throw Error('Dialog unavailable');if(!dialog.open)dialog.showModal();}
@@ -99,7 +115,7 @@ function InstallApp({onDialogChange,blocked=false}:{onDialogChange?:(open:boolea
   const evidence=observeInstallEvidence({
    target:window,installedMode,remembered:()=>read(INSTALLED)==='1',
    remember:value=>value?write(INSTALLED,'1'):forget(INSTALLED),
-   setInstalled:value=>{setInstalled(value);if(value)setOffer(false)},
+   setInstalled:value=>{if(value){setPushSupported(supportsPush());setOffer(false)}setInstalled(value)},
    setPrompt:event=>{deferred.current=event},
    relatedApps:nav.getInstalledRelatedApps?()=>nav.getInstalledRelatedApps!():undefined,
   });
