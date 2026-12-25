@@ -1,11 +1,15 @@
 import {get,put,BlobPreconditionFailedError} from '@vercel/blob';
 import type {State} from './policy';
 import {updateRegistry} from './registry-cas';
+import {d1Config} from './d1-client';
 const path='game-notifications/subscriptions-v1.json';
 export function pushConfig(){
  const {GAME_PUSH_PUBLIC_KEY:publicKey,GAME_PUSH_PRIVATE_KEY:privateKey,GAME_PUSH_SUBJECT:subject,CRON_SECRET:cronSecret}=process.env;
- if(!publicKey||!privateKey||!subject||!cronSecret||cronSecret.length<32||(!process.env.BLOB_STORE_ID&&!process.env.BLOB_READ_WRITE_TOKEN))return null;
- return {publicKey,privateKey,subject,cronSecret};
+ if(!publicKey||!privateKey||!subject||!cronSecret||cronSecret.length<32)return null;
+ const storage=process.env.GAME_PUSH_STORAGE??'blob';
+ if(storage==='d1'){if(process.env.GAME_PUSH_D1_READY!=='verified-v1'||!d1Config())return null;}
+ else if(storage!=='blob'||(!process.env.BLOB_STORE_ID&&!process.env.BLOB_READ_WRITE_TOKEN))return null;
+ return {publicKey,privateKey,subject,cronSecret,storage};
 }
 async function read(){
  const result=await get(path,{access:'private',useCache:false});

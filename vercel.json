@@ -3,6 +3,22 @@
     {
       "path": "/api/game-notifications/cron",
       "schedule": "0 12 * * *"
+    },
+    {
+      "path": "/api/game-notifications/cron",
+      "schedule": "0 13 * * *"
+    },
+    {
+      "path": "/api/game-notifications/cron",
+      "schedule": "0 14 * * *"
+    },
+    {
+      "path": "/api/game-notifications/cron",
+      "schedule": "0 15 * * *"
+    },
+    {
+      "path": "/api/game-notifications/cron",
+      "schedule": "0 16 * * *"
     }
   ]
 }

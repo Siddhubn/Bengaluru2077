@@ -62,6 +62,10 @@ const ideas=[
  {body:'Pick up the city ride near Indiranagar Metro.',url:'/play?start=indiranagar-metro'},
  {body:'Explore the streets and bus terminals of Majestic.',url:'/play?start=majestic'},
 ];
+export function reminderPayload(id:string,previousReminders:number){
+ const idea=ideas[(parseInt(id.slice(0,4),16)+previousReminders)%ideas.length];
+ return {title:'namooru-RCB · Your next ride',...idea,tag:'namooru-ride-reminder'};
+}
 const eligibleAt=(e:Entry)=>Math.max(e.lastVisit+3*DAY,e.lastSent?e.lastSent+7*DAY:0);
 export function claimDue(state:State,now:number,limit=MAX_CLAIMS_PER_RUN){
  const claimed:{id:string;entry:Entry;payload:{title:string;body:string;url:string;tag:string}}[]=[];
@@ -73,9 +77,9 @@ export function claimDue(state:State,now:number,limit=MAX_CLAIMS_PER_RUN){
  for(const [id,e] of queue.slice(0,bounded)){
   // Reserve before delivery. Concurrent cron invocations or retries never
   // repeat a notification, even when a provider times out after accepting.
-  const idea=ideas[(parseInt(id.slice(0,4),16)+e.reminders)%ideas.length];
+  const payload=reminderPayload(id,e.reminders);
   state[id]={...e,lastSent:now,reminders:e.reminders+1};changed=true;
-  claimed.push({id,entry:state[id],payload:{title:'namooru-RCB · Your next ride',...idea,tag:'namooru-ride-reminder'}});
+  claimed.push({id,entry:state[id],payload});
  }
  return {claimed,changed};
 }
