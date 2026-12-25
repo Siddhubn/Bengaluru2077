@@ -692,9 +692,16 @@ def test_cockpit_focus(browser,base,code,require_3d):
         assert quality.input_value()!=old,'native select did not respond to keyboard'
         page.keyboard.press('Escape')
         expect(setup_close).to_be_visible()
-        if not setup_close.evaluate('e=>document.activeElement===e'):
-            # A native popup may consume the first Escape before it ever
-            # reaches the application. The next one leaves that editor.
+        try:
+            # Focus return is intentionally deferred until the native
+            # default action finishes. WebKit can deliver Escape before
+            # its next animation frame. Do not send the second Escape
+            # while that first focus transfer is still pending.
+            expect(setup_close).to_be_focused(timeout=1500)
+        except AssertionError:
+            # If the native popup consumed the first key, the next Escape
+            # leaves the editor. Still require the panel and its focus.
+            expect(setup_close).to_be_visible()
             page.keyboard.press('Escape')
         expect(setup_close).to_be_focused()
         reset_meter()
@@ -943,10 +950,15 @@ def test_ride_modal(browser,base,code,mobile,require_3d):
         page.evaluate("""()=>{const e=new Event('beforeinstallprompt',{cancelable:true});
             e.prompt=async()=>{};e.userChoice=new Promise(r=>window.finishInstall=r);window.dispatchEvent(e);}""")
         trigger.click();frozen()
+        pad(0);reset_meter()
         page.evaluate("()=>window.finishInstall({outcome:'accepted'})")
         expect(ride).to_have_attribute('data-modal-open','false')
         expect(trigger).to_have_attribute('aria-label','Notifications')
         page.wait_for_function("()=>[document.querySelector('.app-install-trigger'),document.querySelector('.ride-canvas')].includes(document.activeElement)")
+        # Focus may now return before the first resumed physics frame.
+        # Verify a real neutral interval so the deliberately latched
+        # controller cannot interpret a pre-resume press as fresh input.
+        neutral_after_resume()
         pad(1);moving();trigger.click();frozen()
         dialog.get_by_role('button',name='Enable notifications').click()
         page.wait_for_function("()=>typeof window.finishPermission==='function'")
