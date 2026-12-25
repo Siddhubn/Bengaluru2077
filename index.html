@@ -1,17 +1,350 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>namooru-RCB · Bengaluru City Atlas</title>
-  <link rel="canonical" href="https://siddhubn.github.io/namooru-RCB/atlas/">
+  <title>namooru-RCB — Ride and explore Bengaluru</title>
+  <meta name="description" content="A Bengaluru motorcycle simulator, citywide building explorer, interactive digital twin and nine-chapter cinematic experience built on mapped OpenStreetMap data.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0b0b0b">
+  <link rel="canonical" href="https://siddhubn.github.io/namooru-RCB/">
+  <meta property="og:title" content="namooru-RCB">
+  <meta property="og:description" content="A Bengaluru motorcycle simulator, citywide building explorer, interactive digital twin and nine-chapter cinematic experience built on mapped OpenStreetMap data.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://siddhubn.github.io/namooru-RCB/">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
   <script>
-    const target = new URL('atlas/', location.href);
-    target.search = location.search;
-    target.hash = location.hash;
-    location.replace(target.href);
+    // Legacy shared Atlas views formerly opened at the Pages root.
+    const atlasViewKeys = ['view', 'mode', 'lat', 'lon', 'hour', 'feature', 'cutaway', 'distance', 'az', 'polar', 'layers', 'camera', 'ty', 'fov', 'speed', 'at'];
+    const legacyParams = new URLSearchParams(location.search);
+    if (atlasViewKeys.some(key => legacyParams.has(key)) || location.hash === '#viewport') {
+      const target = new URL('atlas/', location.href);
+      target.search = location.search;
+      target.hash = location.hash;
+      location.replace(target.href);
+    }
   </script>
-  <noscript><meta http-equiv="refresh" content="0; url=atlas/"></noscript>
 </head>
-<body><p>The Bengaluru City Atlas has moved. <a href="atlas/">Open the atlas and City Signal</a>.</p></body>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#content">namooru-RCB</a>
+      <nav class="site-nav" aria-label="Sections">
+        <ul>
+          <li><a href="#what">What it is</a></li>
+          <li><a href="#used">Where it's used</a></li>
+          <li><a href="#run">Run locally</a></li>
+          <li><a href="#stack">Tech stack</a></li>
+          <li><a href="#future">Future scope</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="content">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="kicker">TypeScript · Next.js · Three.js</p>
+          <h1 id="content" tabindex="-1">namooru-RCB</h1>
+          <p class="tagline">Ride Bengaluru’s mapped streets, inspect its buildings, and watch the city come together in real time.</p>
+          <ul class="badges" aria-label="Technologies">
+            <li>TypeScript</li>
+            <li>Next.js 16.5.3</li>
+            <li>Three.js r170</li>
+            <li>Rapier 3D</li>
+            <li>WebGL 2</li>
+            <li>OpenStreetMap</li>
+          </ul>
+          <div class="hero-actions">
+            <a class="btn btn-github" href="https://github.com/Siddhubn/namooru-RCB">View on Github</a>
+            <a class="btn btn-live" href="atlas/">Live Preview</a>
+            <a class="btn btn-live" href="https://namooru-rcb.vercel.app/play">Play Game</a>
+          </div>
+        </div>
+        <aside class="hero-aside">
+          <svg class="mark" viewBox="0 0 160 160" fill="none" aria-hidden="true">
+            <rect x="28" y="28" width="104" height="104" rx="8" stroke="#ffffff" stroke-width="3"/>
+            <path d="M28 67h104M57 28v104M99 28v104M28 105h104" stroke="#2a2a2a" stroke-width="2"/>
+            <rect x="38" y="38" width="10" height="18" stroke="#ffffff" stroke-width="2"/>
+            <rect x="68" y="38" width="20" height="18" stroke="#ffffff" stroke-width="2"/>
+            <rect x="110" y="78" width="12" height="16" stroke="#ffffff" stroke-width="2"/>
+            <rect x="38" y="78" width="10" height="16" stroke="#ffffff" stroke-width="2"/>
+            <path d="M38 119h40V86h21V48h22" stroke="#e10600" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="38" cy="119" r="5" fill="#e10600"/>
+            <circle cx="121" cy="48" r="6" fill="#e10600"/>
+          </svg>
+          <dl class="aside-facts">
+            <div>
+              <dt>Experiences</dt>
+              <dd>Ride · Buildings · Atlas · Film</dd>
+            </div>
+            <div>
+              <dt>Building outlines</dt>
+              <dd>742,491 mapped footprints</dd>
+            </div>
+            <div>
+              <dt>City Signal</dt>
+              <dd>9 chapters / 125 seconds</dd>
+            </div>
+          </dl>
+        </aside>
+      </div>
+    </section>
+
+    <section class="section" id="what" aria-labelledby="what-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="section-index">01</p>
+          <h2 id="what-heading">What it is</h2>
+        </div>
+        <div class="prose">
+          <p>namooru-RCB is a single-player, open-world motorcycle simulator and an interactive reconstruction of Bengaluru based on a dated OpenStreetMap snapshot. The four experiences share mapped city geography, but each has a different purpose.</p>
+          <p>The Next.js application provides City Free Ride and the citywide Buildings explorer, alongside the Digital Twin and City Signal. The public static preview lets you explore the atlas and film without a backend or passcode.</p>
+          <p>The playable Vercel deployment uses a shared server-side passcode. Live Preview is public; Play Game opens the private ride. Mapped geometry and estimated façades, heights and grades are distinguished; traffic and trains are simulated.</p>
+        </div>
+        <div class="card-grid">
+          <article class="card">
+            <h3>City Free Ride</h3>
+            <p>Explore mapped roads, flyovers and verified underpass approaches on a motorcycle, with touch, keyboard or controller input and simulated street life.</p>
+          </article>
+          <article class="card">
+            <h3>Buildings explorer</h3>
+            <p>Inspect 742,491 mapped building outlines across the municipal snapshot in 3D or 2D, including height provenance and source tags; visual coverage is not driving coverage.</p>
+          </article>
+          <article class="card">
+            <h3>Digital Twin</h3>
+            <p>Explore detailed city windows and a network overview, search indexed places, measure, compare sectors, share views, and sketch hypothetical planning overlays.</p>
+          </article>
+          <article class="card">
+            <h3>City Signal</h3>
+            <p>Watch a nine-chapter, 125-second real-time reconstruction of Bengaluru, pause or seek chapters, export attributed frames or return to map exploration.</p>
+          </article>
+          <article class="card">
+            <h3>Streaming geography</h3>
+            <p>First-party APIs and compressed tile packs load nearby mapped detail while bounded caches limit memory. A date-tagged dataset is not a current street survey.</p>
+          </article>
+          <article class="card">
+            <h3>Game installation</h3>
+            <p>Supported browsers can install the private game as a PWA. It remains network-dependent and offers optional inactivity reminders with consent and opt-out.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="used" aria-labelledby="used-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="section-index">02</p>
+          <h2 id="used-heading">Where it's used</h2>
+        </div>
+        <div class="prose">
+          <p>Open the public Live Preview to explore the Digital Twin and City Signal, or enter the Vercel game with the shared passcode. The project is a city exploration and visualization experience, not a live navigation or traffic service.</p>
+        </div>
+        <div class="split-grid">
+          <article class="card">
+            <h3>Ride a route</h3>
+            <p>Begin at a mapped start or search for a neighborhood, steer through the city, switch cameras and handling presets, and explore verified grade-separated routes.</p>
+          </article>
+          <article class="card">
+            <h3>Inspect the city</h3>
+            <p>Open the Buildings map for citywide visual coverage or inspect source IDs, mapped heights, and features in the interactive atlas.</p>
+          </article>
+          <article class="card">
+            <h3>Watch the reconstruction</h3>
+            <p>Follow the film from street geometry to the Metro, Ulsoor Lake and Vidhana Soudha. The scenes render locally instead of playing a video.</p>
+          </article>
+          <article class="card">
+            <h3>Try a planning concept</h3>
+            <p>Measure distances and areas, compare mapped sectors, or draw hypothetical corridors, parks and stations without changing the source map.</p>
+          </article>
+        </div>
+        <p class="prose">The map uses attributed OpenStreetMap data. Road geometry and selected positions are mapped; model details, traffic, weather estimates and rideable coverage have documented limits.</p>
+      </div>
+    </section>
+
+    <section class="section" id="run" aria-labelledby="run-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="section-index">03</p>
+          <h2 id="run-heading">Run it locally</h2>
+        </div>
+        <div class="prose">
+          <h3>Prerequisites</h3>
+          <ul class="plain-list">
+            <li>Node.js 24 matches the repository’s regression workflow. Use a modern browser with WebGL 2 for the 3D experiences.</li>
+            <li>Run the npm commands from the cloned repository root. Python 3 is optional for the standalone static server and browser verification tools.</li>
+          </ul>
+        </div>
+
+        <div class="copyable">
+          <div class="code-bar">
+            <p class="block-label">Clone and install</p>
+            <div class="copy">
+            <button type="button" class="copy-button" command="--copy" commandfor="cmd-install" aria-label="Copy install commands">
+              <svg class="icon icon-copy" aria-hidden="true"><use href="#i-copy"></use></svg>
+              <svg class="icon icon-check" aria-hidden="true"><use href="#i-check"></use></svg>
+            </button>
+            <span class="tip" role="status"></span>
+            </div>
+          </div>
+          <pre tabindex="0"><code id="cmd-install">git clone https://github.com/Siddhubn/namooru-RCB.git
+cd namooru-RCB
+npm ci</code></pre>
+        </div>
+        <p>No proprietary map-provider API keys are needed for the local simulator or atlas.</p>
+
+        <h3>Environment variables</h3>
+        <p>The default development server runs without a passcode configuration. Production access is protected; configure these server-side values for private deployments. Names only, never secret values:</p>
+        <dl class="env-list">
+          <div>
+            <dt>RIDE_ACCESS_VERIFIER</dt>
+            <dd>Production salted passcode verifier; the original passcode is not stored in the repository.</dd>
+          </div>
+          <div>
+            <dt>RIDE_ACCESS_SIGNING_KEY</dt>
+            <dd>Independent server-only cookie signing key. Missing production access configuration fails closed.</dd>
+          </div>
+          <div>
+            <dt>RIDE_ACCESS_REQUIRED</dt>
+            <dd>Optional development flag to exercise the passcode gate with disposable local configuration.</dd>
+          </div>
+        </dl>
+        <p>Optional notification storage and delivery require separate private configuration; see the <a href="https://github.com/Siddhubn/namooru-RCB/blob/main/docs/GAME-PWA.md">game PWA documentation</a>. The D1 alternative is verified in isolation, not presented as active production storage.</p>
+
+        <div class="copyable">
+          <div class="code-bar">
+            <p class="block-label">Verify the project</p>
+            <div class="copy">
+            <button type="button" class="copy-button" command="--copy" commandfor="cmd-verify" aria-label="Copy verification commands">
+              <svg class="icon icon-copy" aria-hidden="true"><use href="#i-copy"></use></svg>
+              <svg class="icon icon-check" aria-hidden="true"><use href="#i-check"></use></svg>
+            </button>
+            <span class="tip" role="status"></span>
+            </div>
+          </div>
+          <pre tabindex="0"><code id="cmd-verify">npm run check
+npm run typecheck
+npm test</code></pre>
+        </div>
+        <p>The regression pipeline also builds the production app and runs Chromium, WebKit and Firefox browser checks.</p>
+
+        <div class="copyable">
+          <div class="code-bar">
+            <p class="block-label">Start</p>
+            <div class="copy">
+            <button type="button" class="copy-button" command="--copy" commandfor="cmd-run" aria-label="Copy start command">
+              <svg class="icon icon-copy" aria-hidden="true"><use href="#i-copy"></use></svg>
+              <svg class="icon icon-check" aria-hidden="true"><use href="#i-check"></use></svg>
+            </button>
+            <span class="tip" role="status"></span>
+            </div>
+          </div>
+          <pre tabindex="0"><code id="cmd-run">npm run dev</code></pre>
+        </div>
+        <p>Then open:</p>
+        <ul class="route-list">
+          <li><code>http://localhost:3000/</code> home</li>
+          <li><code>http://localhost:3000/play</code> motorcycle simulator</li>
+          <li><code>http://localhost:3000/buildings</code> building explorer</li>
+          <li><code>http://localhost:3000/explore</code> Digital Twin</li>
+          <li><code>http://localhost:3000/cinematic</code> City Signal</li>
+        </ul>
+
+        <div class="copyable">
+          <div class="code-bar">
+            <p class="block-label">Production build and start</p>
+            <div class="copy">
+            <button type="button" class="copy-button" command="--copy" commandfor="cmd-build" aria-label="Copy build and start commands">
+              <svg class="icon icon-copy" aria-hidden="true"><use href="#i-copy"></use></svg>
+              <svg class="icon icon-check" aria-hidden="true"><use href="#i-check"></use></svg>
+            </button>
+            <span class="tip" role="status"></span>
+            </div>
+          </div>
+          <pre tabindex="0"><code id="cmd-build">npm run build
+npm run start</code></pre>
+        </div>
+        <p>Production mode requires the protected access variables above. To serve only the public static atlas and film, run <code>python3 -m http.server 8000 --directory atlas</code> from the repository root and open <code>http://localhost:8000/</code>. No npm build is required for that preview.</p>
+      </div>
+    </section>
+
+    <section class="section" id="stack" aria-labelledby="stack-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="section-index">04</p>
+          <h2 id="stack-heading">Tech stack</h2>
+        </div>
+        <ul class="stack">
+          <li>
+            <strong>TypeScript and React</strong>
+            <p>Typed application and ride logic, with React 19.3.1 used for the cockpit, building explorer and other interfaces.</p>
+          </li>
+          <li>
+            <strong>Next.js 16.5.3</strong>
+            <p>App Router pages and first-party protected APIs for map data, weather, access and installation reminders.</p>
+          </li>
+          <li>
+            <strong>Three.js r170 and WebGL 2</strong>
+            <p>Batched 3D city geometry, custom shaders, worker-assisted geometry and multiple camera/visualization modes.</p>
+          </li>
+          <li>
+            <strong>Rapier 3D</strong>
+            <p>Motorcycle physics, collisions and assisted handling with streamed scene geometry.</p>
+          </li>
+          <li>
+            <strong>OpenStreetMap and Open-Meteo</strong>
+            <p>Attributed, dated map packs, plus optional forecast-model weather; no live transit or traffic feeds.</p>
+          </li>
+          <li>
+            <strong>Vercel, GitHub Pages and Cloudflare D1</strong>
+            <p>Vercel hosts the protected Next.js app; GitHub Pages hosts the public static preview and showcase. An isolated D1 reminder backend has been validated; production activation remains separate.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" id="future" aria-labelledby="future-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="section-index">05</p>
+          <h2 id="future-heading">Future scope</h2>
+        </div>
+        <div class="prose">
+          <p>These next steps reflect the current project limitations and open validation work, not claims that the features have already been delivered.</p>
+        </div>
+        <ol class="steps">
+          <li>Expand rideable flyover and underpass connections only where source topology and approach geometry can be verified.</li>
+          <li>Benchmark physical mobile and desktop GPUs, memory, streaming and frame times using representative devices.</li>
+          <li>Verify native PWA installation, reminders and opt-out on real installed devices.</li>
+          <li>Validate the 100+ simultaneous-user target in an authorized staging environment with free-tier budgets and failure scenarios.</li>
+          <li>Activate the verified 1,000-subscriber D1 reminder backend only after the existing registry and consent-preserving migration are safely verified.</li>
+          <li>Continue improving source coverage and documented rendering estimates while keeping real geography, modeled details and simulated movement distinct.</li>
+        </ol>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>Built by <a href="https://github.com/Siddhubn">Siddharth B N</a></p>
+    </div>
+  </footer>
+
+  <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">
+    <symbol id="i-copy" viewBox="0 0 24 24">
+      <rect x="8" y="8" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75"></rect>
+      <path d="M16 8V5H4v12h3" fill="none" stroke="currentColor" stroke-width="1.75"></path>
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 24 24">
+      <path d="M5 12.5 10 17.5 19 7.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"></path>
+    </symbol>
+  </svg>
+  <script src="script.js"></script>
+</body>
 </html>

@@ -52,4 +52,4 @@ Performance measurements remain separate in [issue #39](https://github.com/Siddh
 
 ### Public GitHub Pages layout
 
-The Chromium regression job also runs `python scripts/smoke-static-pages.py` against a disposable static HTTP server using the real `/namooru-RCB/` repository prefix. It verifies old shared-view links retain the query, the relocated Atlas renders real geometry, and City Signal opens. No external provider traffic or credentials are used.
+The Chromium regression job also runs `python scripts/smoke-static-pages.py` against a disposable static HTTP server using the real `/namooru-RCB/` repository prefix. It verifies the three showcase links, all five section anchors, copy controls, mobile layout, ordinary tracking links, old shared-view query/fragment preservation, actual public Atlas rendering and City Signal. No external provider traffic or credentials are used.

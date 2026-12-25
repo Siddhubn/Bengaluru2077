@@ -10,7 +10,7 @@ These notes describe the checked-in application and its source data, including t
 ## Static atlas and compatibility
 
 - [`atlas/`](../atlas/) is the canonical public Atlas and City Signal source, including its relative modules and map packs. The production build stages it into the existing `public/atlas/` URL space.
-- The GitHub Pages repository root remains the publication source. The public Atlas lives under `atlas/` and old shared-view links retain their query and fragment. Three original root media URLs are kept as byte-identical compatibility aliases for published video and image links.
+- The GitHub Pages repository root remains the publication source. The [project showcase](https://siddhubn.github.io/namooru-RCB/) uses the shared [PARKit/SNAP-Space showcase template](TEMPLATE.md), with byte-identical CSS, script and favicon at the root. Live Preview opens the public Atlas and film under `atlas/`; Play Game opens the passcode-protected Vercel ride. Old shared-view links retain their query and fragment. Three original root media URLs remain byte-identical compatibility aliases.
 
 ## Development tools
 
