@@ -1,0 +1,1384 @@
+{
+  "focused_route_comparison": [
+    {
+      "kind": "baseline",
+      "phase": "first",
+      "requests": 125,
+      "opens": 125,
+      "elapsed_ms": 1305.2691450000002,
+      "cpu_ms": 1572.883,
+      "p95_ms": 1256.3376230000001,
+      "bytes": 36169450,
+      "digests": {
+        "-3_-1": "cdad4ef767d487041325b690d75685b73105136ee243064c465f6360e40684f5",
+        "-2_-1": "f176b9754f1cdd05202b23ae6b82b950b71a88ba7404828300b2c23c186064c6",
+        "2_4": "15a33484d80f71de729d2c1ed39fd8cc39088cd1bd15176abc90fc8ffcab2786",
+        "2_5": "2e45a28f455a577b8221753d38aa9df9026ca645c8fb8d363e55ff647e732836",
+        "4_-1": "b89e14ff028207fb93165bbe9cee13d46767f405a798b0d351e5da03cc3cbfda",
+        "3_-1": "9e13637c7cf67275db7b082d6b445d320eb570d3684d05953e34813007ccb82e"
+      }
+    },
+    {
+      "kind": "baseline",
+      "phase": "repeat",
+      "requests": 125,
+      "opens": 125,
+      "elapsed_ms": 517.6449110000003,
+      "cpu_ms": 669.268,
+      "p95_ms": 479.27759000000015,
+      "bytes": 36169450,
+      "digests": {
+        "-3_-1": "cdad4ef767d487041325b690d75685b73105136ee243064c465f6360e40684f5",
+        "-2_-1": "f176b9754f1cdd05202b23ae6b82b950b71a88ba7404828300b2c23c186064c6",
+        "2_4": "15a33484d80f71de729d2c1ed39fd8cc39088cd1bd15176abc90fc8ffcab2786",
+        "2_5": "2e45a28f455a577b8221753d38aa9df9026ca645c8fb8d363e55ff647e732836",
+        "4_-1": "b89e14ff028207fb93165bbe9cee13d46767f405a798b0d351e5da03cc3cbfda",
+        "3_-1": "9e13637c7cf67275db7b082d6b445d320eb570d3684d05953e34813007ccb82e"
+      }
+    },
+    {
+      "kind": "optimized",
+      "phase": "first",
+      "requests": 125,
+      "opens": 6,
+      "elapsed_ms": 277.3503820000001,
+      "cpu_ms": 357.373,
+      "p95_ms": 271.4245460000002,
+      "bytes": 36169450,
+      "digests": {
+        "-3_-1": "cdad4ef767d487041325b690d75685b73105136ee243064c465f6360e40684f5",
+        "-2_-1": "f176b9754f1cdd05202b23ae6b82b950b71a88ba7404828300b2c23c186064c6",
+        "2_4": "15a33484d80f71de729d2c1ed39fd8cc39088cd1bd15176abc90fc8ffcab2786",
+        "2_5": "2e45a28f455a577b8221753d38aa9df9026ca645c8fb8d363e55ff647e732836",
+        "4_-1": "b89e14ff028207fb93165bbe9cee13d46767f405a798b0d351e5da03cc3cbfda",
+        "3_-1": "9e13637c7cf67275db7b082d6b445d320eb570d3684d05953e34813007ccb82e"
+      }
+    },
+    {
+      "kind": "optimized",
+      "phase": "repeat",
+      "requests": 125,
+      "opens": 0,
+      "elapsed_ms": 311.39747899999975,
+      "cpu_ms": 383.511,
+      "p95_ms": 305.1398680000002,
+      "bytes": 36169450,
+      "digests": {
+        "-3_-1": "cdad4ef767d487041325b690d75685b73105136ee243064c465f6360e40684f5",
+        "-2_-1": "f176b9754f1cdd05202b23ae6b82b950b71a88ba7404828300b2c23c186064c6",
+        "2_4": "15a33484d80f71de729d2c1ed39fd8cc39088cd1bd15176abc90fc8ffcab2786",
+        "2_5": "2e45a28f455a577b8221753d38aa9df9026ca645c8fb8d363e55ff647e732836",
+        "4_-1": "b89e14ff028207fb93165bbe9cee13d46767f405a798b0d351e5da03cc3cbfda",
+        "3_-1": "9e13637c7cf67275db7b082d6b445d320eb570d3684d05953e34813007ccb82e"
+      }
+    },
+    {
+      "kind": "optimized",
+      "phase": "first",
+      "requests": 125,
+      "opens": 6,
+      "elapsed_ms": 418.76404699999966,
+      "cpu_ms": 631.564,
+      "p95_ms": 411.93311900000026,
+      "bytes": 36169450,
+      "digests": {
+        "-3_-1": "cdad4ef767d487041325b690d75685b73105136ee243064c465f6360e40684f5",
+        "-2_-1": "f176b9754f1cdd05202b23ae6b82b950b71a88ba7404828300b2c23c186064c6",
+        "2_4": "15a33484d80f71de729d2c1ed39fd8cc39088cd1bd15176abc90fc8ffcab2786",
+        "2_5": "2e45a28f455a577b8221753d38aa9df9026ca645c8fb8d363e55ff647e732836",
+        "4_-1": "b89e14ff028207fb93165bbe9cee13d46767f405a798b0d351e5da03cc3cbfda",
+        "3_-1": "9e13637c7cf67275db7b082d6b445d320eb570d3684d05953e34813007ccb82e"
+      }
+    },
+    {
+      "kind": "optimized",
+      "phase": "repeat",
+      "requests": 125,
+      "opens": 0,
+      "elapsed_ms": 336.6629280000002,
+      "cpu_ms": 405.204,
+      "p95_ms": 333.3346929999998,
+      "bytes": 36169450,
+      "digests": {
+        "-3_-1": "cdad4ef767d487041325b690d75685b73105136ee243064c465f6360e40684f5",
+        "-2_-1": "f176b9754f1cdd05202b23ae6b82b950b71a88ba7404828300b2c23c186064c6",
+        "2_4": "15a33484d80f71de729d2c1ed39fd8cc39088cd1bd15176abc90fc8ffcab2786",
+        "2_5": "2e45a28f455a577b8221753d38aa9df9026ca645c8fb8d363e55ff647e732836",
+        "4_-1": "b89e14ff028207fb93165bbe9cee13d46767f405a798b0d351e5da03cc3cbfda",
+        "3_-1": "9e13637c7cf67275db7b082d6b445d320eb570d3684d05953e34813007ccb82e"
+      }
+    },
+    {
+      "kind": "baseline",
+      "phase": "first",
+      "requests": 125,
+      "opens": 125,
+      "elapsed_ms": 559.693284,
+      "cpu_ms": 648.705,
+      "p95_ms": 519.0516989999996,
+      "bytes": 36169450,
+      "digests": {
+        "-3_-1": "cdad4ef767d487041325b690d75685b73105136ee243064c465f6360e40684f5",
+        "-2_-1": "f176b9754f1cdd05202b23ae6b82b950b71a88ba7404828300b2c23c186064c6",
+        "2_4": "15a33484d80f71de729d2c1ed39fd8cc39088cd1bd15176abc90fc8ffcab2786",
+        "2_5": "2e45a28f455a577b8221753d38aa9df9026ca645c8fb8d363e55ff647e732836",
+        "4_-1": "b89e14ff028207fb93165bbe9cee13d46767f405a798b0d351e5da03cc3cbfda",
+        "3_-1": "9e13637c7cf67275db7b082d6b445d320eb570d3684d05953e34813007ccb82e"
+      }
+    },
+    {
+      "kind": "baseline",
+      "phase": "repeat",
+      "requests": 125,
+      "opens": 125,
+      "elapsed_ms": 509.98503600000004,
+      "cpu_ms": 643.501,
+      "p95_ms": 457.82613200000014,
+      "bytes": 36169450,
+      "digests": {
+        "-3_-1": "cdad4ef767d487041325b690d75685b73105136ee243064c465f6360e40684f5",
+        "-2_-1": "f176b9754f1cdd05202b23ae6b82b950b71a88ba7404828300b2c23c186064c6",
+        "2_4": "15a33484d80f71de729d2c1ed39fd8cc39088cd1bd15176abc90fc8ffcab2786",
+        "2_5": "2e45a28f455a577b8221753d38aa9df9026ca645c8fb8d363e55ff647e732836",
+        "4_-1": "b89e14ff028207fb93165bbe9cee13d46767f405a798b0d351e5da03cc3cbfda",
+        "3_-1": "9e13637c7cf67275db7b082d6b445d320eb570d3684d05953e34813007ccb82e"
+      }
+    },
+    {
+      "kind": "baseline",
+      "phase": "first",
+      "requests": 125,
+      "opens": 125,
+      "elapsed_ms": 498.32221799999934,
+      "cpu_ms": 607.242,
+      "p95_ms": 478.5609089999998,
+      "bytes": 36169450,
+      "digests": {
+        "-3_-1": "cdad4ef767d487041325b690d75685b73105136ee243064c465f6360e40684f5",
+        "-2_-1": "f176b9754f1cdd05202b23ae6b82b950b71a88ba7404828300b2c23c186064c6",
+        "2_4": "15a33484d80f71de729d2c1ed39fd8cc39088cd1bd15176abc90fc8ffcab2786",
+        "2_5": "2e45a28f455a577b8221753d38aa9df9026ca645c8fb8d363e55ff647e732836",
+        "4_-1": "b89e14ff028207fb93165bbe9cee13d46767f405a798b0d351e5da03cc3cbfda",
+        "3_-1": "9e13637c7cf67275db7b082d6b445d320eb570d3684d05953e34813007ccb82e"
+      }
+    },
+    {
+      "kind": "baseline",
+      "phase": "repeat",
+      "requests": 125,
+      "opens": 125,
+      "elapsed_ms": 557.31484,
+      "cpu_ms": 744.787,
+      "p95_ms": 535.031833,
+      "bytes": 36169450,
+      "digests": {
+        "-3_-1": "cdad4ef767d487041325b690d75685b73105136ee243064c465f6360e40684f5",
+        "-2_-1": "f176b9754f1cdd05202b23ae6b82b950b71a88ba7404828300b2c23c186064c6",
+        "2_4": "15a33484d80f71de729d2c1ed39fd8cc39088cd1bd15176abc90fc8ffcab2786",
+        "2_5": "2e45a28f455a577b8221753d38aa9df9026ca645c8fb8d363e55ff647e732836",
+        "4_-1": "b89e14ff028207fb93165bbe9cee13d46767f405a798b0d351e5da03cc3cbfda",
+        "3_-1": "9e13637c7cf67275db7b082d6b445d320eb570d3684d05953e34813007ccb82e"
+      }
+    },
+    {
+      "kind": "optimized",
+      "phase": "first",
+      "requests": 125,
+      "opens": 6,
+      "elapsed_ms": 269.2537600000005,
+      "cpu_ms": 296.321,
+      "p95_ms": 265.1875,
+      "bytes": 36169450,
+      "digests": {
+        "-3_-1": "cdad4ef767d487041325b690d75685b73105136ee243064c465f6360e40684f5",
+        "-2_-1": "f176b9754f1cdd05202b23ae6b82b950b71a88ba7404828300b2c23c186064c6",
+        "2_4": "15a33484d80f71de729d2c1ed39fd8cc39088cd1bd15176abc90fc8ffcab2786",
+        "2_5": "2e45a28f455a577b8221753d38aa9df9026ca645c8fb8d363e55ff647e732836",
+        "4_-1": "b89e14ff028207fb93165bbe9cee13d46767f405a798b0d351e5da03cc3cbfda",
+        "3_-1": "9e13637c7cf67275db7b082d6b445d320eb570d3684d05953e34813007ccb82e"
+      }
+    },
+    {
+      "kind": "optimized",
+      "phase": "repeat",
+      "requests": 125,
+      "opens": 0,
+      "elapsed_ms": 198.17421099999956,
+      "cpu_ms": 225.49,
+      "p95_ms": 195.41034800000034,
+      "bytes": 36169450,
+      "digests": {
+        "-3_-1": "cdad4ef767d487041325b690d75685b73105136ee243064c465f6360e40684f5",
+        "-2_-1": "f176b9754f1cdd05202b23ae6b82b950b71a88ba7404828300b2c23c186064c6",
+        "2_4": "15a33484d80f71de729d2c1ed39fd8cc39088cd1bd15176abc90fc8ffcab2786",
+        "2_5": "2e45a28f455a577b8221753d38aa9df9026ca645c8fb8d363e55ff647e732836",
+        "4_-1": "b89e14ff028207fb93165bbe9cee13d46767f405a798b0d351e5da03cc3cbfda",
+        "3_-1": "9e13637c7cf67275db7b082d6b445d320eb570d3684d05953e34813007ccb82e"
+      }
+    }
+  ],
+  "after_loopback_bursts": [
+    {
+      "scope": "isolated local pre-authenticated API burst workload, not simultaneous full browsers, deployment or sustained load",
+      "commit": "8e69feb19dc6edf469a8728b29eebf76dafd508e",
+      "recorded_at_utc": "2026-12-25T07:49:57.766405+00:00",
+      "node": "v24.24.0",
+      "max_in_flight": 125,
+      "cohorts": [
+        {
+          "sessions": 25,
+          "worker_cap": 25,
+          "cold_manifests": {
+            "requests": 75,
+            "peak_in_flight": 25,
+            "elapsed_ms": 707.34,
+            "routes": {
+              "building_manifest": {
+                "count": 25,
+                "p50_ms": 212.47,
+                "p95_ms": 248.12,
+                "body_bytes": 2680050,
+                "statuses": {
+                  "200": 25
+                }
+              },
+              "detail_manifest": {
+                "count": 25,
+                "p50_ms": 149.21,
+                "p95_ms": 211.83,
+                "body_bytes": 274350,
+                "statuses": {
+                  "200": 25
+                }
+              },
+              "street_manifest": {
+                "count": 25,
+                "p50_ms": 226.21,
+                "p95_ms": 305.64,
+                "body_bytes": 1125150,
+                "statuses": {
+                  "200": 25
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 4079550,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 0.83,
+            "local_tree_peak_rss_mib": 132.66
+          },
+          "cold_tiles_weather": {
+            "requests": 200,
+            "peak_in_flight": 25,
+            "elapsed_ms": 2671.39,
+            "routes": {
+              "building": {
+                "count": 50,
+                "p50_ms": 340.37,
+                "p95_ms": 956.65,
+                "body_bytes": 14382718,
+                "statuses": {
+                  "200": 50
+                }
+              },
+              "detail": {
+                "count": 50,
+                "p50_ms": 270.89,
+                "p95_ms": 621.02,
+                "body_bytes": 450053,
+                "statuses": {
+                  "200": 50
+                }
+              },
+              "street": {
+                "count": 75,
+                "p50_ms": 172.8,
+                "p95_ms": 232.89,
+                "body_bytes": 3324101,
+                "statuses": {
+                  "200": 75
+                }
+              },
+              "weather": {
+                "count": 25,
+                "p50_ms": 357.36,
+                "p95_ms": 431.98,
+                "body_bytes": 8409,
+                "statuses": {
+                  "200": 25
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 18165281,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 2.65,
+            "local_tree_peak_rss_mib": 171.77
+          },
+          "warm_tiles_weather": {
+            "requests": 200,
+            "peak_in_flight": 25,
+            "elapsed_ms": 3702.56,
+            "routes": {
+              "building": {
+                "count": 50,
+                "p50_ms": 548.85,
+                "p95_ms": 1704.73,
+                "body_bytes": 14382718,
+                "statuses": {
+                  "200": 50
+                }
+              },
+              "detail": {
+                "count": 50,
+                "p50_ms": 239.48,
+                "p95_ms": 713.17,
+                "body_bytes": 450053,
+                "statuses": {
+                  "200": 50
+                }
+              },
+              "street": {
+                "count": 75,
+                "p50_ms": 347.54,
+                "p95_ms": 427.04,
+                "body_bytes": 3324101,
+                "statuses": {
+                  "200": 75
+                }
+              },
+              "weather": {
+                "count": 25,
+                "p50_ms": 184.37,
+                "p95_ms": 208.04,
+                "body_bytes": 8409,
+                "statuses": {
+                  "200": 25
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 18165281,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 3.06,
+            "local_tree_peak_rss_mib": 192.25
+          },
+          "synthetic_upstream_calls_after_cold": 3,
+          "additional_upstream_calls_warm": 0,
+          "auth_denied_status": 401,
+          "invalid_signature_status": 401
+        },
+        {
+          "sessions": 50,
+          "worker_cap": 50,
+          "cold_manifests": {
+            "requests": 150,
+            "peak_in_flight": 50,
+            "elapsed_ms": 2257.8,
+            "routes": {
+              "building_manifest": {
+                "count": 50,
+                "p50_ms": 638.13,
+                "p95_ms": 864.45,
+                "body_bytes": 5360100,
+                "statuses": {
+                  "200": 50
+                }
+              },
+              "detail_manifest": {
+                "count": 50,
+                "p50_ms": 860.14,
+                "p95_ms": 963.18,
+                "body_bytes": 548700,
+                "statuses": {
+                  "200": 50
+                }
+              },
+              "street_manifest": {
+                "count": 50,
+                "p50_ms": 418.18,
+                "p95_ms": 649.78,
+                "body_bytes": 2250300,
+                "statuses": {
+                  "200": 50
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 8159100,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 2.65,
+            "local_tree_peak_rss_mib": 138.8
+          },
+          "cold_tiles_weather": {
+            "requests": 400,
+            "peak_in_flight": 50,
+            "elapsed_ms": 7337.7,
+            "routes": {
+              "building": {
+                "count": 100,
+                "p50_ms": 955.68,
+                "p95_ms": 2438.61,
+                "body_bytes": 28822952,
+                "statuses": {
+                  "200": 100
+                }
+              },
+              "detail": {
+                "count": 100,
+                "p50_ms": 338.92,
+                "p95_ms": 1025.72,
+                "body_bytes": 873063,
+                "statuses": {
+                  "200": 100
+                }
+              },
+              "street": {
+                "count": 150,
+                "p50_ms": 689.59,
+                "p95_ms": 1176.32,
+                "body_bytes": 6500670,
+                "statuses": {
+                  "200": 150
+                }
+              },
+              "weather": {
+                "count": 50,
+                "p50_ms": 376.22,
+                "p95_ms": 513.54,
+                "body_bytes": 16817,
+                "statuses": {
+                  "200": 50
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 36213502,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 8.08,
+            "local_tree_peak_rss_mib": 216.84
+          },
+          "warm_tiles_weather": {
+            "requests": 400,
+            "peak_in_flight": 50,
+            "elapsed_ms": 4498.26,
+            "routes": {
+              "building": {
+                "count": 100,
+                "p50_ms": 828.54,
+                "p95_ms": 2176.89,
+                "body_bytes": 28822952,
+                "statuses": {
+                  "200": 100
+                }
+              },
+              "detail": {
+                "count": 100,
+                "p50_ms": 342.95,
+                "p95_ms": 804.11,
+                "body_bytes": 873063,
+                "statuses": {
+                  "200": 100
+                }
+              },
+              "street": {
+                "count": 150,
+                "p50_ms": 309.34,
+                "p95_ms": 474.89,
+                "body_bytes": 6500670,
+                "statuses": {
+                  "200": 150
+                }
+              },
+              "weather": {
+                "count": 50,
+                "p50_ms": 179.44,
+                "p95_ms": 277.72,
+                "body_bytes": 16817,
+                "statuses": {
+                  "200": 50
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 36213502,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 3.85,
+            "local_tree_peak_rss_mib": 228.95
+          },
+          "synthetic_upstream_calls_after_cold": 3,
+          "additional_upstream_calls_warm": 0,
+          "auth_denied_status": 401,
+          "invalid_signature_status": 401
+        },
+        {
+          "sessions": 100,
+          "worker_cap": 100,
+          "cold_manifests": {
+            "requests": 300,
+            "peak_in_flight": 100,
+            "elapsed_ms": 1938.05,
+            "routes": {
+              "building_manifest": {
+                "count": 100,
+                "p50_ms": 618.68,
+                "p95_ms": 729.11,
+                "body_bytes": 10720200,
+                "statuses": {
+                  "200": 100
+                }
+              },
+              "detail_manifest": {
+                "count": 100,
+                "p50_ms": 655.94,
+                "p95_ms": 723.08,
+                "body_bytes": 1097400,
+                "statuses": {
+                  "200": 100
+                }
+              },
+              "street_manifest": {
+                "count": 100,
+                "p50_ms": 380.75,
+                "p95_ms": 573.79,
+                "body_bytes": 4500600,
+                "statuses": {
+                  "200": 100
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 16318200,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 2.34,
+            "local_tree_peak_rss_mib": 164.28
+          },
+          "cold_tiles_weather": {
+            "requests": 800,
+            "peak_in_flight": 100,
+            "elapsed_ms": 8590.58,
+            "routes": {
+              "building": {
+                "count": 200,
+                "p50_ms": 1452.15,
+                "p95_ms": 3981.38,
+                "body_bytes": 58132868,
+                "statuses": {
+                  "200": 200
+                }
+              },
+              "detail": {
+                "count": 200,
+                "p50_ms": 697.25,
+                "p95_ms": 2073.41,
+                "body_bytes": 1769328,
+                "statuses": {
+                  "200": 200
+                }
+              },
+              "street": {
+                "count": 300,
+                "p50_ms": 600.03,
+                "p95_ms": 677.16,
+                "body_bytes": 13014026,
+                "statuses": {
+                  "200": 300
+                }
+              },
+              "weather": {
+                "count": 100,
+                "p50_ms": 331.68,
+                "p95_ms": 683.92,
+                "body_bytes": 33634,
+                "statuses": {
+                  "200": 100
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 72949856,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 6.87,
+            "local_tree_peak_rss_mib": 294.52
+          },
+          "warm_tiles_weather": {
+            "requests": 800,
+            "peak_in_flight": 100,
+            "elapsed_ms": 17186.19,
+            "routes": {
+              "building": {
+                "count": 200,
+                "p50_ms": 3298.09,
+                "p95_ms": 8763.48,
+                "body_bytes": 58132868,
+                "statuses": {
+                  "200": 200
+                }
+              },
+              "detail": {
+                "count": 200,
+                "p50_ms": 916.53,
+                "p95_ms": 3661.07,
+                "body_bytes": 1769328,
+                "statuses": {
+                  "200": 200
+                }
+              },
+              "street": {
+                "count": 300,
+                "p50_ms": 432.33,
+                "p95_ms": 1041.57,
+                "body_bytes": 13014026,
+                "statuses": {
+                  "200": 300
+                }
+              },
+              "weather": {
+                "count": 100,
+                "p50_ms": 424.58,
+                "p95_ms": 688.18,
+                "body_bytes": 33634,
+                "statuses": {
+                  "200": 100
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 72949856,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 11.66,
+            "local_tree_peak_rss_mib": 312.55
+          },
+          "synthetic_upstream_calls_after_cold": 3,
+          "additional_upstream_calls_warm": 0,
+          "auth_denied_status": 401,
+          "invalid_signature_status": 401
+        },
+        {
+          "sessions": 125,
+          "worker_cap": 125,
+          "cold_manifests": {
+            "requests": 375,
+            "peak_in_flight": 125,
+            "elapsed_ms": 6265.29,
+            "routes": {
+              "building_manifest": {
+                "count": 125,
+                "p50_ms": 1741.26,
+                "p95_ms": 2409.74,
+                "body_bytes": 13400250,
+                "statuses": {
+                  "200": 125
+                }
+              },
+              "detail_manifest": {
+                "count": 125,
+                "p50_ms": 2240.27,
+                "p95_ms": 2575.61,
+                "body_bytes": 1371750,
+                "statuses": {
+                  "200": 125
+                }
+              },
+              "street_manifest": {
+                "count": 125,
+                "p50_ms": 892.0,
+                "p95_ms": 1263.76,
+                "body_bytes": 5625750,
+                "statuses": {
+                  "200": 125
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 20397750,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 7.19,
+            "local_tree_peak_rss_mib": 178.61
+          },
+          "cold_tiles_weather": {
+            "requests": 1000,
+            "peak_in_flight": 125,
+            "elapsed_ms": 20725.94,
+            "routes": {
+              "building": {
+                "count": 250,
+                "p50_ms": 4311.92,
+                "p95_ms": 9845.75,
+                "body_bytes": 72573102,
+                "statuses": {
+                  "200": 250
+                }
+              },
+              "detail": {
+                "count": 250,
+                "p50_ms": 913.65,
+                "p95_ms": 3331.18,
+                "body_bytes": 2192338,
+                "statuses": {
+                  "200": 250
+                }
+              },
+              "street": {
+                "count": 375,
+                "p50_ms": 1464.85,
+                "p95_ms": 2127.99,
+                "body_bytes": 16190595,
+                "statuses": {
+                  "200": 375
+                }
+              },
+              "weather": {
+                "count": 125,
+                "p50_ms": 406.77,
+                "p95_ms": 748.17,
+                "body_bytes": 42042,
+                "statuses": {
+                  "200": 125
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 90998077,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 17.31,
+            "local_tree_peak_rss_mib": 265.29
+          },
+          "warm_tiles_weather": {
+            "requests": 1000,
+            "peak_in_flight": 125,
+            "elapsed_ms": 11558.84,
+            "routes": {
+              "building": {
+                "count": 250,
+                "p50_ms": 1889.76,
+                "p95_ms": 5718.46,
+                "body_bytes": 72573102,
+                "statuses": {
+                  "200": 250
+                }
+              },
+              "detail": {
+                "count": 250,
+                "p50_ms": 829.36,
+                "p95_ms": 3314.85,
+                "body_bytes": 2192338,
+                "statuses": {
+                  "200": 250
+                }
+              },
+              "street": {
+                "count": 375,
+                "p50_ms": 675.95,
+                "p95_ms": 880.38,
+                "body_bytes": 16190595,
+                "statuses": {
+                  "200": 375
+                }
+              },
+              "weather": {
+                "count": 125,
+                "p50_ms": 243.99,
+                "p95_ms": 472.22,
+                "body_bytes": 42042,
+                "statuses": {
+                  "200": 125
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 90998077,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 8.0,
+            "local_tree_peak_rss_mib": 302.13
+          },
+          "synthetic_upstream_calls_after_cold": 3,
+          "additional_upstream_calls_warm": 0,
+          "auth_denied_status": 401,
+          "invalid_signature_status": 401
+        }
+      ]
+    },
+    {
+      "scope": "isolated local pre-authenticated API burst workload, not simultaneous full browsers, deployment or sustained load",
+      "commit": "8e69feb19dc6edf469a8728b29eebf76dafd508e",
+      "recorded_at_utc": "2026-12-25T07:51:35.576061+00:00",
+      "node": "v24.24.0",
+      "max_in_flight": 125,
+      "cohorts": [
+        {
+          "sessions": 25,
+          "worker_cap": 25,
+          "cold_manifests": {
+            "requests": 75,
+            "peak_in_flight": 25,
+            "elapsed_ms": 996.71,
+            "routes": {
+              "building_manifest": {
+                "count": 25,
+                "p50_ms": 314.57,
+                "p95_ms": 368.31,
+                "body_bytes": 2680050,
+                "statuses": {
+                  "200": 25
+                }
+              },
+              "detail_manifest": {
+                "count": 25,
+                "p50_ms": 267.8,
+                "p95_ms": 309.84,
+                "body_bytes": 274350,
+                "statuses": {
+                  "200": 25
+                }
+              },
+              "street_manifest": {
+                "count": 25,
+                "p50_ms": 137.7,
+                "p95_ms": 329.22,
+                "body_bytes": 1125150,
+                "statuses": {
+                  "200": 25
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 4079550,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 1.14,
+            "local_tree_peak_rss_mib": 131.21
+          },
+          "cold_tiles_weather": {
+            "requests": 200,
+            "peak_in_flight": 25,
+            "elapsed_ms": 3453.21,
+            "routes": {
+              "building": {
+                "count": 50,
+                "p50_ms": 791.37,
+                "p95_ms": 1475.77,
+                "body_bytes": 14382718,
+                "statuses": {
+                  "200": 50
+                }
+              },
+              "detail": {
+                "count": 50,
+                "p50_ms": 168.15,
+                "p95_ms": 448.31,
+                "body_bytes": 450053,
+                "statuses": {
+                  "200": 50
+                }
+              },
+              "street": {
+                "count": 75,
+                "p50_ms": 264.29,
+                "p95_ms": 309.54,
+                "body_bytes": 3324101,
+                "statuses": {
+                  "200": 75
+                }
+              },
+              "weather": {
+                "count": 25,
+                "p50_ms": 199.74,
+                "p95_ms": 214.25,
+                "body_bytes": 8409,
+                "statuses": {
+                  "200": 25
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 18165281,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 3.4,
+            "local_tree_peak_rss_mib": 168.44
+          },
+          "warm_tiles_weather": {
+            "requests": 200,
+            "peak_in_flight": 25,
+            "elapsed_ms": 2263.2,
+            "routes": {
+              "building": {
+                "count": 50,
+                "p50_ms": 313.55,
+                "p95_ms": 775.33,
+                "body_bytes": 14382718,
+                "statuses": {
+                  "200": 50
+                }
+              },
+              "detail": {
+                "count": 50,
+                "p50_ms": 122.02,
+                "p95_ms": 326.16,
+                "body_bytes": 450053,
+                "statuses": {
+                  "200": 50
+                }
+              },
+              "street": {
+                "count": 75,
+                "p50_ms": 216.47,
+                "p95_ms": 319.93,
+                "body_bytes": 3324101,
+                "statuses": {
+                  "200": 75
+                }
+              },
+              "weather": {
+                "count": 25,
+                "p50_ms": 183.77,
+                "p95_ms": 200.02,
+                "body_bytes": 8409,
+                "statuses": {
+                  "200": 25
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 18165281,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 2.04,
+            "local_tree_peak_rss_mib": 192.02
+          },
+          "synthetic_upstream_calls_after_cold": 3,
+          "additional_upstream_calls_warm": 0,
+          "auth_denied_status": 401,
+          "invalid_signature_status": 401
+        },
+        {
+          "sessions": 50,
+          "worker_cap": 50,
+          "cold_manifests": {
+            "requests": 150,
+            "peak_in_flight": 50,
+            "elapsed_ms": 1527.56,
+            "routes": {
+              "building_manifest": {
+                "count": 50,
+                "p50_ms": 468.2,
+                "p95_ms": 547.36,
+                "body_bytes": 5360100,
+                "statuses": {
+                  "200": 50
+                }
+              },
+              "detail_manifest": {
+                "count": 50,
+                "p50_ms": 398.52,
+                "p95_ms": 453.89,
+                "body_bytes": 548700,
+                "statuses": {
+                  "200": 50
+                }
+              },
+              "street_manifest": {
+                "count": 50,
+                "p50_ms": 420.65,
+                "p95_ms": 524.04,
+                "body_bytes": 2250300,
+                "statuses": {
+                  "200": 50
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 8159100,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 1.78,
+            "local_tree_peak_rss_mib": 140.98
+          },
+          "cold_tiles_weather": {
+            "requests": 400,
+            "peak_in_flight": 50,
+            "elapsed_ms": 5814.74,
+            "routes": {
+              "building": {
+                "count": 100,
+                "p50_ms": 944.42,
+                "p95_ms": 2021.33,
+                "body_bytes": 28822952,
+                "statuses": {
+                  "200": 100
+                }
+              },
+              "detail": {
+                "count": 100,
+                "p50_ms": 223.44,
+                "p95_ms": 836.24,
+                "body_bytes": 873063,
+                "statuses": {
+                  "200": 100
+                }
+              },
+              "street": {
+                "count": 150,
+                "p50_ms": 641.7,
+                "p95_ms": 813.97,
+                "body_bytes": 6500670,
+                "statuses": {
+                  "200": 150
+                }
+              },
+              "weather": {
+                "count": 50,
+                "p50_ms": 355.83,
+                "p95_ms": 404.38,
+                "body_bytes": 16817,
+                "statuses": {
+                  "200": 50
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 36213502,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 6.58,
+            "local_tree_peak_rss_mib": 205.97
+          },
+          "warm_tiles_weather": {
+            "requests": 400,
+            "peak_in_flight": 50,
+            "elapsed_ms": 5581.51,
+            "routes": {
+              "building": {
+                "count": 100,
+                "p50_ms": 1023.21,
+                "p95_ms": 2121.59,
+                "body_bytes": 28822952,
+                "statuses": {
+                  "200": 100
+                }
+              },
+              "detail": {
+                "count": 100,
+                "p50_ms": 315.06,
+                "p95_ms": 999.11,
+                "body_bytes": 873063,
+                "statuses": {
+                  "200": 100
+                }
+              },
+              "street": {
+                "count": 150,
+                "p50_ms": 385.53,
+                "p95_ms": 504.35,
+                "body_bytes": 6500670,
+                "statuses": {
+                  "200": 150
+                }
+              },
+              "weather": {
+                "count": 50,
+                "p50_ms": 146.26,
+                "p95_ms": 311.91,
+                "body_bytes": 16817,
+                "statuses": {
+                  "200": 50
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 36213502,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 4.58,
+            "local_tree_peak_rss_mib": 216.89
+          },
+          "synthetic_upstream_calls_after_cold": 3,
+          "additional_upstream_calls_warm": 0,
+          "auth_denied_status": 401,
+          "invalid_signature_status": 401
+        },
+        {
+          "sessions": 100,
+          "worker_cap": 100,
+          "cold_manifests": {
+            "requests": 300,
+            "peak_in_flight": 100,
+            "elapsed_ms": 4552.49,
+            "routes": {
+              "building_manifest": {
+                "count": 100,
+                "p50_ms": 1098.38,
+                "p95_ms": 1598.85,
+                "body_bytes": 10720200,
+                "statuses": {
+                  "200": 100
+                }
+              },
+              "detail_manifest": {
+                "count": 100,
+                "p50_ms": 1585.56,
+                "p95_ms": 1636.86,
+                "body_bytes": 1097400,
+                "statuses": {
+                  "200": 100
+                }
+              },
+              "street_manifest": {
+                "count": 100,
+                "p50_ms": 537.79,
+                "p95_ms": 871.15,
+                "body_bytes": 4500600,
+                "statuses": {
+                  "200": 100
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 16318200,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 5.28,
+            "local_tree_peak_rss_mib": 167.78
+          },
+          "cold_tiles_weather": {
+            "requests": 800,
+            "peak_in_flight": 100,
+            "elapsed_ms": 16678.08,
+            "routes": {
+              "building": {
+                "count": 200,
+                "p50_ms": 3281.91,
+                "p95_ms": 7652.27,
+                "body_bytes": 58132868,
+                "statuses": {
+                  "200": 200
+                }
+              },
+              "detail": {
+                "count": 200,
+                "p50_ms": 966.9,
+                "p95_ms": 2793.07,
+                "body_bytes": 1769328,
+                "statuses": {
+                  "200": 200
+                }
+              },
+              "street": {
+                "count": 300,
+                "p50_ms": 1228.27,
+                "p95_ms": 1492.17,
+                "body_bytes": 13014026,
+                "statuses": {
+                  "200": 300
+                }
+              },
+              "weather": {
+                "count": 100,
+                "p50_ms": 372.37,
+                "p95_ms": 1104.82,
+                "body_bytes": 33634,
+                "statuses": {
+                  "200": 100
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 72949856,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 15.82,
+            "local_tree_peak_rss_mib": 257.72
+          },
+          "warm_tiles_weather": {
+            "requests": 800,
+            "peak_in_flight": 100,
+            "elapsed_ms": 21138.82,
+            "routes": {
+              "building": {
+                "count": 200,
+                "p50_ms": 2232.25,
+                "p95_ms": 4916.73,
+                "body_bytes": 58132868,
+                "statuses": {
+                  "200": 200
+                }
+              },
+              "detail": {
+                "count": 200,
+                "p50_ms": 953.46,
+                "p95_ms": 3382.53,
+                "body_bytes": 1769328,
+                "statuses": {
+                  "200": 200
+                }
+              },
+              "street": {
+                "count": 300,
+                "p50_ms": 1601.06,
+                "p95_ms": 2153.22,
+                "body_bytes": 13014026,
+                "statuses": {
+                  "200": 300
+                }
+              },
+              "weather": {
+                "count": 100,
+                "p50_ms": 2002.33,
+                "p95_ms": 3388.44,
+                "body_bytes": 33634,
+                "statuses": {
+                  "200": 100
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 72949856,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 21.14,
+            "local_tree_peak_rss_mib": 266.31
+          },
+          "synthetic_upstream_calls_after_cold": 3,
+          "additional_upstream_calls_warm": 0,
+          "auth_denied_status": 401,
+          "invalid_signature_status": 401
+        },
+        {
+          "sessions": 125,
+          "worker_cap": 125,
+          "cold_manifests": {
+            "requests": 375,
+            "peak_in_flight": 125,
+            "elapsed_ms": 5368.59,
+            "routes": {
+              "building_manifest": {
+                "count": 125,
+                "p50_ms": 2014.0,
+                "p95_ms": 2434.36,
+                "body_bytes": 13400250,
+                "statuses": {
+                  "200": 125
+                }
+              },
+              "detail_manifest": {
+                "count": 125,
+                "p50_ms": 1598.32,
+                "p95_ms": 2343.11,
+                "body_bytes": 1371750,
+                "statuses": {
+                  "200": 125
+                }
+              },
+              "street_manifest": {
+                "count": 125,
+                "p50_ms": 1016.51,
+                "p95_ms": 1404.36,
+                "body_bytes": 5625750,
+                "statuses": {
+                  "200": 125
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 20397750,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 6.62,
+            "local_tree_peak_rss_mib": 158.67
+          },
+          "cold_tiles_weather": {
+            "requests": 1000,
+            "peak_in_flight": 125,
+            "elapsed_ms": 17734.36,
+            "routes": {
+              "building": {
+                "count": 250,
+                "p50_ms": 3036.52,
+                "p95_ms": 7779.58,
+                "body_bytes": 72573102,
+                "statuses": {
+                  "200": 250
+                }
+              },
+              "detail": {
+                "count": 250,
+                "p50_ms": 1241.29,
+                "p95_ms": 4141.05,
+                "body_bytes": 2192338,
+                "statuses": {
+                  "200": 250
+                }
+              },
+              "street": {
+                "count": 375,
+                "p50_ms": 1056.32,
+                "p95_ms": 1271.48,
+                "body_bytes": 16190595,
+                "statuses": {
+                  "200": 375
+                }
+              },
+              "weather": {
+                "count": 125,
+                "p50_ms": 427.61,
+                "p95_ms": 841.64,
+                "body_bytes": 42042,
+                "statuses": {
+                  "200": 125
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 90998077,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 14.56,
+            "local_tree_peak_rss_mib": 270.6
+          },
+          "warm_tiles_weather": {
+            "requests": 1000,
+            "peak_in_flight": 125,
+            "elapsed_ms": 17722.8,
+            "routes": {
+              "building": {
+                "count": 250,
+                "p50_ms": 1437.65,
+                "p95_ms": 6018.5,
+                "body_bytes": 72573102,
+                "statuses": {
+                  "200": 250
+                }
+              },
+              "detail": {
+                "count": 250,
+                "p50_ms": 449.23,
+                "p95_ms": 1216.69,
+                "body_bytes": 2192338,
+                "statuses": {
+                  "200": 250
+                }
+              },
+              "street": {
+                "count": 375,
+                "p50_ms": 817.71,
+                "p95_ms": 1162.78,
+                "body_bytes": 16190595,
+                "statuses": {
+                  "200": 375
+                }
+              },
+              "weather": {
+                "count": 125,
+                "p50_ms": 837.44,
+                "p95_ms": 1126.6,
+                "body_bytes": 42042,
+                "statuses": {
+                  "200": 125
+                }
+              }
+            },
+            "non_2xx": 0,
+            "body_bytes": 90998077,
+            "transport_errors": {},
+            "local_tree_cpu_seconds": 12.43,
+            "local_tree_peak_rss_mib": 287.68
+          },
+          "synthetic_upstream_calls_after_cold": 3,
+          "additional_upstream_calls_warm": 0,
+          "auth_denied_status": 401,
+          "invalid_signature_status": 401
+        }
+      ]
+    }
+  ]
+}

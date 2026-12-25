@@ -2,6 +2,7 @@ import {readFile,open} from 'node:fs/promises';
 import {join} from 'node:path';
 import {gunzipSync} from 'node:zlib';
 import {protectedMapHeaders} from '../../../auth/protected-map-cache';
+import {createImmutableTileReuse,TileReuseBusy} from '../../../server/immutable-tile-reuse';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 
@@ -13,6 +14,9 @@ type Manifest={version:number;region:string;source:string;license:string;sourceU
  boundary:[number,number][][];areaKm2:number;tileSize:number;count:number;outlineCount:number;buildingParts:number;
  stats:Record<string,number>;tiles:Tile[]};
 let pending:Promise<{manifest:Manifest;lookup:Map<string,Tile>}>|undefined;
+// Only versioned packaged geometry is reused in this Node process. Every
+// request still passes the access gate and emits private, no-store headers.
+const decoded=createImmutableTileReuse({maxEntries:64,maxBytes:16*1024*1024,maxPending:256,maxActive:8});
 async function index(){
  if(!pending)pending=readFile(join(root,'manifest.json'),'utf8').then(json=>{
   const manifest=JSON.parse(json) as Manifest;
@@ -43,20 +47,24 @@ export async function GET(request:Request){
   const etag='"'+t.sha256+'"';
   const headers={...protectedMapHeaders,'Content-Type':'application/json; charset=utf-8',ETag:etag};
   if(request.headers.get('if-none-match')===etag)return new Response(null,{status:304,headers});
-  const b=Buffer.allocUnsafe(t.bytes);
-  // Only a manifest-provided fixed shard number reaches the filesystem.
-  const handle=await open(join(root,'footprints-'+String(t.shard).padStart(2,'0')+'.bin'),'r');
-  try{
-   for(let read=0;read<b.length;){
-    const {bytesRead}=await handle.read(b,read,b.length-read,t.offset+read);
-    if(bytesRead===0)throw Error('Truncated city building shard');
-    read+=bytesRead;
-   }
-  }finally{await handle.close();}
-  const data=gunzipSync(b,{maxOutputLength:t.expandedBytes});
-  if(data.length!==t.expandedBytes)throw Error('Tile unpack length mismatch');
-  return new Response(data.toString('utf8'),{headers});
- }catch{
+  const data=await decoded.get(t.id+':'+t.sha256,async()=>{
+   const b=Buffer.allocUnsafe(t.bytes);
+   // Only a manifest-provided fixed shard number reaches the filesystem.
+   const handle=await open(join(root,'footprints-'+String(t.shard).padStart(2,'0')+'.bin'),'r');
+   try{
+    for(let read=0;read<b.length;){
+     const {bytesRead}=await handle.read(b,read,b.length-read,t.offset+read);
+     if(bytesRead===0)throw Error('Truncated city building shard');
+     read+=bytesRead;
+    }
+   }finally{await handle.close();}
+   const data=gunzipSync(b,{maxOutputLength:t.expandedBytes});
+   if(data.length!==t.expandedBytes)throw Error('Tile unpack length mismatch');
+   return data.toString('utf8');
+  });
+  return new Response(data,{headers});
+ }catch(error){
+  if(error instanceof TileReuseBusy)return Response.json({error:'Bengaluru building tile loader is busy'},{status:503,headers:{...protectedMapHeaders,'Retry-After':'2'}});
   return Response.json({error:'Bengaluru building index or tile is unavailable'},{status:503,headers:protectedMapHeaders});
  }
 }
