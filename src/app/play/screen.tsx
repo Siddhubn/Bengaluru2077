@@ -33,7 +33,7 @@ import {RideGlyph,RideLocationPicker} from './location-picker';
 const idle=():BikeInput=>({throttle:0,brake:0,steer:0});
 const defaults={quality:'Auto',weather:'Live',handling:'balanced',paint:'#c51d2b',street:'On',controls:'Auto' as RideControlMode};
 const cameraLabels=['Chase','Rider','Map view'];
-const keys=new Set(['KeyW','ArrowUp','KeyS','ArrowDown','Space','KeyA','ArrowLeft','KeyD','ArrowRight','KeyC','KeyR','KeyB','KeyM','Escape']);
+const keys=new Set(['KeyW','ArrowUp','KeyS','ArrowDown','Space','KeyA','ArrowLeft','KeyD','ArrowRight','KeyC','KeyR','KeyB','KeyM','KeyH','Escape']);
 type Command=(action:string,value?:string)=>void;
 const pinnedViews=[
  {name:'Richmond Circle Flyover',lat:12.96516,lon:77.59929,osm:36851615,kind:'Road flyover'},
@@ -308,7 +308,7 @@ export default function RideScreen(){
    }}catch{}
    const gamepad=rideGamepadGate();
    const clear=()=>{
-    gamepad.suspend();held.clear();if(buttons.current.clear())showHeld(0);
+    gamepad.suspend();held.clear();sound.setHorn(false);if(buttons.current.clear())showHeld(0);
     for(const [id,button] of capture.current){if(button.hasPointerCapture(id))button.releasePointerCapture(id);}
     capture.current.clear();sim.releaseDriveInput();
    };
@@ -419,7 +419,7 @@ export default function RideScreen(){
     if(e.code==='KeyC')cmd.current('camera');if(e.code==='KeyR')cmd.current('reset');if(e.code==='Escape')cmd.current('pause');if(e.code==='KeyM')cmd.current('map');
    };
    const focusInput=(e:FocusEvent)=>{if(nativeCockpitControl(e.target))clear();};
-   const keyup=(e:KeyboardEvent)=>{held.delete(e.code);};
+   const keyup=(e:KeyboardEvent)=>{held.delete(e.code);if(e.code==='KeyH')sound.setHorn(false);};
    let visibleAudio=true;
    pauseForAccess=()=>{halt=true;returnGate.cancel();afterReturn=undefined;loadingStart=false;jump++;jumpController?.abort();clear();sound.setVisible(false);};
    const visibility=()=>{
@@ -466,7 +466,7 @@ export default function RideScreen(){
     const environment=settings.current.weather;
     const rain=environment==='Wet'?.6:environment==='Live'&&weatherSample?.isWet
       ?Math.max(.24,Math.min(1,(weatherSample.rainMm||weatherSample.precipitationMm)/2)):0;
-    sound.update(now,p,input.throttle,rain,c.dataset.tunnelLighting==='covered',settings.current.street==='On',!ridden);
+    sound.update(now,p,input.throttle,rain,c.dataset.tunnelLighting==='covered',settings.current.street==='On',!ridden,ridden&&held.has('KeyH'));
     render.draw(p,dt,mode,snap,input.brake>0||p.brakePressure>.08,ridden,settings.current.street==='On');snap=false;
     if(returnGate.phase==='loading'){
      const returned=returnGate.check(now,render.riderWorldStatus(p));
@@ -588,7 +588,7 @@ export default function RideScreen(){
    {mapShown&&<section className="navmap" aria-label="Sector navigation"><div className="map-title"><span><RideGlyph name="map"/> RADAR</span><button type="button" aria-label="Hide map" onClick={()=>cmd.current('map')}>×</button></div><canvas width={222} height={168} ref={map} aria-label="North-up map: surface roads, mapped buildings, signals and grade-separated structures"/><label>Start<select aria-label="Start" disabled={returnPhase==='loading'||pose.tiles==='spawning'} value={places} onChange={e=>cmd.current('spawn',e.target.value)}>{world?.landmarks.filter(l=>!l.id.startsWith('grade-')).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}{cityMode&&world?.landmarks.some(l=>hebbalGradeIds.has(l.id))&&<optgroup label="Hebbal flyover and ramps">{world.landmarks.filter(l=>hebbalGradeIds.has(l.id)).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</optgroup>}{cityMode&&world?.landmarks.some(l=>(l.gradeLevel??0)<0&&!l.gradeUnnamed)&&<optgroup label="Drivable underpasses">{world.landmarks.filter(l=>(l.gradeLevel??0)<0&&!l.gradeUnnamed).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</optgroup>}{cityMode&&world?.landmarks.some(l=>(l.gradeLevel??0)>0&&!hebbalGradeIds.has(l.id)&&!l.gradeUnnamed)&&<optgroup label="Other flyovers and bridges">{world.landmarks.filter(l=>(l.gradeLevel??0)>0&&!hebbalGradeIds.has(l.id)&&!l.gradeUnnamed).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</optgroup>}{cityMode&&world?.landmarks.some(l=>l.gradeUnnamed)&&<optgroup label="More mapped approaches (unnamed)">{world.landmarks.filter(l=>l.gradeUnnamed).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</optgroup>}</select></label>
    {cityMode?<small>Free ride · pick a neighborhood to start</small>:<label>Route<select aria-label="Route" value={destination} onChange={e=>cmd.current('goal',e.target.value)}><option value="">Free ride</option>{world?.landmarks.filter(l=>l.id!==places).map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>}
    {destination&&<p className="route-output">{route?pose.progress<16?'At destination':route+' mapped route':'Select a different start and destination'}</p>}</section>}
-   <div className="instructions"><kbd>W</kbd> accelerate <kbd>S</kbd> brake / hold to reverse <kbd>B</kbd> reverse shortcut <kbd>A</kbd><kbd>D</kbd> steer <kbd>C</kbd> camera <kbd>R</kbd> recover <kbd>Esc</kbd> pause <button disabled={returnPhase!=='idle'} onClick={()=>cmd.current('reset')}>Recover here</button></div>
+   <div className="instructions"><kbd>W</kbd> accelerate <kbd>S</kbd> brake / hold to reverse <kbd>B</kbd> reverse shortcut <kbd>A</kbd><kbd>D</kbd> steer <kbd>C</kbd> camera <kbd>R</kbd> recover <kbd>H</kbd> horn (sound on) <kbd>Esc</kbd> pause <button disabled={returnPhase!=='idle'} onClick={()=>cmd.current('reset')}>Recover here</button></div>
    {touchControls&&<section className="touch" aria-label="Touch driving controls">
     <div className="touch-steer">{touch('left','Steer left')}{touch('right','Steer right')}</div>
     {!mobileRide&&<button type="button" className="touch-recover" aria-label="Recover here" disabled={returnPhase!=='idle'} onClick={()=>cmd.current('reset')}>↻</button>}
