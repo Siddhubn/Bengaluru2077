@@ -1,0 +1,1164 @@
+[
+  {
+    "scope": "isolated local pre-authenticated API burst workload, not simultaneous full browsers, deployment or sustained load",
+    "commit": "70720c7d447c6ce36a570029a8df0f2daded8266",
+    "recorded_at_utc": "2026-12-25T07:31:58.485921+00:00",
+    "node": "v24.24.0",
+    "max_in_flight": 125,
+    "cohorts": [
+      {
+        "sessions": 25,
+        "worker_cap": 25,
+        "cold_manifests": {
+          "requests": 75,
+          "peak_in_flight": 25,
+          "elapsed_ms": 1408.0,
+          "routes": {
+            "building_manifest": {
+              "count": 25,
+              "p50_ms": 541.91,
+              "p95_ms": 619.47,
+              "body_bytes": 2680050,
+              "statuses": {
+                "200": 25
+              }
+            },
+            "detail_manifest": {
+              "count": 25,
+              "p50_ms": 347.29,
+              "p95_ms": 452.19,
+              "body_bytes": 274350,
+              "statuses": {
+                "200": 25
+              }
+            },
+            "street_manifest": {
+              "count": 25,
+              "p50_ms": 238.93,
+              "p95_ms": 507.77,
+              "body_bytes": 1125150,
+              "statuses": {
+                "200": 25
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 4079550,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 1.66,
+          "local_tree_peak_rss_mib": 131.83
+        },
+        "cold_tiles_weather": {
+          "requests": 200,
+          "peak_in_flight": 25,
+          "elapsed_ms": 2800.81,
+          "routes": {
+            "building": {
+              "count": 50,
+              "p50_ms": 538.12,
+              "p95_ms": 1057.37,
+              "body_bytes": 14382718,
+              "statuses": {
+                "200": 50
+              }
+            },
+            "detail": {
+              "count": 50,
+              "p50_ms": 205.39,
+              "p95_ms": 369.01,
+              "body_bytes": 450053,
+              "statuses": {
+                "200": 50
+              }
+            },
+            "street": {
+              "count": 75,
+              "p50_ms": 131.04,
+              "p95_ms": 192.28,
+              "body_bytes": 3324101,
+              "statuses": {
+                "200": 75
+              }
+            },
+            "weather": {
+              "count": 25,
+              "p50_ms": 284.26,
+              "p95_ms": 321.66,
+              "body_bytes": 8409,
+              "statuses": {
+                "200": 25
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 18165281,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 3.32,
+          "local_tree_peak_rss_mib": 205.89
+        },
+        "warm_tiles_weather": {
+          "requests": 200,
+          "peak_in_flight": 25,
+          "elapsed_ms": 2935.82,
+          "routes": {
+            "building": {
+              "count": 50,
+              "p50_ms": 548.83,
+              "p95_ms": 1251.12,
+              "body_bytes": 14382718,
+              "statuses": {
+                "200": 50
+              }
+            },
+            "detail": {
+              "count": 50,
+              "p50_ms": 186.86,
+              "p95_ms": 519.22,
+              "body_bytes": 450053,
+              "statuses": {
+                "200": 50
+              }
+            },
+            "street": {
+              "count": 75,
+              "p50_ms": 237.98,
+              "p95_ms": 291.78,
+              "body_bytes": 3324101,
+              "statuses": {
+                "200": 75
+              }
+            },
+            "weather": {
+              "count": 25,
+              "p50_ms": 77.31,
+              "p95_ms": 112.94,
+              "body_bytes": 8409,
+              "statuses": {
+                "200": 25
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 18165281,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 2.89,
+          "local_tree_peak_rss_mib": 240.14
+        },
+        "synthetic_upstream_calls_after_cold": 3,
+        "additional_upstream_calls_warm": 0,
+        "auth_denied_status": 401,
+        "invalid_signature_status": 401
+      },
+      {
+        "sessions": 50,
+        "worker_cap": 50,
+        "cold_manifests": {
+          "requests": 150,
+          "peak_in_flight": 50,
+          "elapsed_ms": 2276.95,
+          "routes": {
+            "building_manifest": {
+              "count": 50,
+              "p50_ms": 671.93,
+              "p95_ms": 789.91,
+              "body_bytes": 5360100,
+              "statuses": {
+                "200": 50
+              }
+            },
+            "detail_manifest": {
+              "count": 50,
+              "p50_ms": 736.19,
+              "p95_ms": 853.98,
+              "body_bytes": 548700,
+              "statuses": {
+                "200": 50
+              }
+            },
+            "street_manifest": {
+              "count": 50,
+              "p50_ms": 479.71,
+              "p95_ms": 635.05,
+              "body_bytes": 2250300,
+              "statuses": {
+                "200": 50
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 8159100,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 2.79,
+          "local_tree_peak_rss_mib": 139.33
+        },
+        "cold_tiles_weather": {
+          "requests": 400,
+          "peak_in_flight": 50,
+          "elapsed_ms": 9399.89,
+          "routes": {
+            "building": {
+              "count": 100,
+              "p50_ms": 1774.43,
+              "p95_ms": 3053.5,
+              "body_bytes": 28822952,
+              "statuses": {
+                "200": 100
+              }
+            },
+            "detail": {
+              "count": 100,
+              "p50_ms": 427.81,
+              "p95_ms": 1061.47,
+              "body_bytes": 873063,
+              "statuses": {
+                "200": 100
+              }
+            },
+            "street": {
+              "count": 150,
+              "p50_ms": 1012.85,
+              "p95_ms": 1701.52,
+              "body_bytes": 6500670,
+              "statuses": {
+                "200": 150
+              }
+            },
+            "weather": {
+              "count": 50,
+              "p50_ms": 264.74,
+              "p95_ms": 394.06,
+              "body_bytes": 16817,
+              "statuses": {
+                "200": 50
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 36213502,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 12.87,
+          "local_tree_peak_rss_mib": 208.14
+        },
+        "warm_tiles_weather": {
+          "requests": 400,
+          "peak_in_flight": 50,
+          "elapsed_ms": 4141.61,
+          "routes": {
+            "building": {
+              "count": 100,
+              "p50_ms": 708.71,
+              "p95_ms": 1682.95,
+              "body_bytes": 28822952,
+              "statuses": {
+                "200": 100
+              }
+            },
+            "detail": {
+              "count": 100,
+              "p50_ms": 250.02,
+              "p95_ms": 652.67,
+              "body_bytes": 873063,
+              "statuses": {
+                "200": 100
+              }
+            },
+            "street": {
+              "count": 150,
+              "p50_ms": 342.75,
+              "p95_ms": 543.39,
+              "body_bytes": 6500670,
+              "statuses": {
+                "200": 150
+              }
+            },
+            "weather": {
+              "count": 50,
+              "p50_ms": 101.74,
+              "p95_ms": 194.68,
+              "body_bytes": 16817,
+              "statuses": {
+                "200": 50
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 36213502,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 4.05,
+          "local_tree_peak_rss_mib": 302.94
+        },
+        "synthetic_upstream_calls_after_cold": 3,
+        "additional_upstream_calls_warm": 0,
+        "auth_denied_status": 401,
+        "invalid_signature_status": 401
+      },
+      {
+        "sessions": 100,
+        "worker_cap": 100,
+        "cold_manifests": {
+          "requests": 300,
+          "peak_in_flight": 100,
+          "elapsed_ms": 4398.23,
+          "routes": {
+            "building_manifest": {
+              "count": 100,
+              "p50_ms": 1390.47,
+              "p95_ms": 1564.3,
+              "body_bytes": 10720200,
+              "statuses": {
+                "200": 100
+              }
+            },
+            "detail_manifest": {
+              "count": 100,
+              "p50_ms": 1462.97,
+              "p95_ms": 1644.19,
+              "body_bytes": 1097400,
+              "statuses": {
+                "200": 100
+              }
+            },
+            "street_manifest": {
+              "count": 100,
+              "p50_ms": 655.09,
+              "p95_ms": 1156.94,
+              "body_bytes": 4500600,
+              "statuses": {
+                "200": 100
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 16318200,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 5.88,
+          "local_tree_peak_rss_mib": 167.31
+        },
+        "cold_tiles_weather": {
+          "requests": 800,
+          "peak_in_flight": 100,
+          "elapsed_ms": 12121.19,
+          "routes": {
+            "building": {
+              "count": 200,
+              "p50_ms": 1742.44,
+              "p95_ms": 5253.78,
+              "body_bytes": 58132868,
+              "statuses": {
+                "200": 200
+              }
+            },
+            "detail": {
+              "count": 200,
+              "p50_ms": 647.59,
+              "p95_ms": 2464.41,
+              "body_bytes": 1769328,
+              "statuses": {
+                "200": 200
+              }
+            },
+            "street": {
+              "count": 300,
+              "p50_ms": 1078.95,
+              "p95_ms": 1617.72,
+              "body_bytes": 13014026,
+              "statuses": {
+                "200": 300
+              }
+            },
+            "weather": {
+              "count": 100,
+              "p50_ms": 375.3,
+              "p95_ms": 580.76,
+              "body_bytes": 33634,
+              "statuses": {
+                "200": 100
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 72949856,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 12.41,
+          "local_tree_peak_rss_mib": 249.54
+        },
+        "warm_tiles_weather": {
+          "requests": 800,
+          "peak_in_flight": 100,
+          "elapsed_ms": 13379.98,
+          "routes": {
+            "building": {
+              "count": 200,
+              "p50_ms": 2492.64,
+              "p95_ms": 6338.78,
+              "body_bytes": 58132868,
+              "statuses": {
+                "200": 200
+              }
+            },
+            "detail": {
+              "count": 200,
+              "p50_ms": 535.32,
+              "p95_ms": 1502.75,
+              "body_bytes": 1769328,
+              "statuses": {
+                "200": 200
+              }
+            },
+            "street": {
+              "count": 300,
+              "p50_ms": 1115.37,
+              "p95_ms": 1366.91,
+              "body_bytes": 13014026,
+              "statuses": {
+                "200": 300
+              }
+            },
+            "weather": {
+              "count": 100,
+              "p50_ms": 195.02,
+              "p95_ms": 389.64,
+              "body_bytes": 33634,
+              "statuses": {
+                "200": 100
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 72949856,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 12.81,
+          "local_tree_peak_rss_mib": 311.05
+        },
+        "synthetic_upstream_calls_after_cold": 3,
+        "additional_upstream_calls_warm": 0,
+        "auth_denied_status": 401,
+        "invalid_signature_status": 401
+      },
+      {
+        "sessions": 125,
+        "worker_cap": 125,
+        "cold_manifests": {
+          "requests": 375,
+          "peak_in_flight": 125,
+          "elapsed_ms": 2912.86,
+          "routes": {
+            "building_manifest": {
+              "count": 125,
+              "p50_ms": 1071.37,
+              "p95_ms": 1268.64,
+              "body_bytes": 13400250,
+              "statuses": {
+                "200": 125
+              }
+            },
+            "detail_manifest": {
+              "count": 125,
+              "p50_ms": 946.36,
+              "p95_ms": 1292.87,
+              "body_bytes": 1371750,
+              "statuses": {
+                "200": 125
+              }
+            },
+            "street_manifest": {
+              "count": 125,
+              "p50_ms": 455.4,
+              "p95_ms": 747.86,
+              "body_bytes": 5625750,
+              "statuses": {
+                "200": 125
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 20397750,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 3.6,
+          "local_tree_peak_rss_mib": 170.91
+        },
+        "cold_tiles_weather": {
+          "requests": 1000,
+          "peak_in_flight": 125,
+          "elapsed_ms": 10398.59,
+          "routes": {
+            "building": {
+              "count": 250,
+              "p50_ms": 1942.07,
+              "p95_ms": 4505.7,
+              "body_bytes": 72573102,
+              "statuses": {
+                "200": 250
+              }
+            },
+            "detail": {
+              "count": 250,
+              "p50_ms": 576.08,
+              "p95_ms": 1894.2,
+              "body_bytes": 2192338,
+              "statuses": {
+                "200": 250
+              }
+            },
+            "street": {
+              "count": 375,
+              "p50_ms": 724.71,
+              "p95_ms": 1147.03,
+              "body_bytes": 16190595,
+              "statuses": {
+                "200": 375
+              }
+            },
+            "weather": {
+              "count": 125,
+              "p50_ms": 444.87,
+              "p95_ms": 670.05,
+              "body_bytes": 42042,
+              "statuses": {
+                "200": 125
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 90998077,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 10.35,
+          "local_tree_peak_rss_mib": 293.57
+        },
+        "warm_tiles_weather": {
+          "requests": 1000,
+          "peak_in_flight": 125,
+          "elapsed_ms": 11047.62,
+          "routes": {
+            "building": {
+              "count": 250,
+              "p50_ms": 1892.95,
+              "p95_ms": 5448.49,
+              "body_bytes": 72573102,
+              "statuses": {
+                "200": 250
+              }
+            },
+            "detail": {
+              "count": 250,
+              "p50_ms": 878.28,
+              "p95_ms": 2946.15,
+              "body_bytes": 2192338,
+              "statuses": {
+                "200": 250
+              }
+            },
+            "street": {
+              "count": 375,
+              "p50_ms": 405.87,
+              "p95_ms": 627.94,
+              "body_bytes": 16190595,
+              "statuses": {
+                "200": 375
+              }
+            },
+            "weather": {
+              "count": 125,
+              "p50_ms": 402.38,
+              "p95_ms": 731.84,
+              "body_bytes": 42042,
+              "statuses": {
+                "200": 125
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 90998077,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 10.62,
+          "local_tree_peak_rss_mib": 317.05
+        },
+        "synthetic_upstream_calls_after_cold": 3,
+        "additional_upstream_calls_warm": 0,
+        "auth_denied_status": 401,
+        "invalid_signature_status": 401
+      }
+    ]
+  },
+  {
+    "scope": "isolated local pre-authenticated API burst workload, not simultaneous full browsers, deployment or sustained load",
+    "commit": "70720c7d447c6ce36a570029a8df0f2daded8266",
+    "recorded_at_utc": "2026-12-25T07:33:42.822967+00:00",
+    "node": "v24.24.0",
+    "max_in_flight": 125,
+    "cohorts": [
+      {
+        "sessions": 25,
+        "worker_cap": 25,
+        "cold_manifests": {
+          "requests": 75,
+          "peak_in_flight": 25,
+          "elapsed_ms": 1295.77,
+          "routes": {
+            "building_manifest": {
+              "count": 25,
+              "p50_ms": 339.86,
+              "p95_ms": 539.78,
+              "body_bytes": 2680050,
+              "statuses": {
+                "200": 25
+              }
+            },
+            "detail_manifest": {
+              "count": 25,
+              "p50_ms": 415.03,
+              "p95_ms": 556.62,
+              "body_bytes": 274350,
+              "statuses": {
+                "200": 25
+              }
+            },
+            "street_manifest": {
+              "count": 25,
+              "p50_ms": 279.84,
+              "p95_ms": 358.85,
+              "body_bytes": 1125150,
+              "statuses": {
+                "200": 25
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 4079550,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 1.52,
+          "local_tree_peak_rss_mib": 132.25
+        },
+        "cold_tiles_weather": {
+          "requests": 200,
+          "peak_in_flight": 25,
+          "elapsed_ms": 2551.52,
+          "routes": {
+            "building": {
+              "count": 50,
+              "p50_ms": 355.44,
+              "p95_ms": 733.26,
+              "body_bytes": 14382718,
+              "statuses": {
+                "200": 50
+              }
+            },
+            "detail": {
+              "count": 50,
+              "p50_ms": 256.83,
+              "p95_ms": 656.95,
+              "body_bytes": 450053,
+              "statuses": {
+                "200": 50
+              }
+            },
+            "street": {
+              "count": 75,
+              "p50_ms": 214.87,
+              "p95_ms": 241.39,
+              "body_bytes": 3324101,
+              "statuses": {
+                "200": 75
+              }
+            },
+            "weather": {
+              "count": 25,
+              "p50_ms": 211.57,
+              "p95_ms": 290.23,
+              "body_bytes": 8409,
+              "statuses": {
+                "200": 25
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 18165281,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 2.59,
+          "local_tree_peak_rss_mib": 175.48
+        },
+        "warm_tiles_weather": {
+          "requests": 200,
+          "peak_in_flight": 25,
+          "elapsed_ms": 2845.85,
+          "routes": {
+            "building": {
+              "count": 50,
+              "p50_ms": 496.34,
+              "p95_ms": 1264.62,
+              "body_bytes": 14382718,
+              "statuses": {
+                "200": 50
+              }
+            },
+            "detail": {
+              "count": 50,
+              "p50_ms": 178.81,
+              "p95_ms": 537.3,
+              "body_bytes": 450053,
+              "statuses": {
+                "200": 50
+              }
+            },
+            "street": {
+              "count": 75,
+              "p50_ms": 191.55,
+              "p95_ms": 255.97,
+              "body_bytes": 3324101,
+              "statuses": {
+                "200": 75
+              }
+            },
+            "weather": {
+              "count": 25,
+              "p50_ms": 161.45,
+              "p95_ms": 191.57,
+              "body_bytes": 8409,
+              "statuses": {
+                "200": 25
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 18165281,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 3.04,
+          "local_tree_peak_rss_mib": 207.04
+        },
+        "synthetic_upstream_calls_after_cold": 3,
+        "additional_upstream_calls_warm": 0,
+        "auth_denied_status": 401,
+        "invalid_signature_status": 401
+      },
+      {
+        "sessions": 50,
+        "worker_cap": 50,
+        "cold_manifests": {
+          "requests": 150,
+          "peak_in_flight": 50,
+          "elapsed_ms": 1333.49,
+          "routes": {
+            "building_manifest": {
+              "count": 50,
+              "p50_ms": 490.38,
+              "p95_ms": 542.24,
+              "body_bytes": 5360100,
+              "statuses": {
+                "200": 50
+              }
+            },
+            "detail_manifest": {
+              "count": 50,
+              "p50_ms": 319.02,
+              "p95_ms": 473.47,
+              "body_bytes": 548700,
+              "statuses": {
+                "200": 50
+              }
+            },
+            "street_manifest": {
+              "count": 50,
+              "p50_ms": 244.79,
+              "p95_ms": 471.43,
+              "body_bytes": 2250300,
+              "statuses": {
+                "200": 50
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 8159100,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 1.57,
+          "local_tree_peak_rss_mib": 138.72
+        },
+        "cold_tiles_weather": {
+          "requests": 400,
+          "peak_in_flight": 50,
+          "elapsed_ms": 4161.14,
+          "routes": {
+            "building": {
+              "count": 100,
+              "p50_ms": 663.76,
+              "p95_ms": 1590.22,
+              "body_bytes": 28822952,
+              "statuses": {
+                "200": 100
+              }
+            },
+            "detail": {
+              "count": 100,
+              "p50_ms": 263.0,
+              "p95_ms": 937.71,
+              "body_bytes": 873063,
+              "statuses": {
+                "200": 100
+              }
+            },
+            "street": {
+              "count": 150,
+              "p50_ms": 390.94,
+              "p95_ms": 458.37,
+              "body_bytes": 6500670,
+              "statuses": {
+                "200": 150
+              }
+            },
+            "weather": {
+              "count": 50,
+              "p50_ms": 146.66,
+              "p95_ms": 193.24,
+              "body_bytes": 16817,
+              "statuses": {
+                "200": 50
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 36213502,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 4.76,
+          "local_tree_peak_rss_mib": 205.13
+        },
+        "warm_tiles_weather": {
+          "requests": 400,
+          "peak_in_flight": 50,
+          "elapsed_ms": 3443.57,
+          "routes": {
+            "building": {
+              "count": 100,
+              "p50_ms": 737.04,
+              "p95_ms": 1816.76,
+              "body_bytes": 28822952,
+              "statuses": {
+                "200": 100
+              }
+            },
+            "detail": {
+              "count": 100,
+              "p50_ms": 221.42,
+              "p95_ms": 752.92,
+              "body_bytes": 873063,
+              "statuses": {
+                "200": 100
+              }
+            },
+            "street": {
+              "count": 150,
+              "p50_ms": 189.05,
+              "p95_ms": 218.18,
+              "body_bytes": 6500670,
+              "statuses": {
+                "200": 150
+              }
+            },
+            "weather": {
+              "count": 50,
+              "p50_ms": 129.8,
+              "p95_ms": 210.98,
+              "body_bytes": 16817,
+              "statuses": {
+                "200": 50
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 36213502,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 3.62,
+          "local_tree_peak_rss_mib": 263.61
+        },
+        "synthetic_upstream_calls_after_cold": 3,
+        "additional_upstream_calls_warm": 0,
+        "auth_denied_status": 401,
+        "invalid_signature_status": 401
+      },
+      {
+        "sessions": 100,
+        "worker_cap": 100,
+        "cold_manifests": {
+          "requests": 300,
+          "peak_in_flight": 100,
+          "elapsed_ms": 3097.05,
+          "routes": {
+            "building_manifest": {
+              "count": 100,
+              "p50_ms": 895.75,
+              "p95_ms": 1095.5,
+              "body_bytes": 10720200,
+              "statuses": {
+                "200": 100
+              }
+            },
+            "detail_manifest": {
+              "count": 100,
+              "p50_ms": 1128.97,
+              "p95_ms": 1272.13,
+              "body_bytes": 1097400,
+              "statuses": {
+                "200": 100
+              }
+            },
+            "street_manifest": {
+              "count": 100,
+              "p50_ms": 469.41,
+              "p95_ms": 704.39,
+              "body_bytes": 4500600,
+              "statuses": {
+                "200": 100
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 16318200,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 3.86,
+          "local_tree_peak_rss_mib": 164.85
+        },
+        "cold_tiles_weather": {
+          "requests": 800,
+          "peak_in_flight": 100,
+          "elapsed_ms": 9578.57,
+          "routes": {
+            "building": {
+              "count": 200,
+              "p50_ms": 2034.09,
+              "p95_ms": 4653.06,
+              "body_bytes": 58132868,
+              "statuses": {
+                "200": 200
+              }
+            },
+            "detail": {
+              "count": 200,
+              "p50_ms": 330.74,
+              "p95_ms": 1370.48,
+              "body_bytes": 1769328,
+              "statuses": {
+                "200": 200
+              }
+            },
+            "street": {
+              "count": 300,
+              "p50_ms": 873.52,
+              "p95_ms": 1134.17,
+              "body_bytes": 13014026,
+              "statuses": {
+                "200": 300
+              }
+            },
+            "weather": {
+              "count": 100,
+              "p50_ms": 240.6,
+              "p95_ms": 284.48,
+              "body_bytes": 33634,
+              "statuses": {
+                "200": 100
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 72949856,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 10.35,
+          "local_tree_peak_rss_mib": 268.6
+        },
+        "warm_tiles_weather": {
+          "requests": 800,
+          "peak_in_flight": 100,
+          "elapsed_ms": 9162.88,
+          "routes": {
+            "building": {
+              "count": 200,
+              "p50_ms": 1739.17,
+              "p95_ms": 4652.22,
+              "body_bytes": 58132868,
+              "statuses": {
+                "200": 200
+              }
+            },
+            "detail": {
+              "count": 200,
+              "p50_ms": 457.82,
+              "p95_ms": 1988.46,
+              "body_bytes": 1769328,
+              "statuses": {
+                "200": 200
+              }
+            },
+            "street": {
+              "count": 300,
+              "p50_ms": 435.84,
+              "p95_ms": 574.12,
+              "body_bytes": 13014026,
+              "statuses": {
+                "200": 300
+              }
+            },
+            "weather": {
+              "count": 100,
+              "p50_ms": 146.17,
+              "p95_ms": 278.29,
+              "body_bytes": 33634,
+              "statuses": {
+                "200": 100
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 72949856,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 7.59,
+          "local_tree_peak_rss_mib": 288.19
+        },
+        "synthetic_upstream_calls_after_cold": 3,
+        "additional_upstream_calls_warm": 0,
+        "auth_denied_status": 401,
+        "invalid_signature_status": 401
+      },
+      {
+        "sessions": 125,
+        "worker_cap": 125,
+        "cold_manifests": {
+          "requests": 375,
+          "peak_in_flight": 125,
+          "elapsed_ms": 10582.34,
+          "routes": {
+            "building_manifest": {
+              "count": 125,
+              "p50_ms": 3657.83,
+              "p95_ms": 5881.52,
+              "body_bytes": 13400250,
+              "statuses": {
+                "200": 125
+              }
+            },
+            "detail_manifest": {
+              "count": 125,
+              "p50_ms": 4894.59,
+              "p95_ms": 6929.24,
+              "body_bytes": 1371750,
+              "statuses": {
+                "200": 125
+              }
+            },
+            "street_manifest": {
+              "count": 125,
+              "p50_ms": 877.73,
+              "p95_ms": 1363.98,
+              "body_bytes": 5625750,
+              "statuses": {
+                "200": 125
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 20397750,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 13.51,
+          "local_tree_peak_rss_mib": 171.5
+        },
+        "cold_tiles_weather": {
+          "requests": 1000,
+          "peak_in_flight": 125,
+          "elapsed_ms": 26093.78,
+          "routes": {
+            "building": {
+              "count": 250,
+              "p50_ms": 3944.4,
+              "p95_ms": 8599.79,
+              "body_bytes": 72573102,
+              "statuses": {
+                "200": 250
+              }
+            },
+            "detail": {
+              "count": 250,
+              "p50_ms": 1533.93,
+              "p95_ms": 4991.2,
+              "body_bytes": 2192338,
+              "statuses": {
+                "200": 250
+              }
+            },
+            "street": {
+              "count": 375,
+              "p50_ms": 2674.12,
+              "p95_ms": 3290.76,
+              "body_bytes": 16190595,
+              "statuses": {
+                "200": 375
+              }
+            },
+            "weather": {
+              "count": 125,
+              "p50_ms": 1133.05,
+              "p95_ms": 1408.27,
+              "body_bytes": 42042,
+              "statuses": {
+                "200": 125
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 90998077,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 26.99,
+          "local_tree_peak_rss_mib": 317.73
+        },
+        "warm_tiles_weather": {
+          "requests": 1000,
+          "peak_in_flight": 125,
+          "elapsed_ms": 18947.97,
+          "routes": {
+            "building": {
+              "count": 250,
+              "p50_ms": 2877.39,
+              "p95_ms": 9753.61,
+              "body_bytes": 72573102,
+              "statuses": {
+                "200": 250
+              }
+            },
+            "detail": {
+              "count": 250,
+              "p50_ms": 1284.32,
+              "p95_ms": 4413.71,
+              "body_bytes": 2192338,
+              "statuses": {
+                "200": 250
+              }
+            },
+            "street": {
+              "count": 375,
+              "p50_ms": 458.88,
+              "p95_ms": 899.23,
+              "body_bytes": 16190595,
+              "statuses": {
+                "200": 375
+              }
+            },
+            "weather": {
+              "count": 125,
+              "p50_ms": 558.73,
+              "p95_ms": 892.54,
+              "body_bytes": 42042,
+              "statuses": {
+                "200": 125
+              }
+            }
+          },
+          "non_2xx": 0,
+          "body_bytes": 90998077,
+          "transport_errors": {},
+          "local_tree_cpu_seconds": 17.49,
+          "local_tree_peak_rss_mib": 326.09
+        },
+        "synthetic_upstream_calls_after_cold": 3,
+        "additional_upstream_calls_warm": 0,
+        "auth_denied_status": 401,
+        "invalid_signature_status": 401
+      }
+    ]
+  }
+]
