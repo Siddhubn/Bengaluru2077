@@ -36,6 +36,6 @@ Playwright headless Chromium with software WebGL (SwiftShader), 1,200 × 820 CSS
 - The OSM export validator passed for index links, coverage, geometry, source IDs and omission of OSM editor/account fields. The Copernicus surface grid is separately attributed.
 - Chromium software WebGL passed the map startup, all ten mode controls, source-backed map picking, orbit and zoom, search, area/distance tool, cinematic tour start/stop, attributed PNG download, URL state restoration and IndexedDB reuse.
 - The app kept central geometry on screen when the overview request returned HTTP 503, and Retry restored it. A 390 px viewport fit without horizontal overflow. With WebGL disabled, the application displayed its fallback and retained place search.
-- Captures: [After Dark](atlas-after-dark.jpg), [Natural](atlas-natural.jpg), [390 px mobile](atlas-mobile.jpg).
+- Captures: [After Dark](../../atlas-after-dark.jpg), [Natural](../../atlas-natural.jpg), [390 px mobile](../../atlas-mobile.jpg).
 
 The app is deliberately build-free. GitHub Pages serves the same relative ESM, CSS and map assets tested under the project subpath.

@@ -27,7 +27,7 @@ Representative clipped window results:
 | Central Bengaluru | 7.52 km² | 6,606 | 116.06 km | 43 / 421 / 6,142 |
 | Whitefield | 14.94 km² | 11,465 | 196.71 km | 82 / 548 / 10,835 |
 
-[Source and build pipeline](Map-data.md) · [Geometry, tag matching and height provenance](TWIN-GEOMETRY.md) · [Surface provenance](SURFACE-ELEVATION.md) · [Original City Signal gallery](CITY-SIGNAL.md)
+[Source and build pipeline](../data/Map-data.md) · [Geometry, tag matching and height provenance](../data/TWIN-GEOMETRY.md) · [Surface provenance](../data/SURFACE-ELEVATION.md) · [Original City Signal gallery](CITY-SIGNAL.md)
 
 - **Static factual source:** OpenStreetMap contributors, ODbL 1.0. Layer and alignment tags are incomplete. No overlapping footprint dataset was merged.
 - **Derived / estimated:** Coordinates and approximate distances use a common regional projection or spherical calculations. Estimated bridge and rail heights are not engineering clearances. The [Copernicus surface model](https://registry.opendata.aws/copernicus-dem/) includes buildings and vegetation. It remains shading, contours and inspection rather than ground deformation.
@@ -37,11 +37,11 @@ Representative clipped window results:
 
 ## Reproduce the checks
 
-Serve the repository root over HTTP (no build step). Run the npm syntax and test commands, the EGL shader verifier, and both browser verifiers listed in the README. The digital twin browser test uses a deterministic forecast fixture; a production-origin CORS request tests the actual service separately. The compare-digital-twin.py script renders matched viewpoints from two served checkouts and writes raw telemetry.
+Serve the repository root over HTTP (no build step). Run the npm syntax and test commands, the EGL shader verifier, and both browser verifiers listed in the README. The digital twin browser test uses a deterministic forecast fixture; a production-origin CORS request tests the actual service separately. The scripts/atlas/compare-digital-twin.py script renders matched viewpoints from two served checkouts and writes raw telemetry.
 
 ## Browser evidence
 
-![MG Road before and after, height provenance map, and hypothetical park overlay](digital-twin-preview.jpg)
+![MG Road before and after, height provenance map, and hypothetical park overlay](../../digital-twin-preview.jpg)
 
 Top: City Signal’s MG Road shot at 0:44 before (left) and after (right). Bottom: mapped height provenance (left) and a hypothetical park overlay (right). These are actual Chromium/WebGL frames, not design mockups.
 
@@ -50,7 +50,7 @@ Top: City Signal’s MG Road shot at 0:44 before (left) and after (right). Botto
 - Explorer regression includes real orthographic rendering, layer/share restoration, drone and street controls, measurements and GeoJSON, sector comparison, scenario history, opt-in model conditions and lazy media fallback.
 - Main map windows: 6,384,531 bytes compressed and 46,704,102 bytes decoded. Supplemental OSM tags: 285,813 compressed bytes. Map index: 1,025,120 bytes raw. The non-vendor HTML/CSS/JS footprint went from 52,807 to 78,180 bytes in a reproducible per-file gzip size estimate. All Three.js vendor and film media files remain unchanged.
 
-[Matched before/after gallery (11 viewpoints)](digital-twin-comparison.jpg) · [18-second real browser recording](https://siddhubn.github.io/namooru-RCB/digital-twin-demo.mp4)
+[Matched before/after gallery (11 viewpoints)](../../digital-twin-comparison.jpg) · [18-second real browser recording](https://siddhubn.github.io/namooru-RCB/digital-twin-demo.mp4)
 
 The gallery pairs the same coordinates, camera, time of day and style in each build. The surface panel is the coarse Copernicus DSM, not a reconstructed ground mesh. The low-angle road panel is not photographic Street View.
 
@@ -73,4 +73,4 @@ Cross-city selections now move the camera immediately instead of playing a long 
 | Manyata | 3.76 s | 1.70 s |
 | Return to already-loaded Whitefield | 896 ms | 11 ms |
 
-Each is a median of three fresh browser contexts on a local HTTP mirror using Chromium 140/SwiftShader, 1080×720, DPR 1, Reality mode and Auto. The test measures the first matching building mesh submitted for drawing, not physical display latency. It does not predict native-GPU frame rates or CDN latency. Cold startup was not reliably faster (2.00 s vs 2.20 s to the first frame in these samples); the gains here are for navigation after the app opens. Reproduce with **benchmark-navigation.py** against a checkout of each version.
+Each is a median of three fresh browser contexts on a local HTTP mirror using Chromium 140/SwiftShader, 1080×720, DPR 1, Reality mode and Auto. The test measures the first matching building mesh submitted for drawing, not physical display latency. It does not predict native-GPU frame rates or CDN latency. Cold startup was not reliably faster (2.00 s vs 2.20 s to the first frame in these samples); the gains here are for navigation after the app opens. Reproduce with **scripts/atlas/benchmark-navigation.py** against a checkout of each version.

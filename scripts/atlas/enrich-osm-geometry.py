@@ -26,7 +26,7 @@ def build(source, atlas, output):
     with source.open('rb') as f:
         digest = hashlib.file_digest(f, 'sha256').hexdigest()
     if digest != SHA256:
-        raise ValueError(f'Snapshot hash differs from Map-data.md: {digest}')
+        raise ValueError(f'Snapshot hash differs from docs/data/Map-data.md: {digest}')
 
     expected = collections.defaultdict(set)
     files = sorted(atlas.glob('tile-*.json.gz'))

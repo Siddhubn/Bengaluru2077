@@ -18,4 +18,4 @@ These visuals are purpose-built for their locations, not photogrammetry. They us
 
 ## Elsewhere
 
-Packed above-grade motor-road decks use a continuous ribbon through bends and different fascia depth and width for viaducts versus shorter bridges. Lane paint on scenery is limited to road records with mapped lane counts. This improves the shared rendering without assigning a landmark's design to another structure. For coverage, see [the flyover audit](../ROAD-VIADUCT-SOURCES.md). Maps © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0.
+Packed above-grade motor-road decks use a continuous ribbon through bends and different fascia depth and width for viaducts versus shorter bridges. Lane paint on scenery is limited to road records with mapped lane counts. This improves the shared rendering without assigning a landmark's design to another structure. For coverage, see [the flyover audit](data/ROAD-VIADUCT-SOURCES.md). Maps © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0.

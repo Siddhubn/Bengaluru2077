@@ -14,13 +14,13 @@ npm run typecheck
 npm run build
 ```
 
-The [functional regression workflow and manual release matrix](docs/RELEASE-REGRESSION.md) cover pull-request checks and cross-browser smoke testing.
+The [functional regression workflow and manual release matrix](../RELEASE-REGRESSION.md) cover pull-request checks and cross-browser smoke testing.
 
-Use `npm run dev` for manual local checks; production-mode access must be configured privately (see [README](README.md)). A successful build or test suite does not establish frame-rate performance on a particular device.
+Use `npm run dev` for manual local checks; production-mode access must be configured privately (see [README](../../README.md)). A successful build or test suite does not establish frame-rate performance on a particular device.
 
 ## Citywide stream
 
-The default ride is citywide within the mapped municipal boundary. It fetches indexed street/context (600 m), building (1,200 m) and street-detail (600 m) tiles near the player through first-party APIs. Nearby collision and geometry are decoded locally. Recently visited CPU data is retained in size- and count-bounded caches; distant rendering geometry is removed. The service worker does not cache the private game or maps for offline access. See [city ride coverage](CITY-RIDE.md), [stream implementation](src/ride/city-stream.ts) and [game installation](docs/GAME-PWA.md).
+The default ride is citywide within the mapped municipal boundary. It fetches indexed street/context (600 m), building (1,200 m) and street-detail (600 m) tiles near the player through first-party APIs. Nearby collision and geometry are decoded locally. Recently visited CPU data is retained in size- and count-bounded caches; distant rendering geometry is removed. The service worker does not cache the private game or maps for offline access. See [city ride coverage](../experiences/CITY-RIDE.md), [stream implementation](../../src/ride/city-stream.ts) and [game installation](../GAME-PWA.md).
 
 The original Central and Majestic pilots use separate small world datasets. Their results must not be generalized to the streamed city mode. Live weather makes an optional first-party API request for the simulated neighborhood; it does not use device GPS.
 
@@ -38,4 +38,4 @@ The following figures are kept as evidence of the original Central-sector protot
 - One local run used headless Chromium 140.0.7339.0 on a Linux x86-64 cloud VM, software WebGL (ANGLE/SwiftShader), 1,280 × 800 viewport and Auto quality at a 0.58 render scale. The first visible speed HUD appeared after 2.94 s. Throttle reached 24 km/h; braking reached 0.
 - In five seconds with recording enabled, median requestAnimationFrame interval was 200 ms; p95 was 367 ms (24 samples). The original compact sector map JSON was 451,230 bytes (about 117 KB gzip). These numbers describe the historical software stress case, not the current citywide loading cost or hardware performance.
 
-Historical evidence: [chase](ride-evidence/central-chase.jpg), [rider](ride-evidence/central-rider.jpg), [touch layout](ride-evidence/central-mobile.jpg), [recorded ride](ride-evidence/central-ride.mp4). The historical `verify-ride.py` script captured that prototype; its older default route, labels and mobile layout should not be treated as the current citywide end-to-end benchmark.
+Historical evidence: [chase](../../ride-evidence/central-chase.jpg), [rider](../../ride-evidence/central-rider.jpg), [touch layout](../../ride-evidence/central-mobile.jpg), [recorded ride](../../ride-evidence/central-ride.mp4). The historical `scripts/legacy/verify-ride.py` script captured that prototype; its older default route, labels and mobile layout should not be treated as the current citywide end-to-end benchmark.

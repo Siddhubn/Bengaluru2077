@@ -21,4 +21,4 @@ python scripts/pack-city-buildings.py /path/to/sha-verified-karnataka.pbf
 node --test tests/buildings/city-buildings.test.mjs
 ```
 
-The manifest is in [data/city-buildings/manifest.json](data/city-buildings/manifest.json); the gzip shards alongside it contain the complete published derived set. The same data is browsable through `/api/buildings` and `/api/buildings?tile=X_Z`. Batches are bounded at runtime; the browser does not download the entire city at startup. Running the packer again against a newer snapshot requires explicitly verifying the revised source and boundary and rebuilding the whole manifest.
+The manifest is in [data/city-buildings/manifest.json](../../data/city-buildings/manifest.json); the gzip shards alongside it contain the complete published derived set. The same data is browsable through `/api/buildings` and `/api/buildings?tile=X_Z`. Batches are bounded at runtime; the browser does not download the entire city at startup. Running the packer again against a newer snapshot requires explicitly verifying the revised source and boundary and rebuilding the whole manifest.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run: python benchmark-navigation.py CHECKOUT --chrome PATH [--trials 3] [--latency 60 --mbps 8].
+"""Run: python scripts/atlas/benchmark-navigation.py CHECKOUT --chrome PATH [--trials 3] [--latency 60 --mbps 8].
 Uses Chromium SwiftShader and an HTTP mirror. Injects observers in served JS only.
 Render means first submitted/drawn matching building mesh, not presentation/GPU fencing.
 """

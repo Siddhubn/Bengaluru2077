@@ -27,9 +27,9 @@ The standalone atlas retains all 13 map windows from v1.0.0. Its Architectural S
 ## Runtime architecture
 
 - **Timeline:** Arc-length Catmull–Rom camera paths, target-based quaternions and eased geographic transitions. A spatial building-bounds check avoids many incidental facade intersections. The street camera samples piecewise road geometry. The timeline uses the same sample function when playing or seeking, pauses for missing required tiles, and allows retry or a different chapter.
-- **Geography:** The existing reproducible compressed, versioned tile pipeline serves the full film from GitHub Pages. Atlas tiles remain on demand; the film holds the adjacent chapters and the network overview while evicting unused detail. Worker-side projection and transfer buffers keep raw parsing and geometry generation off the render loop as much as possible. Data and run dates are in [Map-data.md](Map-data.md).
+- **Geography:** The existing reproducible compressed, versioned tile pipeline serves the full film from GitHub Pages. Atlas tiles remain on demand; the film holds the adjacent chapters and the network overview while evicting unused detail. Worker-side projection and transfer buffers keep raw parsing and geometry generation off the render loop as much as possible. Data and run dates are in [Map-data.md](../data/Map-data.md).
 - **Rendering:** Batched roof, wall, courtyard-edge and vertical-seam buffers. GLSL handles height reveal, survey palettes, projected floor and window patterns, atmospheric depth, local scan waves, clip planes, lake shading and optional grain. Geometry outline meshes are not drawn in legacy atlas styles. Scene-focused instancing adds street props and park canopy without individual draw calls per object.
-- **Detail:** [Landmark documentation](MODEL-SOURCES.md) distinguishes mapped outer rings from interpretive details. The station X-ray is not a surveyed station interior. The film's HUD reports actual camera coordinates, heading, height above the displayed plane, field of view and active geometry counts.
+- **Detail:** [Landmark documentation](../data/MODEL-SOURCES.md) distinguishes mapped outer rings from interpretive details. The station X-ray is not a surveyed station interior. The film's HUD reports actual camera coordinates, heading, height above the displayed plane, field of view and active geometry counts.
 - **Access:** Keyboard-accessible chapter selection, pause/seek/restart, optional HUD and clean FX, and still chapter views when reduced motion is enabled. Unsupported WebGL falls back to mapped place search. No runtime geocoder, paid service, backend, API key or video playback.
 
 ## Data integrity and limits
@@ -40,12 +40,12 @@ Scope is the nine authored scenes and existing Atlas coverage, not uniform high-
 
 ## Browser capture gallery
 
-These are frames from the running browser renderer, not mockups or reference-video stills. [Watch a short Vidhana Soudha excerpt](signal-clip.mp4), assembled from 42 successive browser captures. Its encode rate is not a measured real-time frame rate.
+These are frames from the running browser renderer, not mockups or reference-video stills. [Watch a short Vidhana Soudha excerpt](../../signal-clip.mp4), assembled from 42 successive browser captures. Its encode rate is not a measured real-time frame rate.
 
-- [Landing](signal-title.jpg), [Acquisition](signal-acquisition.jpg), [Reconstruction](signal-reconstruction.jpg)
-- [Whitefield](signal-whitefield.jpg), [MG Road](signal-mg-road.jpg), [Metro X-Ray](signal-metro-xray.jpg), [Metropolitan network](signal-network.jpg)
-- [Ulsoor](signal-ulsoor.jpg), [Vidhana Soudha](signal-vidhana-soudha.jpg), [Final pullback](signal-final-reveal.jpg)
-- [Lalbagh Glass House in the atlas](signal-glasshouse.jpg), [mobile chapter view](signal-mobile.jpg)
+- [Landing](../../signal-title.jpg), [Acquisition](../../signal-acquisition.jpg), [Reconstruction](../../signal-reconstruction.jpg)
+- [Whitefield](../../signal-whitefield.jpg), [MG Road](../../signal-mg-road.jpg), [Metro X-Ray](../../signal-metro-xray.jpg), [Metropolitan network](../../signal-network.jpg)
+- [Ulsoor](../../signal-ulsoor.jpg), [Vidhana Soudha](../../signal-vidhana-soudha.jpg), [Final pullback](../../signal-final-reveal.jpg)
+- [Lalbagh Glass House in the atlas](../../signal-glasshouse.jpg), [mobile chapter view](../../signal-mobile.jpg)
 
 ## Geometry and performance
 
@@ -74,8 +74,8 @@ Run JavaScript checks and geography, timeline, metro, landmark and canopy unit t
 
 With Python Playwright and Chromium installed, serve the repository root and run:
 
-    python verify-city-signal.py --url http://localhost:8000/
+    python scripts/atlas/verify-city-signal.py --url http://localhost:8000/
 
-On Linux with Mesa EGL available, `python verify-signal-glsl.py` also compiles and links both rendering paths against OpenGL ES 3. See [Atlas-report.md](Atlas-report.md) for the baseline explorer architecture and previous-release benchmark.
+On Linux with Mesa EGL available, `python scripts/atlas/verify-signal-glsl.py` also compiles and links both rendering paths against OpenGL ES 3. See [Atlas-report.md](../architecture/Atlas-report.md) for the baseline explorer architecture and previous-release benchmark.
 
 The release-candidate Chromium run verified all nine chapters, seek and pause, restart, Escape to the explorer, PNG export, both landmarks through the explorer, a 390 px layout, reduced motion and the non-WebGL search fallback. The tested build and asset paths are identical to the static Pages root layout.
