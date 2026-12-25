@@ -72,7 +72,7 @@ exact real-world dimensions are fabricated.
 ```bash
 python -m pip install osmium shapely
 python scripts/pack-underpass-gaps.py /path/to/pinned-karnataka.pbf
-node --import tsx --test ride-underpass-gap.test.mjs
+node --import tsx --test tests/ride/ride-underpass-gap.test.mjs
 ```
 
 The overlay retains original records as an integrity guard, only replaces
@@ -94,4 +94,4 @@ Re-auditing the original SHA-checked packed tile found exact one-way, permitted 
 
 Both modeled routes are 136 m and use only the named source geometry. The original ten-direction supplement remains unchanged. This leaves 21 of the historical 33 residual candidate IDs unsupported, not 23. The remaining Millers Road multi-way branches still need verified vertical profiles: the [Bengaluru Smart City project inventory](https://opendata.benscl.com/sites/default/files/Data%20for%20ODP.pdf#page=9) identifies the public connection, but not as-built approach depths or continuous layer relationships. The proposed Chalukya/Millers elevated project drawings were tender designs, not as-built evidence for the separate Cantonment railway junction. Ullal is still awaiting independently confirmed public opening; available [16 December reports](https://nammaward.in/bytes/88) repeat a GBA instruction to open, rather than confirming the opening happened.
 
-Reproduce with `python scripts/pack-maharani-underpass.py` (standard library, SHA-pinned included map archive); verify with `node --import tsx --test ride-maharani-underpass.test.mjs ride-underpass-runs.test.mjs`. Exact source row checks fail closed; no other underpass's roof clearance changes. No claim is made that the model is a complete engineering survey.
+Reproduce with `python scripts/pack-maharani-underpass.py` (standard library, SHA-pinned included map archive); verify with `node --import tsx --test tests/ride/ride-maharani-underpass.test.mjs tests/ride/ride-underpass-runs.test.mjs`. Exact source row checks fail closed; no other underpass's roof clearance changes. No claim is made that the model is a complete engineering survey.

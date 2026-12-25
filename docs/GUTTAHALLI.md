@@ -27,5 +27,5 @@ Search also accepts PG Halli / Palace Guttahalli. Starts use existing mapped roa
 ```sh
 python -m pip install osmium shapely
 python scripts/pack-guttahalli.py . /path/to/karnataka.pbf src/ride/guttahalli-data.json
-node --import tsx --test ride-guttahalli.test.mjs
+node --import tsx --test tests/ride/ride-guttahalli.test.mjs
 ```

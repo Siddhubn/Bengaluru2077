@@ -9,7 +9,7 @@ The motorcycle game runs [Rapier 3D](https://rapier.rs/) WASM in the browser. Th
 
 This is an assisted, game-oriented model, not a validated motorsport or crash-dynamics simulator. The chassis stays upright for stability and the rendered lean is an approximation. The wheel contacts sample a shared surface rather than independently simulating deformable tyres or articulated swingarms. An OSM centreline alone does not establish ramps, lane rules, measured pavement grade or physics readiness; the active scene's data and coverage determine those limits.
 
-Tests: `node --import tsx --test ride-physics.test.mjs` (Node.js 24 was used in verification). These cover acceleration and braking, equal results at 30/120 display Hz, a Rapier obstacle collision, recovery, the coverage boundary, uphill dynamics and wet/preset differences.
+Tests: `node --import tsx --test tests/ride/ride-physics.test.mjs` (Node.js 24 was used in verification). These cover acceleration and braking, equal results at 30/120 display Hz, a Rapier obstacle collision, recovery, the coverage boundary, uphill dynamics and wet/preset differences.
 
 ## Street handling refinement
 

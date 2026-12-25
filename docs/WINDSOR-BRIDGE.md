@@ -20,7 +20,7 @@ Reproduce the pinned source overlay:
 
 ```sh
 python scripts/pack-windsor-corridor.py . /path/to/karnataka.pbf data/ride-city/windsor-corridor.json
-node --import tsx --test ride-windsor-corridor.test.mjs
+node --import tsx --test tests/ride/ride-windsor-corridor.test.mjs
 ```
 
 ## Ride
@@ -34,5 +34,5 @@ node --import tsx --test ride-windsor-corridor.test.mjs
 ```sh
 python -m pip install osmium shapely
 python scripts/pack-windsor.py . /path/to/karnataka.pbf src/ride/windsor-data.json
-node --import tsx --test ride-windsor.test.mjs
+node --import tsx --test tests/ride/ride-windsor.test.mjs
 ```

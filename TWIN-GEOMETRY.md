@@ -16,7 +16,7 @@ The optional Copernicus grid is a coarse **surface model**, not a local bare-ear
 - Supported tagged roof family enables restrained reconstruction: gabled and hipped roofs on near-rectangles; pyramidal roofs on small convex outlines. Holed/concave or explicitly oriented polygons and complex unmodelled roof families are retained as flat shells. Roof rise uses a valid OSM roof-height tag if present; otherwise it is an explicit conservative estimate capped at 2.5 m and 23% of the wall-to-ridge height. Decorative façades are generated, not surveyed. Standalone parts are not extracted without reconciling parent shells in the data pipeline.
 - The confidence view is a categorical provenance aid: mint means a valid OSM height tag (sourced, not necessarily surveyed), blue means a calculation from tagged floors (derived), amber means a class and footprint estimate. It is not a numerical accuracy score.
 
-Run `node --test geo-geometry.test.mjs` to validate real shipped tiles plus synthetic edge cases for the horizontal coordinate frame, unit parsing, corridor joins and levels, projected footprints, courtyards, roofs, and feature identifiers. `python verify-signal-glsl.py` compiles and links the real shaders with EGL and OpenGL ES 3.
+Run `node --test tests/atlas/geo-geometry.test.mjs` to validate real shipped tiles plus synthetic edge cases for the horizontal coordinate frame, unit parsing, corridor joins and levels, projected footprints, courtyards, roofs, and feature identifiers. `python verify-signal-glsl.py` compiles and links the real shaders with EGL and OpenGL ES 3.
 
 ## Same-snapshot tag enrichment
 

@@ -12,7 +12,7 @@ Pause freezes the existing ride simulation and opens a resume/setup/location men
 
 No map, traffic, collision, physics, lighting, access/session, notification delivery or service-worker behavior is changed. The presentation uses existing local fonts, CSS and inline SVG (no external assets or additional WebGL passes). Gauge values are derived from the existing HUD sample; reduced-motion preferences disable the loading animation and button transitions. PWA native install behavior remains browser-dependent.
 
-Regression coverage: `ride-game-hud.test.mjs` exercises gauge values, reverse display, four explicit control faces, independent input holds and compact desktop mode. Browser validation should cover a landscape touch device and keyboard desktop, opening and dismissing pause/setup/search/radar, rotation, and game-only installation. Emulated mobile testing is not equivalent to physical device validation.
+Regression coverage: `tests/ride/ride-game-hud.test.mjs` exercises gauge values, reverse display, four explicit control faces, independent input holds and compact desktop mode. Browser validation should cover a landscape touch device and keyboard desktop, opening and dismissing pause/setup/search/radar, rotation, and game-only installation. Emulated mobile testing is not equivalent to physical device validation.
 
 ## Existing search and location behavior
 

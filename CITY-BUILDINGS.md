@@ -18,7 +18,7 @@ Both 3D and 2D select indexed tiles intersecting the current viewport, including
 ```sh
 python -m pip install osmium==4.4.0 shapely==2.2.0
 python scripts/pack-city-buildings.py /path/to/sha-verified-karnataka.pbf
-node --test city-buildings.test.mjs
+node --test tests/buildings/city-buildings.test.mjs
 ```
 
 The manifest is in [data/city-buildings/manifest.json](data/city-buildings/manifest.json); the gzip shards alongside it contain the complete published derived set. The same data is browsable through `/api/buildings` and `/api/buildings?tile=X_Z`. Batches are bounded at runtime; the browser does not download the entire city at startup. Running the packer again against a newer snapshot requires explicitly verifying the revised source and boundary and rebuilding the whole manifest.

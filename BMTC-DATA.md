@@ -9,7 +9,7 @@ Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright
 Rebuild with Python, osmium and Shapely:
 
     python scripts/pack-bmtc.py /path/to/karnataka.pbf --boundary src/ride/city-boundary.json --out public/ride/bmtc.json
-    node --test ride-bmtc-data.test.mjs
+    node --test tests/ride/ride-bmtc-data.test.mjs
 
 ## Stop architecture
 
