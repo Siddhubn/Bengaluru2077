@@ -600,6 +600,9 @@ def test_bmtc_recovery(browser,base,code,require_3d):
         notice=f.page.get_by_text('Bus stops unavailable · retrying',exact=True)
         expect(notice).to_be_visible()
         expect(canvas).to_have_attribute('data-city-bus-stops','0')
+        hud=f.page.get_by_test_id('ride-area-name')
+        expect(hud).to_have_text('Embassy Golf Links',timeout=TIMEOUT)
+        expect(hud).to_have_attribute('data-area-source','bus-stop')
         f.page.wait_for_function("()=>Number(document.querySelector('.ride-canvas').dataset.cityVehicles)>0")
         prior=f.counts.get('/ride/bmtc.json',0)
         assert prior>=1
@@ -617,6 +620,7 @@ def test_bmtc_recovery(browser,base,code,require_3d):
         f.page.get_by_role('button',name='Close setup').click()
         expect(canvas).to_have_attribute('data-city-vehicles','0',timeout=TIMEOUT)
         expect(canvas).to_have_attribute('data-city-bus-shelters','3')
+        expect(hud).to_have_text('Embassy Golf Links')
         f.page.get_by_role('button',name='Setup').click()
         f.page.get_by_label('Street life').select_option('On')
         f.page.get_by_role('button',name='Close setup').click()
@@ -626,6 +630,8 @@ def test_bmtc_recovery(browser,base,code,require_3d):
         f.page.wait_for_function("""()=>{const d=document.querySelector('.ride-canvas').dataset;
             return Math.abs(Number(d.riderX)+334.3634)<50&&Math.abs(Number(d.riderZ)-390.8258)<50
               &&Number(d.cityBusBerths)>0}""",timeout=TIMEOUT)
+        expect(hud).to_have_text('Hudson Circle',timeout=TIMEOUT)
+        expect(hud).to_have_attribute('data-area-source','bus-stop')
         assert f.counts['/ride/bmtc.json']==recovered
         print('BMTC: 503 preserves traffic, real EGL shelters and Hudson berths recover without reload',flush=True)
     finally:
