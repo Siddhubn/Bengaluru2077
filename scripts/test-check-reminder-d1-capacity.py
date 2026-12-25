@@ -12,10 +12,11 @@ ACCOUNT="a"*32; TOKEN="fixture-token"; SECRET="b"*64
 DB="12345678-1234-1234-1234-123456789abc"
 NOW=1_800_000_000
 class Fixture:
-    def __init__(self,over=False,missing=False,fail=False,occupied=False):
+    def __init__(self,over=False,missing=False,fail=False,occupied=False,intrude=False):
         self.db=sqlite3.connect(":memory:")
         self.db.executescript(Path("cloudflare/reminders/schema.sql").read_text())
         self.over,self.missing,self.fail=over,missing,fail
+        self.intrude=intrude
         self.calls=[];self.worker_count=0;self.seeded=False
         if occupied:
             self.db.execute("INSERT INTO reminder_subscriptions(id,endpoint,p256dh,auth,consent_at,last_visit) VALUES(?,?,?,?,?,?)",("0"*64,"https://fcm.googleapis.com/fcm/send/unrelated","x","x",1,1))
@@ -39,6 +40,9 @@ class Fixture:
                     if q["sql"].startswith("INSERT INTO reminder_subscriptions"):
                         self.seeded=True
                     cur=self.db.execute(q["sql"],q["params"])
+                    if self.intrude and q["sql"].startswith("UPDATE reminder_subscriptions SET last_visit=?,consent_at=?"):
+                        self.db.execute("INSERT INTO reminder_subscriptions(id,endpoint,p256dh,auth,consent_at,last_visit) VALUES(?,?,?,?,?,?)",("f"*64,"https://fcm.googleapis.com/fcm/send/unrelated","real","real",NOW*1000,NOW*1000))
+                        self.intrude=False
                     columns=[d[0] for d in cur.description] if cur.description else []
                     rows=[dict(zip(columns,row)) for row in cur.fetchall()] if columns else []
                     out.append({"success":True,"results":rows,"meta":{"rows_read":len(rows),"rows_written":max(0,cur.rowcount)}})
@@ -86,6 +90,8 @@ class Test(unittest.TestCase):
         self.assertLessEqual(sum(c[1].startswith(v.p.API) and not c[1].endswith("/graphql") for c in f.calls),v.MAX_REST)
         writes=[q for _,url,_,body in f.calls if url.endswith("/query") for q in body.get("batch",[body]) if q["sql"].startswith(("DELETE FROM reminder_subscriptions","UPDATE reminder_subscriptions"))]
         self.assertTrue(all("LIKE" not in q["sql"] and len(q["params"])<=100 for q in writes))
+        guards=[q for _,url,_,body in f.calls if url.endswith("/query") for q in body.get("batch",[body]) if q["sql"].startswith("SELECT count(*) AS n FROM reminder_subscriptions WHERE")]
+        self.assertTrue(guards and all("id IN (" in q["sql"] and "p256dh=?" in q["sql"] and "auth=?" in q["sql"] and len(q["params"])<=100 for q in guards))
         self.assertTrue(all(c[1].startswith(v.p.API) or c[1]==v.EXPECTED_URL+"/v1/reminders" for c in f.calls))
         self.assertTrue(all(c[0]!="DELETE" for c in f.calls))
     def test_quota_unknown_or_exceeded_starts_no_database_operations(self):
@@ -113,6 +119,12 @@ class Test(unittest.TestCase):
         self.assertEqual(f.counts(),(1,0))
         self.assertFalse(f.seeded)
         self.assertEqual(f.worker_count,0)
+    def test_nonfixture_appearing_mid_test_aborts_before_claim_and_preserves_it(self):
+        f=Fixture(intrude=True)
+        with self.assertRaises(v.Halt):self.run_fixture(f)
+        self.assertEqual(f.counts(),(1,0))
+        self.assertEqual(f.worker_count,2)
+        self.assertTrue(all(c[3].get("op")!="claim" for c in f.calls if c[1]==v.EXPECTED_URL+"/v1/reminders"))
     def test_cleanup_on_mid_test_failure(self):
         f=Fixture(fail=True)
         with self.assertRaises(v.Halt):self.run_fixture(f)

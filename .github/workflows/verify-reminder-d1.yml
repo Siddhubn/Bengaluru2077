@@ -19,7 +19,7 @@ jobs:
   verify:
     # One explicitly authorized test upon initial reviewed merge only.
     # Future manual runs still fail closed on nonempty registry or unknown quota.
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.confirm_unactivated) || github.event.before == 'e69200fbfd10c09f27e0495da928d482a034feab')
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.confirm_unactivated) || github.event.before == 'dfc0a227f1e48815e8a7f3d60b0676816724a02d')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

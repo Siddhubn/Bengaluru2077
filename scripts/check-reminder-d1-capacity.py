@@ -84,8 +84,8 @@ def verify(account, token, secret, call=p.request, clock=time.time, parallel=Non
     def api(method,path,body=None,label=None):
         nonlocal calls
         calls+=1
-        # Reserve 14 calls for exact-ID cleanup and verification.
-        if calls > MAX_REST or (not cleaning and calls > MAX_REST-14):
+        # Reserve 15 calls for exact-ID cleanup and verification.
+        if calls > MAX_REST or (not cleaning and calls > MAX_REST-15):
             raise Halt("REST request budget exhausted. Do not activate backend.")
         status,response=call(method,base+path,token,body)
         if status != 200 or response.get("success") is not True:
@@ -132,12 +132,12 @@ def verify(account, token, secret, call=p.request, clock=time.time, parallel=Non
         if not cleaning and (direct_read>100_000 or direct_write>5000):
             raise Halt("Direct D1 test-row budget reached; cleanup will run.")
         return [r.get("results",[]) for r in response]
+    def count(value):
+        if type(value) is int and value>=0:return value
+        if isinstance(value,str) and re.fullmatch(r"[0-9]{1,16}",value):return int(value)
+        raise Halt("Unrecognized count response; do not activate.")
     def counts():
         rows=sql([("SELECT (SELECT count(*) FROM reminder_subscriptions) AS subscriptions,(SELECT count(*) FROM reminder_slots) AS slots",[])], "aggregate empty-state/count check")[0]
-        def count(value):
-            if type(value) is int and value>=0:return value
-            if isinstance(value,str) and re.fullmatch(r"[0-9]{1,16}",value):return int(value)
-            raise Halt("Unrecognized count response; no synthetic writes attempted.")
         return count(rows[0]["subscriptions"]),count(rows[0]["slots"])
     if counts() != (0,0):
         raise Halt("Dedicated registry or claim counters are not empty; no synthetic writes attempted.")
@@ -165,8 +165,22 @@ def verify(account, token, secret, call=p.request, clock=time.time, parallel=Non
     def change(action,sub):
         return worker({"op":"change","action":action,"subscription":sub})
     def count_nonfixture():
-        result=sql([("SELECT count(*) AS n FROM reminder_subscriptions WHERE endpoint NOT LIKE ?",[prefix+"%"])],"non-fixture aggregate check")
-        return result[0][0]["n"]
+        # The provider rejected NOT LIKE at the live safety gate. Count all
+        # rows and separately count only known synthetic primary keys and
+        # fixed dummy keys by bounded, disjoint groups. Never read any
+        # subscriber record contents. Failure/unknown counts fail closed.
+        total,_=counts()
+        if total==0:return 0
+        dummy=fixture(prefix,0)["keys"]
+        ordered=sorted(synthetic)
+        queries=[]
+        for offset in range(0,len(ordered),95):
+            keys=ordered[offset:offset+95]
+            queries.append(("SELECT count(*) AS n FROM reminder_subscriptions WHERE id IN ("+",".join("?" for _ in keys)+") AND p256dh=? AND auth=?",keys+[dummy["p256dh"],dummy["auth"]]))
+        result=sql(queries,"exact synthetic aggregate checks")
+        matched=sum(count(rows[0]["n"]) for rows in result)
+        if matched>total:raise Halt("Inconsistent aggregate counts; aborting test.")
+        return total-matched
     seeded=False
     result=None
     try:
@@ -193,6 +207,7 @@ def verify(account, token, secret, call=p.request, clock=time.time, parallel=Non
             changes=parallel(lambda s:change("enable",s),candidates)
         if sum(r.get("active") is True for r in changes)!=1 or sum(r.get("capacity") is True and r.get("active") is False for r in changes)!=1 or counts()!=(1000,0):
             raise Halt("Final-slot contention did not enforce 1,000 capacity.")
+        print("Capacity verified: 1,000 accepted, extra competing registration rejected.")
         # 999 prefilled fixtures were already backdated; only the verified
         # winning final-slot fixture needs its synthetic clock adjusted.
         winner=candidates[next(i for i,r in enumerate(changes) if r.get("active") is True)]
@@ -215,6 +230,7 @@ def verify(account, token, secret, call=p.request, clock=time.time, parallel=Non
                 n+=len(claims)
             if n!=200 or worker({"op":"claim","slot":slot}).get("claims")!=[]:
                 raise Halt("Daily-slot cap or repeat reservation invariant violated.")
+            print(f"Slot {slot + 1}: 200 distinct synthetic reservations; repeat cap verified.")
         if len(seen)!=1000:
             raise Halt("Five slots did not reserve 1,000 distinct fixtures.")
         sub=synthetic[next(iter(seen))]
