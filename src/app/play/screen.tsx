@@ -4,7 +4,7 @@ import {createRideBenchmark,buildRideBenchmarkReport,type RideBenchmark} from '.
 import {cityRideContact} from '../../ride/city-ride-contact';
 import {streetDetailsScope,type CityStreetSnapshot,type RideWorldMode} from '../../ride/street-details-scope';
 import {selectLinkedStart,prepareLinkedStart,resolveLinkedBuilding,rideLinkNotice} from '../../ride/deep-link';
-import {cockpitEntry,cockpitEscapeAction,focusAnchor,focusAvailable,nativeCockpitControl,returnCockpitFocus,type CockpitPanel,type FocusAnchor} from '../../ride/cockpit-panel-focus';
+import {cockpitEntry,cockpitEscapeAction,focusAnchor,focusAvailable,preserveChangedCockpitFocus,nativeCockpitControl,returnCockpitFocus,type CockpitPanel,type FocusAnchor} from '../../ride/cockpit-panel-focus';
 import {createRideReturnGate,type RideReturnPhase} from '../../ride/ride-return';
 import {withRideDeadline} from '../../ride/request-deadline';
 import {checkAccessResponse,isAccessExpired,rideAccessHref} from '../../auth/client-access';
@@ -193,11 +193,15 @@ export default function RideScreen(){
   returnAnchors.current=[focusAnchor(source),...parent];focusEpoch.current++;applyPanel(panel);
  },[applyPanel]);
  const closePanel=useCallback((restore:'origin'|'canvas'|'none'='origin')=>{
-  const anchors=returnAnchors.current,epoch=++focusEpoch.current;
+  const anchors=returnAnchors.current,epoch=++focusEpoch.current,closingFocus=document.activeElement;
   returnAnchors.current=[];applyPanel(null);
   if(restore==='none')return;
   requestAnimationFrame(()=>{
    if(epoch!==focusEpoch.current||panelRef.current||rotation.current||modal.current||document.querySelector('dialog[open],.ride-overlay[role="alertdialog"]'))return;
+   // A native dialog may already have returned focus before this frame.
+   // If the player has moved on to a visible control (e.g. a newly paused
+   // Setup button), don't let a stale return reopen the previous panel.
+   if(restore==='origin'&&preserveChangedCockpitFocus(closingFocus,document.activeElement,document.body))return;
    returnCockpitFocus(restore==='origin'?anchors:[],canvas.current);
   });
  },[applyPanel]);

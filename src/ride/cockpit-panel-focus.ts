@@ -6,10 +6,19 @@ export type FocusAnchor={element:HTMLElement;id:string};
 export const focusAnchor=(element:HTMLElement):FocusAnchor=>({element,id:element.id});
 /** A compact menu item may become hidden or its parent trigger remounted.
  * Focus only a currently available control; never focus hidden/inert UI. */
+function availableFocus(el:HTMLElement|null|undefined):el is HTMLElement{
+ return !!el?.isConnected&&!el.closest('[hidden],[inert]')&&!el.matches(':disabled,[aria-disabled="true"]')&&
+  !!el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden';
+}
+/** A native dialog can return focus before the delayed cockpit restore.
+ * Preserve another visible control chosen in that interval. Never keep
+ * body or a removed/hidden element as the destination. */
+export function preserveChangedCockpitFocus(previous:Element|null,active:Element|null,body:HTMLElement){
+ return active instanceof HTMLElement&&active!==body&&active!==previous&&availableFocus(active);
+}
 export function focusAvailable(...elements:(HTMLElement|null|undefined)[]){
  for(const el of elements){
-  if(!el?.isConnected||el.closest('[hidden],[inert]')||el.matches(':disabled,[aria-disabled="true"]')||
-     !el.getClientRects().length||getComputedStyle(el).visibility==='hidden')continue;
+  if(!availableFocus(el))continue;
   el.focus({preventScroll:true});
   if(document.activeElement===el)return true;
  }
