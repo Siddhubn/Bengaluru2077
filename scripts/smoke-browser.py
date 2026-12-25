@@ -699,7 +699,7 @@ def test_ride_horn(browser,base,code,require_3d):
         page.keyboard.up('h')
         canvas.focus();page.keyboard.down('h');horn(.19)
         page.get_by_role('button',name='Setup').click();horn(0);page.keyboard.up('h')
-        page.get_by_label('Controls').focus();page.keyboard.press('h');horn(0)
+        page.get_by_label('Controls',exact=True).focus();page.keyboard.press('h');horn(0)
         page.get_by_role('button',name='Close setup').click()
         canvas.focus();page.keyboard.down('h');horn(.19)
         page.evaluate("window.dispatchEvent(new Event('blur'))");horn(0);page.keyboard.up('h')
