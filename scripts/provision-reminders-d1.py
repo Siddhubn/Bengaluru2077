@@ -24,7 +24,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 opener = urllib.request.build_opener(NoRedirect())
 
 def request(method, url, bearer=None, body=None, content_type="application/json"):
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", "User-Agent": "namooru-rcb-reminder-provisioner/1.0"}
     if bearer:
         headers["Authorization"] = "Bearer " + bearer
     if body is not None:
@@ -38,9 +38,16 @@ def request(method, url, bearer=None, body=None, content_type="application/json"
         # Parse only for allowlisted diagnostic codes; callers never print
         # provider response bodies, arbitrary messages or secret values.
         try:
-            payload = json.loads(error.read(32_768))
-            return error.code, payload if isinstance(payload, dict) else {}
-        except (ValueError, OSError):
+            raw = error.read(32_768)
+            try:
+                payload = json.loads(raw)
+                return error.code, payload if isinstance(payload, dict) else {}
+            except ValueError:
+                # Cloudflare sometimes returns an HTML error page. Preserve
+                # only these fixed runtime categories, never page content.
+                found = re.search(rb"(?:error(?: code)?[: ]+|\b)(1000|1001|1016|1020|1101|1102|1105)\b", raw, re.I)
+                return error.code, {"runtime_code": int(found.group(1))} if found else {}
+        except OSError:
             return error.code, {}
     except (OSError, ValueError):
         raise Halt("Network or invalid response; inspect the dedicated resources and rerun safely.") from None
@@ -110,6 +117,11 @@ def provision(account, token, secret, module, schema, call=request):
     results = api("POST", query_path, {"batch": [{"sql": statement, "params": []} for statement in statements]}, label="schema initialization")
     if not isinstance(results, list) or len(results) != len(statements) or not all(r.get("success") is True for r in results):
         raise Halt("D1 schema initialization incomplete.")
+    if query("SELECT version FROM reminder_meta WHERE id=1", "schema marker verification") != [{"version": 1}]:
+        raise Halt("D1 schema marker verification failed.")
+    query("SELECT id,endpoint,p256dh,auth,consent_at,last_visit,last_sent,reminders,claim_id FROM reminder_subscriptions LIMIT 0", "subscription schema verification")
+    query("SELECT day,slot,claimed FROM reminder_slots LIMIT 0", "slot schema verification")
+    print("Dedicated D1 schema verified; no subscription rows read.")
     meta = {
         "main_module": "worker.mjs",
         "compatibility_date": "2026-12-25",
@@ -128,19 +140,29 @@ def provision(account, token, secret, module, schema, call=request):
     data += f"--{boundary}--\r\n".encode()
     api("PUT", script, data, "multipart/form-data; boundary=" + boundary)
     api("POST", script + "/subdomain", {"enabled": True, "previews_enabled": False})
+    deployed = api("GET", script + "/subdomain")
+    if deployed.get("enabled") is not True or deployed.get("previews_enabled") is True:
+        raise Halt("Dedicated Worker route is not enabled as expected.")
     url = f"https://{NAME}.{subdomain}.workers.dev"
-    # Allow propagation, but never send/claim push messages or enroll users.
+    print("Dedicated Worker route: " + url)
+    def diagnostic(status, body):
+        code = body.get("runtime_code") if isinstance(body, dict) else None
+        error = body.get("error") if isinstance(body, dict) else None
+        allowed = {"Unauthorized", "Reminder storage unavailable", "Schema unavailable", "Invalid request", "Invalid content", "Not found"}
+        detail = error if isinstance(error, str) and error in allowed else "unclassified response"
+        return f"HTTP {status}; Cloudflare runtime code {code}" if code in (1000,1001,1016,1020,1101,1102,1105) else f"HTTP {status}; {detail}"
+    # Allow propagation, but separate route/authentication from D1 health.
+    # Never send/claim push messages or enroll users.
     for attempt in range(6):
-        status, body = call("POST", url + "/v1/reminders", secret, {"op":"health"})
-        if status == 200 and body == {"ok": True, "version": 1}:
-            break
-        if attempt == 5:
-            raise Halt("Worker health check incomplete; do not activate Vercel D1 configuration.")
-        time.sleep(5)
-    status, _ = call("POST", url + "/v1/reminders", None, {"op":"health"})
-    if status != 401:
-        raise Halt("Unauthenticated health check did not reject access.")
-    return url
+        anonymous_status, anonymous_body = call("POST", url + "/v1/reminders", None, {"op":"ping"})
+        ping_status, ping_body = call("POST", url + "/v1/reminders", secret, {"op":"ping"})
+        health_status, health_body = call("POST", url + "/v1/reminders", secret, {"op":"health"})
+        if anonymous_status == 401 and anonymous_body == {"error": "Unauthorized"} and ping_status == 200 and ping_body == {"ok": True} and health_status == 200 and health_body == {"ok": True, "version": 1}:
+            return url
+        print(f"Worker verification attempt {attempt + 1}: anonymous {diagnostic(anonymous_status, anonymous_body)}; authenticated ping {diagnostic(ping_status, ping_body)}; schema health {diagnostic(health_status, health_body)}.")
+        if attempt < 5:
+            time.sleep(10)
+    raise Halt("Worker health check incomplete; do not activate Vercel D1 configuration.")
 
 def main():
     try:

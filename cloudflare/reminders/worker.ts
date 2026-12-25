@@ -28,12 +28,13 @@ export async function handle(request:Request,env:Env,now=Date.now()){
  if(!body||typeof body!=='object')return json({error:'Invalid request'},400);
  const data=body as {op?:string;action?:string;subscription?:Subscription;slot?:number;claims?:unknown[]};
  try{
+  if(data.op==='ping')return json({ok:true});
   if(data.op==='health'){
    const [meta,subscriptions,slots]=await env.REMINDERS_DB.batch<{version:number}>([
     env.REMINDERS_DB.prepare('SELECT version FROM reminder_meta WHERE id=1'),
     env.REMINDERS_DB.prepare('SELECT id,endpoint,p256dh,auth,consent_at,last_visit,last_sent,reminders,claim_id FROM reminder_subscriptions LIMIT 0'),
     env.REMINDERS_DB.prepare('SELECT day,slot,claimed FROM reminder_slots LIMIT 0')]);
-   if(!meta?.success||meta.results?.[0]?.version!==1||!subscriptions?.success||!slots?.success)throw Error('Schema unavailable');
+   if(!meta?.success||meta.results?.[0]?.version!==1||!subscriptions?.success||!slots?.success)return json({error:'Schema unavailable'},503);
    return json({ok:true,version:1});
   }
   if(data.op==='change'){
