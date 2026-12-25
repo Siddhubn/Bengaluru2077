@@ -1,5 +1,8 @@
 """Offline provisioning safety checks. No cloud API calls."""
 import importlib.util
+import contextlib
+import io
+from unittest.mock import patch
 import json
 import sqlite3
 import unittest
@@ -54,6 +57,8 @@ class Fixture:
                 rows = [{"name":"reminder_meta"},{"name":"reminder_subscriptions"},{"name":"reminder_slots"}] if self.existing else []
             elif sql == "SELECT version FROM reminder_meta WHERE id=1":
                 rows = [{"version":1}]
+            elif sql.endswith("LIMIT 0"):
+                rows = []
             else:
                 raise AssertionError("Unexpected single SQL operation")
             return ok([{"success":True,"results":rows}])
@@ -62,12 +67,16 @@ class Fixture:
             assert b"secret_text" in body and TOKEN.encode() not in body
             return ok({})
         if url.endswith("/scripts/" + p.NAME + "/subdomain"):
+            if method == "GET":
+                return ok({"enabled":True,"previews_enabled":False})
             assert body == {"enabled":True,"previews_enabled":False}
             return ok({})
         if url.endswith(".workers.dev/v1/reminders"):
-            assert body == {"op":"health"}
+            assert body in ({"op":"health"},{"op":"ping"})
             assert bearer in (SECRET,None)
-            return (200,{"ok":True,"version":1}) if bearer == SECRET else (401,{})
+            if bearer is None:
+                return (401,{"error":"Unauthorized"})
+            return (200,{"ok":True,"version":1}) if body["op"] == "health" else (200,{"ok":True})
         raise AssertionError("Unexpected request")
 
 class ProvisionTests(unittest.TestCase):
@@ -99,6 +108,20 @@ class ProvisionTests(unittest.TestCase):
         self.assertIn("7500",str(raised.exception))
         self.assertNotIn(SECRET,str(raised.exception))
         self.assertNotIn(TOKEN,str(raised.exception))
+    def test_health_failure_diagnostics_protect_provider_content(self):
+        f=Fixture()
+        def failing(method,url,bearer,body,content_type="application/json"):
+            if url.endswith(".workers.dev/v1/reminders"):
+                if bearer is None:
+                    return (401,{"error":"Unauthorized"})
+                return (503,{"error":SECRET+" "+TOKEN}) if body["op"] == "health" else (200,{"ok":True})
+            return f(method,url,bearer,body,content_type)
+        output=io.StringIO()
+        with patch.object(p.time,"sleep"), contextlib.redirect_stdout(output), self.assertRaises(p.Halt):
+            p.provision(ACCOUNT,TOKEN,SECRET,MODULE,SCHEMA,failing)
+        self.assertIn("schema health HTTP 503",output.getvalue())
+        self.assertNotIn(SECRET,output.getvalue())
+        self.assertNotIn(TOKEN,output.getvalue())
     def test_missing_credentials_no_requests(self):
         f=Fixture()
         with self.assertRaises(p.Halt):

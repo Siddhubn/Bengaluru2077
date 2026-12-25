@@ -98,6 +98,8 @@ test('Worker rejects unauthenticated, arbitrary SQL and oversized requests; actu
  const fetchOp=(data,token=secret)=>handle(new Request('https://fixture.workers.dev/v1/reminders',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(data)}),env,NOW);
  try{
   assert.equal((await fetchOp({op:'health'},'bad')).status,401);
+  assert.equal((await fetchOp({op:'ping'},'bad')).status,401);
+  assert.deepEqual(await (await fetchOp({op:'ping'})).json(),{ok:true});
   const health=await fetchOp({op:'health'});assert.equal(health.status,200);assert.deepEqual(await health.json(),{ok:true,version:1});
   assert.equal((await fetchOp({op:'query',query:'DROP TABLE reminder_subscriptions'})).status,400);
   assert.equal((await fetchOp({op:'change',action:'enable',subscription:{...sub(1),endpoint:'https://elsewhere.example'}})).status,400);
