@@ -25,9 +25,13 @@ class Fixture:
         if url.endswith("/settings"):return ok({"tags":[r.p.TAG],"bindings":[{"type":"d1","name":"REMINDERS_DB","id":r.DB_ID}]})
         if url.endswith("/query"):
             statement=body["sql"]
-            if statement.startswith("DELETE"):self.writes+=1
+            if statement.startswith("DELETE"):
+                self.writes+=1
+                if "reminder_subscriptions" in statement:
+                    assert "id IN (" in statement and "p256dh=?" in statement and "auth=?" in statement and "LIKE" not in statement
+                    assert len(body["params"])<=100
             # Only candidate fixture query asks individual subscription rows.
-            assert "FROM reminder_subscriptions" not in statement or "count(*)" in statement or "endpoint LIKE" in statement
+            assert "FROM reminder_subscriptions" not in statement or "count(*)" in statement or "endpoint LIKE" in statement or statement.startswith("DELETE")
             cur=self.db.execute(statement,body["params"])
             columns=[d[0] for d in cur.description] if cur.description else []
             rows=[dict(zip(columns,row)) for row in cur.fetchall()] if columns else []
@@ -46,7 +50,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(self.run_it(f),(0,0));self.assertEqual(f.writes,0)
     def test_exact_legacy_fixture_recovery(self):
         f=Fixture(n=999,counters=True)
-        self.assertEqual(self.run_it(f),(999,1));self.assertEqual(f.counts(),(0,0));self.assertEqual(f.writes,2)
+        self.assertEqual(self.run_it(f),(999,1));self.assertEqual(f.counts(),(0,0));self.assertEqual(f.writes,13)
     def test_unrelated_or_uncertain_never_deleted(self):
         for f in (Fixture(n=1,unknown=True),Fixture(n=1,bad_time=True),Fixture(counters=True)):
             with self.assertRaises(r.Halt):self.run_it(f)

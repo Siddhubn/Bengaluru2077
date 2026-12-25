@@ -12,7 +12,7 @@ concurrency:
 jobs:
   recover:
     # One initial authorized recovery only. The script checks exact prior run.
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == '3b4a9c51548055eb18ec0eb016c71d586d27422d')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == '89724b40eedebb5669395ca35fd40455f0c8c494')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

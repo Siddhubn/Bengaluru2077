@@ -19,7 +19,7 @@ spec.loader.exec_module(p)
 Halt = p.Halt
 DAY = 86_400_000
 MAX_WORKER = 100
-MAX_REST = 30
+MAX_REST = 40
 EXPECTED_URL = "https://namooru-rcb-reminders-v1.sdrh-bn.workers.dev"
 # Leave at least half the known shared daily Free quotas available before
 # starting; this test's bounded SQL workload is much smaller than that.
@@ -84,8 +84,8 @@ def verify(account, token, secret, call=p.request, clock=time.time, parallel=Non
     def api(method,path,body=None,label=None):
         nonlocal calls
         calls+=1
-        # Reserve four calls for exact cleanup and its verification.
-        if calls > MAX_REST or (not cleaning and calls > MAX_REST-4):
+        # Reserve 14 calls for exact-ID cleanup and verification.
+        if calls > MAX_REST or (not cleaning and calls > MAX_REST-14):
             raise Halt("REST request budget exhausted. Do not activate backend.")
         status,response=call(method,base+path,token,body)
         if status != 200 or response.get("success") is not True:
@@ -193,8 +193,10 @@ def verify(account, token, secret, call=p.request, clock=time.time, parallel=Non
             changes=parallel(lambda s:change("enable",s),candidates)
         if sum(r.get("active") is True for r in changes)!=1 or sum(r.get("capacity") is True and r.get("active") is False for r in changes)!=1 or counts()!=(1000,0):
             raise Halt("Final-slot contention did not enforce 1,000 capacity.")
-        # Backdate ONLY these fixtures; no live consent timestamps exist.
-        sql([("UPDATE reminder_subscriptions SET last_visit=?,consent_at=? WHERE endpoint LIKE ?",[old,old,prefix+"%"])],"synthetic timestamp setup")
+        # 999 prefilled fixtures were already backdated; only the verified
+        # winning final-slot fixture needs its synthetic clock adjusted.
+        winner=candidates[next(i for i,r in enumerate(changes) if r.get("active") is True)]
+        sql([("UPDATE reminder_subscriptions SET last_visit=?,consent_at=? WHERE id=? AND endpoint=? AND p256dh=? AND auth=?",[old,old,id_for(winner),winner["endpoint"],winner["keys"]["p256dh"],winner["keys"]["auth"]])],"exact synthetic winner clock setup")
         seen=set()
         for slot in range(5):
             if count_nonfixture()!=0:
@@ -226,12 +228,18 @@ def verify(account, token, secret, call=p.request, clock=time.time, parallel=Non
             cleaning=True
             # Remove only our known synthetic namespace. Never delete an
             # unexpected subscription or an unrelated real daily budget.
-            sql([("DELETE FROM reminder_subscriptions WHERE endpoint LIKE ?",[prefix+"%"])],"exact fixture cleanup")
+            # Every ID is derived from this run's fabricated endpoint and
+            # verified keys. Batches remain below D1's 100-bind limit.
+            ordered=sorted(synthetic)
+            dummy=fixture(prefix,0)["keys"]
+            for offset in range(0,len(ordered),95):
+                group=ordered[offset:offset+95]
+                sql([("DELETE FROM reminder_subscriptions WHERE id IN ("+",".join("?" for _ in group)+") AND p256dh=? AND auth=?",group+[dummy["p256dh"],dummy["auth"]])],"exact fixture ID cleanup")
             if count_nonfixture()!=0:
                 raise Halt("Non-fixture subscription appeared. Test fixtures removed; counters preserved. Do not activate.")
             if int(clock()//86400)!=utc_day:
                 raise Halt("UTC day changed during test. Fixture subscriptions removed; slot cleanup requires review.")
-            sql([("DELETE FROM reminder_slots WHERE day=? AND slot BETWEEN 0 AND 4",[str(utc_day)])],"isolated slot cleanup")
+            sql([("DELETE FROM reminder_slots WHERE day=? AND slot IN (0,1,2,3,4)",[str(utc_day)])],"isolated slot cleanup")
             if counts()!=(0,0):
                 raise Halt("Isolated cleanup not verified. Do not activate backend.")
             print("Synthetic cleanup verified: 0 subscriptions, 0 slot counters.")

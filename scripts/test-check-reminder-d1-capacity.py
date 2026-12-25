@@ -83,6 +83,9 @@ class Test(unittest.TestCase):
         self.assertEqual(result["unique_claims"],1000)
         self.assertEqual(f.counts(),(0,0))
         self.assertLessEqual(f.worker_count,v.MAX_WORKER)
+        self.assertLessEqual(sum(c[1].startswith(v.p.API) and not c[1].endswith("/graphql") for c in f.calls),v.MAX_REST)
+        writes=[q for _,url,_,body in f.calls if url.endswith("/query") for q in body.get("batch",[body]) if q["sql"].startswith(("DELETE FROM reminder_subscriptions","UPDATE reminder_subscriptions"))]
+        self.assertTrue(all("LIKE" not in q["sql"] and len(q["params"])<=100 for q in writes))
         self.assertTrue(all(c[1].startswith(v.p.API) or c[1]==v.EXPECTED_URL+"/v1/reminders" for c in f.calls))
         self.assertTrue(all(c[0]!="DELETE" for c in f.calls))
     def test_quota_unknown_or_exceeded_starts_no_database_operations(self):

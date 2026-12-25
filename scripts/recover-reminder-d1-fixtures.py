@@ -33,12 +33,15 @@ def recover(account,token,call=p.request):
     def api(method,path,body=None,label="resource"):
         nonlocal requests
         requests+=1
-        if requests>20:raise Halt("Recovery request budget exceeded.")
+        if requests>30:raise Halt("Recovery request budget exceeded.")
         status,res=call(method,root+path,token,body)
         if status!=200 or res.get("success") is not True:
             errors=res.get("errors",[])
             codes=[str(e["code"]) for e in errors if isinstance(e,dict) and type(e.get("code")) is int] if isinstance(errors,list) else []
-            raise Halt(f"Dedicated {label} failed (HTTP {status}; codes {','.join(codes) or 'unknown'}).")
+            messages=" ".join(str(e.get("message","")).lower() for e in errors if isinstance(e,dict)) if isinstance(errors,list) else ""
+            categories=[word for word in ("syntax error","not authorized","no such table","invalid query","invalid parameter","bind","too many","constraint","overloaded","quota","timeout","permission","unsupported") if word in messages]
+            detail=", ".join(codes+categories) or "unclassified"
+            raise Halt(f"Dedicated {label} failed (HTTP {status}; {detail}).")
         return res["result"]
     databases=api("GET","/d1/database?name="+p.NAME,label="database inventory")
     if [d.get("uuid") for d in databases if d.get("name")==p.NAME]!=[DB_ID]:
@@ -92,12 +95,18 @@ def recover(account,token,call=p.request):
     if len(counters)!=slots or any(number(r["day"])!=TEST_DAY or number(r["slot"])>4 or number(r["claimed"])>200 for r in counters):
         raise Halt("Counter provenance failed; no deletion attempted.")
     print(f"Identified {total} exact synthetic rows and {slots} test-day counters from prior authorized run; no unrelated rows.")
-    prefix=BASE_ENDPOINT+next(iter(markers))+"-"
-    query("DELETE FROM reminder_subscriptions WHERE endpoint LIKE ? AND p256dh=? AND auth=?",[prefix+"%",fake["p256dh"],fake["auth"]],"exact synthetic cleanup")
+    # IDs were individually hashed and checked above. Use bounded primary
+    # key deletes instead of a prefix mutation rejected by the D1 API.
+    # The two additional dummy-key predicates keep every write scoped.
+    ordered=sorted(ids)
+    for offset in range(0,len(ordered),90):
+        group=ordered[offset:offset+90]
+        query("DELETE FROM reminder_subscriptions WHERE id IN ("+",".join("?" for _ in group)+") AND p256dh=? AND auth=?",group+[fake["p256dh"],fake["auth"]],"exact synthetic ID cleanup")
+    print("Bounded exact-ID cleanup statements completed.")
     if counts()[0]!=0:
         raise Halt("Registry changed unexpectedly during cleanup; counters preserved. Do not activate.")
     if counters:
-        query("DELETE FROM reminder_slots WHERE day=? AND slot BETWEEN 0 AND 4",[str(TEST_DAY)],"exact test-day counter cleanup")
+        query("DELETE FROM reminder_slots WHERE day=? AND slot IN (0,1,2,3,4)",[str(TEST_DAY)],"exact test-day counter cleanup")
     if counts()!=(0,0):
         raise Halt("Recovery cleanup incomplete; do not activate.")
     print("Verified clean dedicated registry: zero subscriptions and zero counters.")
