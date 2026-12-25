@@ -1,7 +1,7 @@
 name: Provision reminder D1 (Free)
 on:
   workflow_dispatch:
-  # One authorized initial provision when this workflow first lands on main.
+  # One authorized repair retry when the corrected provisioner lands on main.
   # Subsequent deployments are manual, even if this file changes again.
   push:
     branches: [main]
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   provision:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == 'd50d2139e8cb8c52f7debe581e2241cc549a944f')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.before == 'f25ca70b4f8154358de5447960f512cbc227171a')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

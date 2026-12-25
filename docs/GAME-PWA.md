@@ -58,7 +58,7 @@ registry. No paid plan or overage is enabled by the provisioning workflow.
    secret in chat, code, issue comments, build logs or public variables.
    Keep this independent from VAPID and the scheduler secret.
 3. The initial reviewed merge to main triggers the one-time authorized
-   **Provision reminder D1 (Free)** Actions workflow. Subsequent runs require
+   **Provision reminder D1 (Free)** Actions workflow. A reviewed one-time repair retry is also supported; otherwise runs require
    manual dispatch on main. It only creates/updates the dedicated
    `namooru-rcb-reminders-v1` database and tagged Worker, validates the
    schema and tests authenticated/unauthenticated health. It will refuse
