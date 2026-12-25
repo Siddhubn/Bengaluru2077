@@ -13,7 +13,7 @@ Regenerate with the same pinned Karnataka PBF used by the atlas, Python, pyosmiu
 
 ```sh
 python scripts/pack-esteem-corridor.py /path/to/india_karnataka_asia.pbf
-node --import tsx --test ride-esteem-corridor.test.mjs
+node --import tsx --test tests/ride/ride-esteem-corridor.test.mjs
 ```
 
 Street-level reconstruction uses linked deck edges and lane markings at real shared nodes, without widening the playable roads. The [road operator’s 2026 technical report](https://www.cubehighwaystrust.com/uploads/Technical_Report.pdf#page=159) describes the structural viaduct separately from its longer approaches. Its span scale informs the modeled ~29 m support interval; supports are placed only where the sampled shafts and crossheads clear ground lanes, water, and neighboring decks. Neither the published report nor the map supplies individual pier positions or measured game clearances. Real-looking supports have local solid collision; raised curb-dividers remain rideable where the game already permits it.

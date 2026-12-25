@@ -10,7 +10,7 @@ Roads and western footprint ways are from the same December 1, 2026 Karnataka Op
 python -m pip install osmium
 python scripts/prepare-west-ride.py /path/to/pinned-karnataka.osm.pbf /tmp/west-raw.json
 node scripts/build-west-ride.mjs /tmp/west-raw.json
-node --test ride-west-world.test.mjs
+node --test tests/ride/ride-west-world.test.mjs
 ```
 
 The extractor requires SHA-256 `0213bda88bc54b255f9861ae9201ab83f9d1df337157897fe2c2507f03ca3544` of the [OsmAnd Karnataka extract](https://builder.osmand.net/osm-extract/india_karnataka_asia/india_karnataka_asia.pbf). The publisher URL may rotate; a later download must not silently be accepted as the pinned snapshot. Source IDs, directed road segments and necessary tags are retained. Where distinct roads overlap on screen they are not joined by coordinate proximity. Unsupported and conditionally restricted surfaces are excluded from the navigation and ride meshes; game physics do not enforce real-world traffic law or signed turns.
@@ -28,7 +28,7 @@ The West ride starts from [a smaller base package](public/ride/world-west-stream
 ```sh
 # After regenerating world-west.json, pack the publication artifacts:
 node --import tsx scripts/pack-west-scenery.mjs
-node --test ride-scenery-stream.test.mjs
+node --test tests/ride/ride-scenery-stream.test.mjs
 ```
 
 The original complete West data is still available as a [fallback](https://namooru-rcb.vercel.app/play?world=west&scenery=full). Missing or delayed building tiles do not interrupt the bike, signs, or routes. Tiles stream **exteriors**, not the road network; this changes loading behavior, not the district boundary or the fidelity of the source buildings.

@@ -27,7 +27,7 @@ The regular area/road HUD and location search keep working. No new real-world ro
 ```sh
 python -m pip install osmium shapely
 python scripts/pack-palace-grounds.py . /path/to/karnataka.pbf src/ride/palace-grounds-data.json
-node --import tsx --test ride-palace-grounds.test.mjs
+node --import tsx --test tests/ride/ride-palace-grounds.test.mjs
 ```
 
 The packer rejects any unpinned source revision and bounds geometry around Palace Grounds; each street tile receives at most 85 tree instances. Visual decoration is batched into the normal streamed street district, not added to the collision index.

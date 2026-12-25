@@ -36,7 +36,7 @@ Reproduce the compact overlay with the pinned OSM extract:
 ```bash
 python -m pip install osmium shapely
 python scripts/pack-silk-board-corridor.py /path/to/karnataka.pbf
-node --import tsx --test ride-silk-board-corridor.test.mjs
+node --import tsx --test tests/ride/ride-silk-board-corridor.test.mjs
 ```
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. The source alignment, not an as-built engineering survey, determines the modeled roads.
