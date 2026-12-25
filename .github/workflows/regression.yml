@@ -31,6 +31,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: python3 scripts/test-provision-reminders-d1.py
+      - run: python3 scripts/test-check-reminder-d1-capacity.py
       - run: node_modules/.bin/esbuild cloudflare/reminders/worker.ts --bundle --format=esm --platform=browser --external:node:crypto --outfile="$RUNNER_TEMP/reminders-worker.mjs"
       - run: npm run build
 

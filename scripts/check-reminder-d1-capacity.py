@@ -1,0 +1,233 @@
+"""Bounded, owner-authorized verification of an EMPTY, unactivated D1 registry.
+No provider requests, production access, subscriber listing, or paid changes."""
+import base64
+import concurrent.futures
+import datetime as dt
+import hashlib
+import importlib.util
+import os
+import re
+import sys
+import time
+import threading
+import uuid
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("provision", Path(__file__).with_name("provision-reminders-d1.py"))
+p = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(p)
+Halt = p.Halt
+DAY = 86_400_000
+MAX_WORKER = 100
+MAX_REST = 30
+EXPECTED_URL = "https://namooru-rcb-reminders-v1.sdrh-bn.workers.dev"
+# Leave at least half the known shared daily Free quotas available before
+# starting; this test's bounded SQL workload is much smaller than that.
+HEADROOM = {"rowsRead": 2_500_000, "rowsWritten": 50_000, "requests": 50_000}
+GQL = """query CapacityHeadroom($account: string!, $day: Date, $start: string, $end: string) {
+  viewer { accounts(filter: { accountTag: $account }) {
+    d1AnalyticsAdaptiveGroups(limit: 1, filter: {date_geq: $day, date_leq: $day}) {
+      sum { rowsRead rowsWritten }
+    }
+    workersInvocationsAdaptive(limit: 1, filter: {datetime_geq: $start, datetime_leq: $end}) {
+      sum { requests }
+    }
+  } }
+}"""
+
+def check_usage(account, token, call=p.request, now=None):
+    now = now or dt.datetime.now(dt.timezone.utc)
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    iso = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
+    status, body = call("POST", p.API + "/graphql", token, {
+        "query": GQL, "variables": {"account":account, "day":now.strftime("%Y-%m-%d"), "start":iso(start), "end":iso(now)}
+    })
+    # Usage is account-wide and sensitive. Never print exact account totals
+    # or raw analytics errors in the public repository's Actions output.
+    if status != 200 or body.get("errors"):
+        raise Halt("Account analytics unavailable. Add Account Analytics Read to the scoped token; no test writes attempted.")
+    try:
+        accounts = body["data"]["viewer"]["accounts"]
+        if len(accounts) != 1:
+            raise ValueError()
+        d1,worker = accounts[0]["d1AnalyticsAdaptiveGroups"],accounts[0]["workersInvocationsAdaptive"]
+        # This account already had D1 and Worker activity today. Empty or
+        # truncated/no aggregate is unknown, not proof of zero usage.
+        if len(d1) != 1 or len(worker) != 1:
+            raise ValueError()
+        sums = {**d1[0]["sum"], **worker[0]["sum"]}
+        if any(type(sums[k]) not in (int,float) or not 0 <= sums[k] <= cap for k,cap in HEADROOM.items()):
+            raise ValueError()
+    except (KeyError,TypeError,ValueError,IndexError):
+        raise Halt("Shared quota headroom unverified or below safety margin; no test writes attempted.") from None
+    print("Account-wide analytics verified below 50% of daily Free request/read/write limits (exact totals withheld).")
+
+def fixture(prefix, index):
+    endpoint = f"{prefix}{index:04d}"
+    b64 = lambda raw: base64.urlsafe_b64encode(raw).decode().rstrip("=")
+    # Intentionally fabricated, not active push endpoints or credentials.
+    return {"endpoint":endpoint, "keys":{"p256dh":b64(bytes([4])+bytes(64)), "auth":b64(bytes(16))}}
+
+def id_for(sub):
+    return hashlib.sha256(sub["endpoint"].encode()).hexdigest()
+
+def verify(account, token, secret, call=p.request, clock=time.time, parallel=None):
+    if not re.fullmatch(r"[a-fA-F0-9]{32}",account) or not token or not re.fullmatch(r"[a-fA-F0-9]{64}",secret):
+        raise Halt("Missing scoped API credentials or independent Worker secret.")
+    check_usage(account,token,call)
+    base=p.API+"/accounts/"+account
+    calls=0
+    worker_calls=0
+    worker_lock=threading.Lock()
+    direct_read=direct_write=0
+    cleaning=False
+    def api(method,path,body=None):
+        nonlocal calls
+        calls+=1
+        # Reserve four calls for exact cleanup and its verification.
+        if calls > MAX_REST or (not cleaning and calls > MAX_REST-4):
+            raise Halt("REST request budget exhausted. Do not activate backend.")
+        status,response=call(method,base+path,token,body)
+        if status != 200 or response.get("success") is not True:
+            raise Halt(f"Dedicated Cloudflare API request failed (HTTP {status}).")
+        return response["result"]
+    databases=api("GET","/d1/database?name="+p.NAME)
+    match=[d for d in databases if d.get("name")==p.NAME]
+    if len(match)!=1 or not re.fullmatch(r"[a-fA-F0-9-]{36}", match[0].get("uuid","")):
+        raise Halt("Dedicated D1 resource not uniquely identified.")
+    db_id=match[0]["uuid"]
+    settings=api("GET","/workers/scripts/"+p.NAME+"/settings")
+    if p.TAG not in settings.get("tags",[]) or not any(b.get("type")=="d1" and b.get("name")=="REMINDERS_DB" and b.get("id")==db_id for b in settings.get("bindings",[])):
+        raise Halt("Dedicated Worker ownership/binding unverified.")
+    subdomain=api("GET","/workers/subdomain").get("subdomain")
+    if f"https://{p.NAME}.{subdomain}.workers.dev" != EXPECTED_URL:
+        raise Halt("Worker URL differs from verified provisioned route.")
+    route=api("GET","/workers/scripts/"+p.NAME+"/subdomain")
+    if route.get("enabled") is not True:
+        raise Halt("Worker route unavailable.")
+    def sql(batch):
+        nonlocal direct_read,direct_write
+        response=api("POST","/d1/database/"+db_id+"/query",{"batch":[{"sql":statement,"params":params} for statement,params in batch]})
+        if len(response)!=len(batch) or not all(r.get("success") is True for r in response):
+            raise Halt("Dedicated D1 synthetic SQL batch failed.")
+        for r in response:
+            metrics=r.get("meta",{})
+            # Actual direct REST row usage, Worker reads separately bounded
+            # by fixture size and number of calls.
+            for key in ("rows_read","rows_written"):
+                if type(metrics.get(key)) is not int or metrics[key]<0:
+                    raise Halt("D1 statement usage metadata unavailable.")
+            direct_read+=metrics["rows_read"]
+            direct_write+=metrics["rows_written"]
+        if not cleaning and (direct_read>100_000 or direct_write>5000):
+            raise Halt("Direct D1 test-row budget reached; cleanup will run.")
+        return [r.get("results",[]) for r in response]
+    def counts():
+        a,b=sql([("SELECT count(*) AS n FROM reminder_subscriptions",[]),("SELECT count(*) AS n FROM reminder_slots",[])])
+        return a[0]["n"],b[0]["n"]
+    if counts() != (0,0):
+        raise Halt("Dedicated registry or claim counters are not empty; no synthetic writes attempted.")
+    begun=clock()
+    utc_day=int(begun//86400)
+    if begun%86400> 86400-600:
+        raise Halt("Too close to UTC quota rollover; no test writes attempted.")
+    prefix="https://fcm.googleapis.com/fcm/send/rcb-test-"+uuid.uuid4().hex+"-"
+    synthetic={id_for(fixture(prefix,i)):fixture(prefix,i) for i in range(1001)}
+    accepted=set(synthetic.keys())  # including the two competing final entries
+    def worker(body):
+        nonlocal worker_calls
+        with worker_lock:
+            if worker_calls>=MAX_WORKER or clock()-begun>420:
+                raise Halt("Worker request/time budget exhausted; cleanup will run.")
+            worker_calls+=1
+        status,result=call("POST",EXPECTED_URL+"/v1/reminders",secret,body)
+        if status != 200 or not isinstance(result,dict):
+            raise Halt(f"Isolated Worker operation failed (HTTP {status}); cleanup will run.")
+        return result
+    def change(action,sub):
+        return worker({"op":"change","action":action,"subscription":sub})
+    def count_nonfixture():
+        result=sql([("SELECT count(*) AS n FROM reminder_subscriptions WHERE endpoint NOT LIKE ?",[prefix+"%"])])
+        return result[0][0]["n"]
+    seeded=False
+    result=None
+    try:
+        seeded=True # cleanup exact prefix even if a first batch partially fails
+        old=str(int(begun*1000)-4*DAY)
+        values=[]
+        for i in range(0,999,10):
+            group=[fixture(prefix,j) for j in range(i,min(i+10,999))]
+            params=[]
+            for sub in group:
+                params.extend([id_for(sub),sub["endpoint"],sub["keys"]["p256dh"],sub["keys"]["auth"],old,old])
+            values.append(("INSERT INTO reminder_subscriptions(id,endpoint,p256dh,auth,consent_at,last_visit) VALUES "+",".join(["(?,?,?,?,?,?)"]*len(group)),params))
+        for i in range(0,len(values),20):
+            sql(values[i:i+20])
+        if counts() != (999,0):
+            raise Halt("Synthetic prefill did not produce exactly 999 entries.")
+        # Only two concurrent requests, not a production traffic load.
+        candidates=[fixture(prefix,999),fixture(prefix,1000)]
+        if parallel is None:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                changes=list(pool.map(lambda s:change("enable",s),candidates))
+        else:
+            changes=parallel(lambda s:change("enable",s),candidates)
+        if sum(r.get("active") is True for r in changes)!=1 or sum(r.get("capacity") is True and r.get("active") is False for r in changes)!=1 or counts()!=(1000,0):
+            raise Halt("Final-slot contention did not enforce 1,000 capacity.")
+        # Backdate ONLY these fixtures; no live consent timestamps exist.
+        sql([("UPDATE reminder_subscriptions SET last_visit=?,consent_at=? WHERE endpoint LIKE ?",[old,old,prefix+"%"])])
+        seen=set()
+        for slot in range(5):
+            if count_nonfixture()!=0:
+                raise Halt("Non-fixture subscription appeared; aborting before additional claim calls.")
+            n=0
+            for _ in range(8):
+                claims=worker({"op":"claim","slot":slot}).get("claims")
+                if not isinstance(claims,list) or len(claims)!=25:
+                    raise Halt("Expected a complete bounded batch of 25 reservations.")
+                for item in claims:
+                    key=item.get("id")
+                    sub=item.get("entry",{}).get("subscription")
+                    if key not in accepted or key in seen or sub!=synthetic[key] or item["entry"].get("reminders")!=1:
+                        raise Halt("Invalid, duplicate, or non-fixture claim; no notifications sent.")
+                    seen.add(key)
+                n+=len(claims)
+            if n!=200 or worker({"op":"claim","slot":slot}).get("claims")!=[]:
+                raise Halt("Daily-slot cap or repeat reservation invariant violated.")
+        if len(seen)!=1000:
+            raise Halt("Five slots did not reserve 1,000 distinct fixtures.")
+        sub=synthetic[next(iter(seen))]
+        if change("visit",sub).get("active") is not True:
+            raise Halt("Existing synthetic subscription visit failed.")
+        if change("disable",sub).get("active") is not False or counts()!=(999,5):
+            raise Halt("Synthetic opt-out failed.")
+        result={"subscriptions":1000,"unique_claims":len(seen),"worker_requests":worker_calls,"direct_rows_read":direct_read,"direct_rows_written":direct_write}
+    finally:
+        if seeded:
+            cleaning=True
+            # Remove only our known synthetic namespace. Never delete an
+            # unexpected subscription or an unrelated real daily budget.
+            sql([("DELETE FROM reminder_subscriptions WHERE endpoint LIKE ?",[prefix+"%"])])
+            if count_nonfixture()!=0:
+                raise Halt("Non-fixture subscription appeared. Test fixtures removed; counters preserved. Do not activate.")
+            if int(clock()//86400)!=utc_day:
+                raise Halt("UTC day changed during test. Fixture subscriptions removed; slot cleanup requires review.")
+            sql([("DELETE FROM reminder_slots WHERE day=? AND slot BETWEEN 0 AND 4",[str(utc_day)])])
+            if counts()!=(0,0):
+                raise Halt("Isolated cleanup not verified. Do not activate backend.")
+            print("Synthetic cleanup verified: 0 subscriptions, 0 slot counters.")
+    if not result:
+        raise Halt("Isolated verification incomplete.")
+    print("1,000 synthetic subscriptions, final-slot contention, 1,000 distinct reservations across five slots, duplicate cap and opt-out verified.")
+    print(f"Bounded test: {worker_calls} Worker calls, {calls} dedicated REST calls, {direct_read} direct rows read, {direct_write} direct rows written. Worker query usage separate; no real push sends.")
+    return result
+
+def main():
+    try:
+        verify(os.environ.get("CLOUDFLARE_ACCOUNT_ID",""),os.environ.get("CLOUDFLARE_API_TOKEN",""),os.environ.get("REMINDER_WORKER_SECRET",""))
+    except (Halt,KeyError,ValueError,TypeError,IndexError,OSError) as e:
+        print(str(e) if isinstance(e,Halt) else "Isolated validation stopped safely; inspect fixture cleanup status before any activation.",file=sys.stderr)
+        sys.exit(1)
+
+if __name__=="__main__":
+    main()

@@ -66,9 +66,21 @@ registry. No paid plan or overage is enabled by the provisioning workflow.
    subscriber records, send notifications, or enable Vercel D1 mode.
    The workflow summary reports the Worker URL. Revoke the management token
    when no longer needed; the runtime uses only the independent Worker secret.
-4. Verify actual cloud quota and CPU behavior on isolated synthetic fixtures,
-   never real browser push endpoints. The local SQLite tests and bundle
-   verification are necessary but not remote D1 or installed-device evidence.
+4. For the owner's approved one-time isolated capacity verification, the
+   **Verify isolated D1 reminder capacity** workflow checks account-wide
+   Analytics Read headroom (only aggregate metrics, no exact account-wide
+   totals logged), confirms the dedicated database and claim counters are
+   empty and still unactivated, and performs bounded synthetic operations.
+   It prefills 999 fabricated subscriptions through parameterized D1 batches,
+   makes two competing final-slot enrollments, then validates 1,000 distinct
+   reservations across five slots, duplicate caps, visit, opt-out, and exact
+   namespace cleanup. It never calls browser push providers, never reads
+   real subscriber contents, and stops if quota, identity, empty state or
+   cleanup cannot be verified. No Vercel activation is performed. Do not run
+   this in an activated database or repeat without a defined budget.
+   Use a scoped token with **Account Analytics Read**, not a global key.
+   Local SQLite tests and remote synthetic verification are not actual
+   installed-device notification or long-running production-load evidence.
 
 ### Activation and migration gate (do not skip)
 
