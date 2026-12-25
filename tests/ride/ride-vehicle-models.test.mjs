@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {roadsterSpec} from '../../src/ride/roadster-dynamics.ts';
-import {createVehicleFleet,createTrafficVehicleGeometry,vehicleFootprint,createPlayerMotorcycle} from '../../src/ride/vehicle-models.ts';
+import {createVehicleFleet,createTrafficVehicleGeometry,vehicleFootprint,createPlayerMotorcycle,xtreme200rExterior} from '../../src/ride/vehicle-models.ts';
 
 const kinds=['bus','bus-ac','hatchback','suv','auto','scooter','motorcycle'];
 const triangleCount=g=>(g.index?.count??g.attributes.position.count)/3;
@@ -120,4 +120,29 @@ test('player roadster has mounted brake hardware, tire profile, and a distinct m
  }
  assert.notEqual(rims[0].attributes.position.count,rims[1].attributes.position.count,'rear wheel contains distinctive sprocket detail');
  assert.ok(rims[1].boundingBox.max.x-rims[1].boundingBox.min.x>rims[0].boundingBox.max.x-rims[0].boundingBox.min.x);
+});
+
+
+test('Xtreme 200R modeled exterior follows the 2018 nominal dimensions without rider or mirrors',()=>{
+ const b=createPlayerMotorcycle();b.root.updateMatrixWorld(true);
+ const envelope=new T.Box3(),chassis=b.root.getObjectByName('Motorcycle chassis and bodywork');
+ b.root.traverse(o=>{
+  if(!o.isMesh||o.name==='Rider body'||b.legs.includes(o))return;
+  const bounds=o.userData.nominalBounds??o.geometry.boundingBox;
+  assert.ok(bounds);envelope.union(bounds.clone().applyMatrix4(o.matrixWorld));
+ });
+ const dims=envelope.getSize(new T.Vector3());
+ assert.ok(Math.abs(dims.z-xtreme200rExterior.length)<.004,`overall length ${dims.z}`);
+ assert.ok(Math.abs(dims.x-xtreme200rExterior.width)<.004,`overall width ${dims.x}`);
+ assert.ok(Math.abs(envelope.max.y+.82-xtreme200rExterior.height)<.004,`nominal height ${envelope.max.y+.82}`);
+ assert.ok(Math.abs(chassis.geometry.boundingBox.min.y+.82-xtreme200rExterior.groundClearance)<.004,`clearance ${chassis.geometry.boundingBox.min.y+.82}`);
+ const positions=chassis.geometry.attributes.position;let lowSaddle=-Infinity;
+ for(let i=0;i<positions.count;i++)if(Math.abs(positions.getX(i))<.01&&Math.abs(positions.getZ(i)-.240)<.0001)lowSaddle=Math.max(lowSaddle,positions.getY(i));
+ assert.ok(Math.abs(lowSaddle+.82-xtreme200rExterior.seatHeight)<.004,`saddle height ${lowSaddle+.82}`);
+ const headlamp=b.root.getObjectByName('Halogen reflector and pilot lamps');
+ assert.ok(headlamp.geometry.boundingBox.containsPoint(b.headlightMount.position),'light mount remains inside actual lens');
+ assert.ok(Math.abs(b.rear.position.z-b.front.position.z-xtreme200rExterior.wheelbase)<1e-9);
+ for(const o of [b.front,b.rear])assert.ok(o.children[0].isGroup);
+ let draws=0,tris=0;b.root.traverse(o=>{if(o.isMesh){draws++;tris+=triangleCount(o.geometry);assert.ok(o.geometry.attributes.normal.array.every(Number.isFinite));}});
+ assert.ok(draws<=12);assert.ok(tris<15000,`triangle budget ${tris}`);
 });
