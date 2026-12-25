@@ -2,10 +2,10 @@ import {repositoryFixtureUrl} from '../project-root.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
-import {fetchAtlasIndex} from '../../atlas-index.js';
-import {isAtlasAccessExpired} from '../../atlas-access.js';
+import {fetchAtlasIndex} from '../../atlas/atlas-index.js';
+import {isAtlasAccessExpired} from '../../atlas/atlas-access.js';
 const pending=()=>new Promise(()=>{});
-const actual=JSON.parse(readFileSync(new URL('./atlas-layout.json',repositoryFixtureUrl)));
+const actual=JSON.parse(readFileSync(new URL('./atlas/atlas-layout.json',repositoryFixtureUrl)));
 
 test('an abort-ignoring manifest request is independently bounded and aborts transport',async()=>{
   let signal;

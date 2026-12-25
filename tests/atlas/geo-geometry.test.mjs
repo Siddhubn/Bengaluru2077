@@ -2,17 +2,17 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
-import {distance,inverse,polygonArea,project} from '../../geo.js';
-import {corridor,corridorStrip,dimensions,osmMetres,simpleRoof} from '../../geo-geometry.js';
-import {buildGeometry} from '../../geometry-worker.js';
-import {enrichWayTags} from '../../osm-way-tags.js';
+import {distance,inverse,polygonArea,project} from '../../atlas/geo.js';
+import {corridor,corridorStrip,dimensions,osmMetres,simpleRoof} from '../../atlas/geo-geometry.js';
+import {buildGeometry} from '../../atlas/geometry-worker.js';
+import {enrichWayTags} from '../../atlas/osm-way-tags.js';
 
 const p=(x,z)=>inverse(x,z);
 const polygon=(id,tags,points,holes=[])=>({id,type:'way',tags,
   geometry:[...points,points[0]].map(a=>p(...a)),
   holes:holes.map(r=>[...r,r[0]].map(a=>p(...a)))});
 const box=[[0,0],[20,0],[20,10],[0,10]];
-const tile=(id)=>JSON.parse(gunzipSync(readFileSync(`tile-${id}.json.gz`)));
+const tile=(id)=>JSON.parse(gunzipSync(readFileSync(`atlas/tile-${id}.json.gz`)));
 
 test('local projection matches geodesic edge lengths across the published metro bounds',()=>{
   const a={lat:12.811,lon:77.449},b={lat:13.233,lon:77.791};
@@ -89,7 +89,7 @@ test('worker preserves courtyard area, raised parts and feature indices on repea
   assert.equal(roofArea,184);
 });
 
-const supplement=JSON.parse(gunzipSync(readFileSync('osm-way-tags.json.gz')));
+const supplement=JSON.parse(gunzipSync(readFileSync('atlas/osm-way-tags.json.gz')));
 test('same-snapshot OSM metadata joins only to matching retained ways and leaves primary tags intact',()=>{
   assert.equal(supplement.snapshot,'2026-12-01');
   assert.equal(supplement.license,'ODbL-1.0');

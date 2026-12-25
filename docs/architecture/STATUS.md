@@ -1,6 +1,6 @@
 # Project status
 
-This is the current architecture and scope of namooru-RCB's motorcycle simulator, interactive Bengaluru atlas and City Signal film. The game is available at [namooru-rcb.vercel.app/play](https://namooru-rcb.vercel.app/play). The separate [GitHub Pages demo](https://siddhubn.github.io/namooru-RCB/) serves the static atlas and film, not the Next.js motorcycle game.
+This is the current architecture and scope of namooru-RCB's motorcycle simulator, interactive Bengaluru atlas and City Signal film. The game is available at [namooru-rcb.vercel.app/play](https://namooru-rcb.vercel.app/play). The separate [GitHub Pages demo](https://siddhubn.github.io/namooru-RCB/atlas/) serves the static atlas and film, not the Next.js motorcycle game.
 
 ## Implemented
 

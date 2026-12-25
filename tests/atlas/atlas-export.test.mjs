@@ -2,7 +2,7 @@ import {repositoryFixtureUrl} from '../project-root.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createAtlasExport,createAttributedAtlasPng,encodeAtlasPng} from '../../atlas-export.js';
+import {createAtlasExport,createAttributedAtlasPng,encodeAtlasPng} from '../../atlas/atlas-export.js';
 
 test('export waits for an actual render and re-waits after context restoration',async()=>{
  let state,downloads=0,captures=0;
@@ -55,7 +55,7 @@ test('captured image includes mode, OSM contributors, and elevation attribution 
  assert.ok(scenarioMesh.visible);
 });
 test('canonical static markup starts both exports disabled with live descriptions',()=>{
- const html=readFileSync(new URL('./index.html',repositoryFixtureUrl),'utf8');
+ const html=readFileSync(new URL('./atlas/index.html',repositoryFixtureUrl),'utf8');
  assert.match(html,/<button id="postcard"[^>]*disabled[^>]*aria-describedby="postcard-export-status"/);
  assert.match(html,/<button id="signal-frame"[^>]*disabled[^>]*aria-describedby="signal-export-status"/);
  for(const name of ['postcard-export-status','signal-export-status'])assert.match(html,new RegExp('id="'+name+'"[^>]*role="status"'));

@@ -20,7 +20,7 @@ For source, architecture, verification and reproduction notes, see the [document
 
 ## Motorcycle free ride
 
-The Next.js application adds a guest motorcycle ride while preserving the original Digital Twin Explorer and nine-chapter City Signal film. The [existing GitHub Pages demo](https://siddhubn.github.io/namooru-RCB/) still serves the atlas and film. It does not serve the Next.js rider.
+The Next.js application adds a guest motorcycle ride while preserving the original Digital Twin Explorer and nine-chapter City Signal film. The [GitHub Pages demo](https://siddhubn.github.io/namooru-RCB/atlas/) still serves the atlas and film. It does not serve the Next.js rider.
 
 ```sh
 npm ci
@@ -35,14 +35,14 @@ Open the [private Vercel game](https://namooru-rcb.vercel.app/play) and use **In
 
 The default ride streams mapped roads, buildings and selected grade-separated links within Bengaluru. See [city coverage and limitations](docs/experiences/CITY-RIDE.md). The original central pilot uses a flat datum; traffic in all modes is simulated, not live. No map-provider keys or guest account are required. See [data and coverage](docs/data/DATA_SOURCES.md), [physics](docs/experiences/PHYSICS.md), [architecture](docs/architecture/ARCHITECTURE.md), [testing and performance](docs/architecture/PERFORMANCE.md), and [remaining work](docs/architecture/STATUS.md).
 
-Run `npm test`, `npm run typecheck` and `npm run build` before deployment. Node.js 24 was used for verification. Vercel tracks `main`: feature branches generate previews and merges to `main` generate production builds. The static demo remains on GitHub Pages.
+Run `npm test`, `npm run typecheck` and `npm run build` before deployment. Node.js 24 was used for verification. Vercel tracks `main`: feature branches generate previews and merges to `main` generate production builds. The static demo remains on GitHub Pages at `/atlas/`.
 
 
 ## City Signal
 
 Watch Bengaluru assemble layer by layer in a nine-chapter, 125-second film rendered in your browser. Follow the streets of Whitefield and MG Road, look across the metro network and Ulsoor Lake, then approach a detailed exterior of Vidhana Soudha. Pause, scrub, or leave the film and explore the same map.
 
-![Vidhana Soudha in the City Signal browser renderer](signal-vidhana-soudha.jpg)
+![Vidhana Soudha in the City Signal browser renderer](atlas/signal-vidhana-soudha.jpg)
 
 - **Watch:** Play the film or jump to a chapter. **Frame** downloads an attributed PNG. Reduced-motion settings give you still chapters with no autoplay.
 - **Explore:** Orbit, fly a drone camera, walk a rendered street reconstruction, or switch to a north-up orthographic map. Search 4,877 indexed places and coordinates. Share the camera, view and visible layers.
@@ -55,11 +55,11 @@ Watch Bengaluru assemble layer by layer in a nine-chapter, 125-second film rende
 
 ## Run it
 
-    python3 -m http.server 8000
+    python3 -m http.server 8000 --directory atlas
 
 Open [localhost:8000](http://localhost:8000/) with WebGL 2. Drag to orbit, right-drag to pan, and scroll or pinch to zoom. Focus the map to use the arrow keys; **Ctrl/Cmd + K** opens search. Press **Escape** to stop a tour or skip the intro. If WebGL is unavailable, place search, sector comparison, source links and a film excerpt are still available.
 
-No API keys, backend, package installation or build step are required to serve the site. GitHub Pages automatically publishes the repository root from main.
+No API keys, backend, package installation or build step are required to serve the site. GitHub Pages automatically publishes the repository root from main; the public atlas is located at `/atlas/`. Existing root shared-view links are redirected to the new path.
 
 ## How it works
 

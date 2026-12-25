@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
-import {corridor,dimensions} from '../geo-geometry.js';
-import {polygonArea,project} from '../geo.js';
+import {corridor,dimensions} from '../atlas/geo-geometry.js';
+import {polygonArea,project} from '../atlas/geo.js';
 
 const sha='0213bda88bc54b255f9861ae9201ab83f9d1df337157897fe2c2507f03ca3544';
 const build='west-01', region='Central Bengaluru to Majestic';

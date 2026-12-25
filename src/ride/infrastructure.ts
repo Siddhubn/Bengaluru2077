@@ -1,7 +1,7 @@
 import * as T from 'three';
 import type { RideWorld, WorldPoint } from './world';
 import {createRoadIndex} from './world';
-import { corridorStrip, simpleRoof } from '../../geo-geometry.js';
+import { corridorStrip, simpleRoof } from '../../atlas/geo-geometry.js';
 
 type Corridor=NonNullable<RideWorld['structures']>[number];
 type Signal=NonNullable<RideWorld['signals']>[number];

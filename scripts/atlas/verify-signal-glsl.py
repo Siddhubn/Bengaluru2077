@@ -22,7 +22,7 @@ ctxattr=(I*3)(0x3098,3,0x3038)
 ctx=bind(egl,'eglCreateContext',P,P,P,P,C.POINTER(I))(display,configs[0],None,ctxattr)
 assert surface and ctx
 assert bind(egl,'eglMakeCurrent',U,P,P,P,P)(display,surface,surface,ctx)
-shader=Path('shaders.js').read_text()
+shader=Path('atlas/shaders.js').read_text()
 vertex,fragment=(re.search(fr'{typ}Shader:`(.*?)`',shader,re.S).group(1) for typ in ('vertex','fragment'))
 vertex='#version 300 es\nprecision highp float; precision highp int;\n#define attribute in\n#define varying out\nin vec3 position;\nuniform mat4 modelMatrix, modelViewMatrix, projectionMatrix;\n'+vertex
 fragment='#version 300 es\nprecision highp float; precision highp int;\n#define varying in\n#define texture2D texture\nout highp vec4 pc_fragColor;\n#define gl_FragColor pc_fragColor\n'+fragment

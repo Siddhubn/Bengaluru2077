@@ -7,6 +7,11 @@ These notes describe the checked-in application and its source data, including t
 - **[Data and source provenance](data/)**: [data sources](data/DATA_SOURCES.md), [atlas data and reproduction](data/Map-data.md), [geometry](data/TWIN-GEOMETRY.md), [grade coverage](data/GRADE-COVERAGE.md), [underpass coverage](data/UNDERPASS-COVERAGE.md), and infrastructure/vehicle source notes.
 - **Existing focused field notes:** `docs/` also retains the individual corridor, neighborhood, cockpit, capacity and [game PWA](GAME-PWA.md) references at their existing paths.
 
+## Static atlas and compatibility
+
+- [`atlas/`](../atlas/) is the canonical public Atlas and City Signal source, including its relative modules and map packs. The production build stages it into the existing `public/atlas/` URL space.
+- The GitHub Pages repository root remains the publication source. The public Atlas lives under `atlas/` and old shared-view links retain their query and fragment. Three original root media URLs are kept as byte-identical compatibility aliases for published video and image links.
+
 ## Development tools
 
 - [`scripts/atlas/`](../scripts/atlas/) contains the standalone atlas preparation, packing, verification and browser benchmarking tools.

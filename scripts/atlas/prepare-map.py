@@ -26,7 +26,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tiles", type=Path, nargs="+")
     parser.add_argument("--date", required=True, help="UTC snapshot date (YYYY-MM-DD)")
-    parser.add_argument("--output", type=Path, default=Path("bengaluru-osm.json"))
+    parser.add_argument("--output", type=Path, default=Path("atlas/bengaluru-osm.json"))
     args = parser.parse_args()
 
     nodes, ways = {}, {}

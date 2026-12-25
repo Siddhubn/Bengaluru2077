@@ -1,6 +1,6 @@
 # namooru-RCB · Digital twin field notes
 
-**[Open the explorer](https://siddhubn.github.io/namooru-RCB/?view=explore)** · **[Watch City Signal](https://siddhubn.github.io/namooru-RCB/)** · [Previous release: v1.1.0](https://github.com/Siddhubn/namooru-RCB/releases/tag/v1.1.0)
+**[Open the explorer](https://siddhubn.github.io/namooru-RCB/atlas/?view=explore)** · **[Watch City Signal](https://siddhubn.github.io/namooru-RCB/atlas/)** · [Previous release: v1.1.0](https://github.com/Siddhubn/namooru-RCB/releases/tag/v1.1.0)
 
 ## What is implemented
 
@@ -37,11 +37,11 @@ Representative clipped window results:
 
 ## Reproduce the checks
 
-Serve the repository root over HTTP (no build step). Run the npm syntax and test commands, the EGL shader verifier, and both browser verifiers listed in the README. The digital twin browser test uses a deterministic forecast fixture; a production-origin CORS request tests the actual service separately. The scripts/atlas/compare-digital-twin.py script renders matched viewpoints from two served checkouts and writes raw telemetry.
+Serve the `atlas/` directory over HTTP (no build step). Run the npm syntax and test commands, the EGL shader verifier, and both browser verifiers listed in the README. The digital twin browser test uses a deterministic forecast fixture; a production-origin CORS request tests the actual service separately. The scripts/atlas/compare-digital-twin.py script renders matched viewpoints from two served checkouts and writes raw telemetry.
 
 ## Browser evidence
 
-![MG Road before and after, height provenance map, and hypothetical park overlay](../../digital-twin-preview.jpg)
+![MG Road before and after, height provenance map, and hypothetical park overlay](../../atlas/digital-twin-preview.jpg)
 
 Top: City Signal’s MG Road shot at 0:44 before (left) and after (right). Bottom: mapped height provenance (left) and a hypothetical park overlay (right). These are actual Chromium/WebGL frames, not design mockups.
 
@@ -50,7 +50,7 @@ Top: City Signal’s MG Road shot at 0:44 before (left) and after (right). Botto
 - Explorer regression includes real orthographic rendering, layer/share restoration, drone and street controls, measurements and GeoJSON, sector comparison, scenario history, opt-in model conditions and lazy media fallback.
 - Main map windows: 6,384,531 bytes compressed and 46,704,102 bytes decoded. Supplemental OSM tags: 285,813 compressed bytes. Map index: 1,025,120 bytes raw. The non-vendor HTML/CSS/JS footprint went from 52,807 to 78,180 bytes in a reproducible per-file gzip size estimate. All Three.js vendor and film media files remain unchanged.
 
-[Matched before/after gallery (11 viewpoints)](../../digital-twin-comparison.jpg) · [18-second real browser recording](https://siddhubn.github.io/namooru-RCB/digital-twin-demo.mp4)
+[Matched before/after gallery (11 viewpoints)](../../atlas/digital-twin-comparison.jpg) · [18-second real browser recording](https://siddhubn.github.io/namooru-RCB/atlas/digital-twin-demo.mp4)
 
 The gallery pairs the same coordinates, camera, time of day and style in each build. The surface panel is the coarse Copernicus DSM, not a reconstructed ground mesh. The low-angle road panel is not photographic Street View.
 

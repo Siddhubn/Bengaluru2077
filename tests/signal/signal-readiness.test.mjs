@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as T from '../../three.module.js';
-import {CHAPTERS,DURATION,createCitySignal,sampleShot} from '../../signal.js';
-import {createAtlasExport} from '../../atlas-export.js';
+import * as T from '../../atlas/three.module.js';
+import {CHAPTERS,DURATION,createCitySignal,sampleShot} from '../../atlas/signal.js';
+import {createAtlasExport} from '../../atlas/atlas-export.js';
 
 function fixture(t,{reduced=false,loaded=['central','network']}={}){
  class Element{

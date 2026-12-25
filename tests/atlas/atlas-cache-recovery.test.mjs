@@ -24,7 +24,7 @@ async function fixture(t,{initial=new Map(),deny=false,holdRead=false,fetcher=as
  }};
  globalThis.indexedDB=index;globalThis.fetch=(url,opts)=>{calls.push({url:String(url),signal:opts.signal});return fetcher(url,opts,calls.length);};
  t.after(()=>{if(oldDB===undefined)delete globalThis.indexedDB;else globalThis.indexedDB=oldDB;globalThis.fetch=oldFetch;});
- const {loadTileData}=await import('../../tile-data.js?cache-recovery-'+(++seq));
+ const {loadTileData}=await import('../../atlas/tile-data.js?cache-recovery-'+(++seq));
  const load=(signal=new AbortController().signal)=>loadTileData(tile,'v1','https://fixture.invalid/atlas/',signal);
  return {load,initial,deleted,writes,calls};
 }

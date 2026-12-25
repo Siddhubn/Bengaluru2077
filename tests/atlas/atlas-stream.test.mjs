@@ -3,10 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
-import {buildGeometry} from '../../geometry-worker.js';
-import {loadTileData} from '../../tile-data.js';
-const json=name=>JSON.parse(readFileSync(new URL(name,repositoryFixtureUrl)));
-const geometry=name=>JSON.parse(gunzipSync(readFileSync(new URL(name,repositoryFixtureUrl))));
+import {buildGeometry} from '../../atlas/geometry-worker.js';
+import {loadTileData} from '../../atlas/tile-data.js';
+const json=name=>JSON.parse(readFileSync(new URL(name,new URL('./atlas/',repositoryFixtureUrl))));
+const geometry=name=>JSON.parse(gunzipSync(readFileSync(new URL(name,new URL('./atlas/',repositoryFixtureUrl)))));
 test('small startup index retains identical tiles, featured places and metro places',()=>{
   const full=json('./atlas-data.json'), start=json('./atlas-layout.json');
   assert.equal(start.version,full.version);
@@ -38,7 +38,7 @@ test('indexed detail preserves all triangles, with a lighter far representation 
   assert.ok(fast.transfer.reduce((x,b)=>x+b.byteLength,0)<original.transfer.reduce((x,b)=>x+b.byteLength,0)*.73);
 });
 test('streaming reader handles gzip and correctly reports an aborted request',async()=>{
-  const a=readFileSync(new URL('./tile-central.json.gz',repositoryFixtureUrl));
+  const a=readFileSync(new URL('./atlas/tile-central.json.gz',repositoryFixtureUrl));
   const url='data:application/gzip;base64,'+a.toString('base64');
   const result=await loadTileData({url},'test','http://localhost',new AbortController().signal);
   assert.equal(result.cached,false);

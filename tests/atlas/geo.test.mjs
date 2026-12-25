@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {ORIGIN,project,inverse,distance,polygonArea,buildingHeight,inside} from '../../geo.js';
+import {ORIGIN,project,inverse,distance,polygonArea,buildingHeight,inside} from '../../atlas/geo.js';
 test('local projection preserves north, scale, and round-trip coordinates', ()=>{
   assert.deepEqual(project({lat:ORIGIN[0],lon:ORIGIN[1]}),[0,0]);
   const f={lat:13.113542,lon:77.678536};

@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import {gunzipSync} from 'node:zlib';
-import {project} from '../../geo.js';
-import {osmMetres} from '../../geo-geometry.js';
-import {enrichWayTags} from '../../osm-way-tags.js';
+import {project} from '../../atlas/geo.js';
+import {osmMetres} from '../../atlas/geo-geometry.js';
+import {enrichWayTags} from '../../atlas/osm-way-tags.js';
 import {createRoadIndex,createRideNavigator,heightAt,pointOnRoad,toGeo} from '../../src/ride/world.ts';
 
 const read=(p)=>fs.readFileSync(new URL(p,repositoryFixtureUrl));
@@ -25,7 +25,7 @@ for(const r of world.roads)for(let j=1;j<r.points.length;j++){
 }
 
 test('Ride world contains original OSM-derived and in-bound surface geometry',()=>{
- const central=read('./tile-central.json.gz'),supplement=read('./osm-way-tags.json.gz');
+ const central=read('./atlas/tile-central.json.gz'),supplement=read('./atlas/osm-way-tags.json.gz');
  assert.equal(createHash('sha256').update(central).digest('hex'),world.source.sha256);
  assert.equal(createHash('sha256').update(supplement).digest('hex'),world.source.supplementSha256);
  assert.equal(world.source.license,'ODbL-1.0');
@@ -78,7 +78,7 @@ test('Vidhana Soudha retains both mapped courtyards; named site outlines are nev
  assert.equal(vidhana?.levels,4);
  assert.equal(vidhana?.rings?.length,3);
  const projectRing=ring=>ring.slice(0,-1).map(p=>project(p).map(v=>Math.round(v*100)/100));
- const bases=JSON.parse(gunzipSync(read('./tile-central.json.gz'))).elements;
+ const bases=JSON.parse(gunzipSync(read('./atlas/tile-central.json.gz'))).elements;
  const source=bases.find(e=>e.type==='relation'&&e.id===5284317);
  assert.deepEqual(vidhana.rings,[source.geometry,...source.holes].map(projectRing));
  assert.ok(world.places.length>=10);
@@ -150,7 +150,7 @@ test('Every traffic signal is the exact projection of a distinct tagged node in 
  const pinned=read('./scripts/ride-infrastructure-source.json');
  const d=JSON.parse(pinned);
  const basis=world.source.infrastructure;
- assert.equal(basis.sha256,JSON.parse(gunzipSync(read('./osm-way-tags.json.gz'))).sha256);
+ assert.equal(basis.sha256,JSON.parse(gunzipSync(read('./atlas/osm-way-tags.json.gz'))).sha256);
  assert.equal(basis.extractSha256,createHash('sha256').update(pinned).digest('hex'));
  assert.equal(basis.snapshot,'2026-12-01');
  assert.equal(d.license,'ODbL-1.0');

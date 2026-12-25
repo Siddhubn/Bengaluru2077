@@ -1433,7 +1433,7 @@ def test_atlas_discover(browser,base,code,require_3d):
 def test_atlas_cache(browser,base,code,require_3d):
     f=Fixture(browser,base,code)
     try:
-        manifest=json.loads((ROOT/'atlas-layout.json').read_text())
+        manifest=json.loads((ROOT/'atlas'/'atlas-layout.json').read_text())
         tile=next(t for t in manifest['tiles'] if t['id']=='central')
         key=manifest['version']+':'+tile['url']
         page=f.page

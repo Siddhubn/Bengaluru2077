@@ -61,3 +61,6 @@ jobs:
       - run: python -m pip install playwright==1.62.0
       - run: python -m playwright install --with-deps ${{ matrix.browser }}
       - run: python scripts/smoke-browser.py --browser ${{ matrix.browser }}
+      - name: Public Pages smoke (repository prefix)
+        if: matrix.browser == 'chromium'
+        run: python scripts/smoke-static-pages.py
