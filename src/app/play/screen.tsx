@@ -1,4 +1,5 @@
 'use client';
+import {fatimaBlockId,fatimaBlockInspection} from '../../ride/fatima-block-source';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {createRideBenchmark,buildRideBenchmarkReport,type RideBenchmark} from '../../ride/ride-benchmark';
 import {cityRideContact} from '../../ride/city-ride-contact';
@@ -44,11 +45,14 @@ const pinnedViews=[
 function atlasLink(lat:number,lon:number,way:number,underground=false){return `/atlas/index.html?view=explore&lat=${lat}&lon=${lon}&distance=430&polar=0.93&feature=way%2F${way}${underground?'&cutaway=1':''}`;}
 const buildingNames:Record<number,string>={1113115280:'Prestige Minsk Square',208745480:"St. Mark's Cathedral",52058543:'Bengaluru General Post Office',372861582:'UB Tower complex',373431282:'Concorde, UB City'};
 const buildingName=(b:{id:number;name?:string})=>buildingNames[b.id]??b.name??'Mapped building';
-const referenceExteriors=new Set([5284317,446900,52032473,52058543,208745480,52059624,1113115280]);
+const referenceExteriors=new Set([5284317,446900,52032473,52058543,208745480,52059624,1113115280,fatimaBlockId]);
 const buildingShowcase=[5284317,446900,3366845,52032473,52058543,372861582,373431282,1124083558];
-const cityBuildingShowcase=[...buildingShowcase,208745480,52059624,1113115280];
+const cityBuildingShowcase=[...buildingShowcase,208745480,52059624,1113115280,fatimaBlockId];
+// The packed-only source is an inspection candidate, never a world/collision feature.
+const inspectionCandidates=(buildings:Sector['buildings'],city:boolean)=>city&&!buildings.some(b=>b.id===fatimaBlockId&&!b.part)?[...buildings,fatimaBlockInspection]:buildings;
 function StreetDetails({world,mode,snapshot,close,inspect}:{world:Sector;mode:RideWorldMode;snapshot:CityStreetSnapshot|null;close:()=>void;inspect:(id:number)=>void}){
  const city=mode==='city',scope=streetDetailsScope(world,mode,snapshot);
+ const candidates=inspectionCandidates(world.buildings,city);
  return <section className="street-details" aria-label="Street infrastructure">
   <header><h2>Street details</h2><button type="button" onClick={close} id="ride-details-close" aria-label="Close street details">×</button></header>
   <p>{city?'Buildings, surface streets and signals stream around you. Traffic, people and Metro trains are simulated. The game uses mapped Purple, Green and Yellow tracks, not live arrivals. Mapped zebra crossings, footpaths and dividers render where tagged. Selected connected flyovers and underpasses are drivable with illustrative, unsurveyed grades.':'OpenStreetMap locations. Deck heights, depths and signal hardware are visual approximations, not live conditions.'}</p>
@@ -71,7 +75,7 @@ function StreetDetails({world,mode,snapshot,close,inspect}:{world:Sector;mode:Ri
   <h3>Mapped building examples</h3>
   <p><Link href="/buildings">Explore the citywide building index ↗</Link></p>
   <p>Photo-referenced exteriors are hand-modeled. Other buildings use mapped outlines and available height and roof tags, with estimated details where needed.</p>
-  <ul className="building-views">{(city?cityBuildingShowcase:buildingShowcase).flatMap(id=>world.buildings.filter(b=>b.id===id&&!b.part)).map(b=><li key={b.id}><div><a href={`https://www.openstreetmap.org/${b.sourceType??'way'}/${b.id}`} target="_blank" rel="noreferrer">{buildingName(b)} ↗</a><small>{referenceExteriors.has(b.id)?'Photo-referenced exterior':world.buildingParts?.some(p=>p.parentId===b.id)?'Mapped building parts':b.heightBasis==='Sourced'?'Tagged height':'Estimated height'}</small></div><button aria-label={`View ${buildingName(b)} in the ride`} onClick={()=>inspect(b.id)}>View</button></li>)}</ul>
+  <ul className="building-views">{(city?cityBuildingShowcase:buildingShowcase).flatMap(id=>candidates.filter(b=>b.id===id&&!b.part)).map(b=><li key={b.id}><div><a href={`https://www.openstreetmap.org/${b.sourceType??'way'}/${b.id}`} target="_blank" rel="noreferrer">{buildingName(b)} ↗</a><small>{referenceExteriors.has(b.id)?'Photo-referenced exterior':world.buildingParts?.some(p=>p.parentId===b.id)?'Mapped building parts':b.heightBasis==='Sourced'?'Tagged height':'Estimated height'}</small></div><button aria-label={`View ${buildingName(b)} in the ride`} onClick={()=>inspect(b.id)}>View</button></li>)}</ul>
  </section>;
 }
 type Display={speed:number;gear:number;rpm:number;blockedBy:RideBlockReason|null;area:string;areaSource:'area'|'bus-stop';stopDistance:number|null;road:string;roadKn:string;nearby:string; progress:number; tiles:string; reversing:boolean; grade:string; surface:BikeSurfaceKind;light:string;busRetrying:boolean;trafficStalled:boolean};
@@ -333,7 +337,7 @@ export default function RideScreen(){
     render?.viewBuilding(null);site=null;setLandmarkView('');
    };
    const inspectBuilding=(id:number)=>{
-    const found=data.buildings.find(b=>b.id===id&&!b.part);
+    const found=data.buildings.find(b=>b.id===id&&!b.part)??(citywide&&id===fatimaBlockId?fatimaBlockInspection:undefined);
     if(!found||!render?.viewBuilding(id))return false;
     site=id;halt=true;clear();snap=true;setPaused(true);setLandmarkView(buildingName(found));return true;
    };
@@ -493,7 +497,7 @@ export default function RideScreen(){
     }catch{weatherController.dispose();cancelAnimationFrame(frame);sound.setVisible(false);setReady(false);setMessage('The ride stopped unexpectedly. Reload the sector to recover.');}
    }
    setWorld(data);setCitySnapshot(city?.snapshotStats??null);setReady(true);setMessage('');setPlaces(spawn.id);
-   const requested=params.get('building'),building=resolveLinkedBuilding(requested,citywide?cityBuildingShowcase:buildingShowcase,data.buildings);
+   const requested=params.get('building'),building=resolveLinkedBuilding(requested,citywide?cityBuildingShowcase:buildingShowcase,requested!==null?inspectionCandidates(data.buildings,citywide):data.buildings);
    const buildingUnavailable=requested!==null&&(!building||!inspectBuilding(building.id));
    setLinkNotice(rideLinkNotice(initial.issue,buildingUnavailable,spawn.name));
    frame=requestAnimationFrame(loop);
