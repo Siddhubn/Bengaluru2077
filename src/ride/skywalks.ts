@@ -1,5 +1,6 @@
 import * as T from 'three';
 import raw from './skywalks.json';
+import {bellaryRoadSkywalkVisual} from './sadashivanagar-visual-evidence';
 
 type Pt = [number, number];
 type Cover = 'open'|'roof'|'triangular'|'lattice';
@@ -35,6 +36,7 @@ function build(group:T.Group, bridge:Skywalk, heightAt:(x:number,z:number)=>numb
   piece(x,(ay+by)/2,z,L+overlap,h,w,color,new T.Quaternion().setFromUnitVectors(X,v.normalize()));
  }
  const cover=bridge.cover, roof=cover!=='open';
+ const barrel=bridge.id===bellaryRoadSkywalkVisual.way&&cover==='open';
  const lattice=cover==='lattice', triangular=cover==='triangular';
  const truss=lattice?0xd0aa35:triangular?0xaf9a8c:finish.steel;
  const w=bridge.width;
@@ -74,6 +76,33 @@ function build(group:T.Group, bridge:Skywalk, heightAt:(x:number,z:number)=>numb
     }
    }
    const [x,z]=B;piece(x,deck+(roof?1.28:.55),z,.11,roof?2.56:1.1,.11,finish.steel);
+  }
+  // September 2026 photos confirm a cream curved canopy with exposed ribs
+  // over this particular mapped Bellary Road pedestrian span. Retain the
+  // open catalog profile, handrails, original deck, and screened supports.
+  if(barrel){
+   const profile=bellaryRoadSkywalkVisual,segments=12,ribBays=Math.max(1,Math.ceil(L/2.6));
+   const arch=(k:number)=>{const angle=Math.PI*k/segments;return {d:(w/2+.12)*Math.cos(angle),y:deck+1.48+1.22*Math.sin(angle)};};
+   const along=new T.Vector3((b[0]-a[0])/L,0,(b[1]-a[1])/L);
+   for(let k=0;k<segments;k++){
+    const u=arch(k),v=arch(k+1),d=(u.d+v.d)/2,y=(u.y+v.y)/2;
+    const across=new T.Vector3(n[0]*(v.d-u.d),v.y-u.y,n[1]*(v.d-u.d));
+    const span=across.length();across.normalize();
+    const vertical=across.clone().cross(along).normalize();
+    const rotation=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(along,vertical,across));
+    const center=edge(mid(a,b),d);
+    piece(center[0],y,center[1],L+.06,.055,span+.035,profile.cream,rotation);
+    for(let j=0;j<=ribBays;j++){
+     const p=interpolate(a,b,j/ribBays);
+     beam(edge(p,u.d),u.y+.035,edge(p,v.d),v.y+.035,.078,.09,profile.ribs,.025);
+    }
+   }
+   for(let j=0;j<=ribBays;j++)for(const side of [-1,1]){
+    const p=interpolate(a,b,j/ribBays);
+    // Curved roof starts above the railing; these short members never descend
+    // below the existing pedestrian deck or occupy vehicle clearance.
+    beam(edge(p,inboard*side),deck+1.05,edge(p,(w/2+.12)*side),deck+1.48,.09,.09,profile.ribs,.02);
+   }
   }
   if(roof){
    const r=triangular?2.62:2.56;
@@ -146,6 +175,16 @@ function build(group:T.Group, bridge:Skywalk, heightAt:(x:number,z:number)=>numb
      piece(x,at(p===a?0:1)+1.17,z,.10,2.35,.10,finish.steel);
     }
    }
+   if(barrel&&stair.id===bellaryRoadSkywalkVisual.roofedStair&&!stair.covered){
+    // The eastern stair's sloped brown-red roof enclosure is visible from
+    // the southern approach. Do not infer roofing on the opposite stair.
+    beam(a,at(0)+2.28,b,at(1)+2.28,stairW+.28,.11,bellaryRoadSkywalkVisual.fascia,.04);
+    for(const dir of [-1,1]){
+     const A=side(a,dir*(stairW/2+.06)),B=side(b,dir*(stairW/2+.06));
+     beam(A,at(0)+2.14,B,at(1)+2.14,.08,.16,bellaryRoadSkywalkVisual.ribs,.04);
+     for(const t of [0,.5,1]){const p=interpolate(A,B,t);piece(p[0],at(t)+1.56,p[1],.085,1.12,.085,bellaryRoadSkywalkVisual.ribs);}
+    }
+   }
    walked+=L;
   }
  }
@@ -158,7 +197,7 @@ function build(group:T.Group, bridge:Skywalk, heightAt:(x:number,z:number)=>numb
  });
  m.computeBoundingSphere();
  m.name=bridge.label??`OSM pedestrian bridge ${bridge.id}`;
- m.userData={way:bridge.id,cover:bridge.cover,reference:bridge.reference};
+ m.userData={way:bridge.id,cover:bridge.cover,reference:barrel?bellaryRoadSkywalkVisual.reference:bridge.reference,...(barrel?{visualProfile:bellaryRoadSkywalkVisual.profile}:{})};
  group.add(m);
  return m;
 }
@@ -176,5 +215,5 @@ export function createSkywalkScenery(heightAt:(x:number,z:number)=>number, sourc
   for(const {b} of nearby)if(!cache.has(b.id))cache.set(b.id,build(group,b,heightAt,box,material));
   return cache.size;
  }
- return {group,update,dispose(){for(const m of cache.values()){m.removeFromParent();m.dispose();}cache.clear();box.dispose();material.dispose();group.removeFromParent();}};
+ return {group,update,hasBellaryRoadCanopy(){return cache.get(bellaryRoadSkywalkVisual.way)?.userData.visualProfile===bellaryRoadSkywalkVisual.profile;},dispose(){for(const m of cache.values()){m.removeFromParent();m.dispose();}cache.clear();box.dispose();material.dispose();group.removeFromParent();}};
 }
