@@ -877,8 +877,18 @@ def test_prestige_minsk(browser,base,code,require_3d):
             evidence=Path(os.environ['RUNNER_TEMP'])/'area-evidence'
             evidence.mkdir(exist_ok=True)
             tag='before' if baseline or vv_baseline else 'after'
-            # Allow the normal inspection camera to settle. No custom scene
-            # injection or force-position, and rider pose remains unchanged.
+            # Use the existing user-selectable Day environment and a wider
+            # desktop viewport so the HUD does not cover the taller VV tower.
+            # The exact same settings apply to the base and PR; no camera
+            # injection, clock mocking or force-position.
+            page.set_viewport_size({'width': 1600, 'height': 850})
+            page.get_by_role('button',name='Setup').click()
+            environment=page.get_by_label('Environment')
+            environment.select_option('Day')
+            expect(environment).to_have_value('Day')
+            page.get_by_role('button',name='Close setup').click()
+            expect(banner).to_be_visible()
+            assert all(abs(pose()[k]-start_pose[k])<=v for k,v in [('x',.03),('z',.03),('heading',.001),('height',.05)])
             page.wait_for_timeout(1200)
             page.screenshot(path=str(evidence/f'{scope}-{tag}-inspection.png'),animations='disabled')
         page.get_by_role('button',name='Back to the ride').click()
