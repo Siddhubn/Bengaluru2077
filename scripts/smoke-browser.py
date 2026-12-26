@@ -830,6 +830,88 @@ def test_st_marks_cathedral(browser,base,code,require_3d):
     finally:
         f.close()
 
+def test_childrens_library(browser,base,code,require_3d):
+    # A supported building-view deep link observes the architecture while
+    # the rider remains on the mapped service road, never the footway.
+    f=Fixture(browser,base,code)
+    try:
+        start='sampangirama-nagar-childrens-library'
+        f.enter('/play?start='+start+'&building=52059624')
+        page=f.page
+        page.wait_for_function("""() => {
+          const b=document.querySelector('button[aria-label="Find a place"]');
+          return (b && !b.disabled) || Array.from(document.querySelectorAll('.ride-overlay h2')).some(e=>e.textContent.includes('WebGL 2 is unavailable'));
+        }""",timeout=TIMEOUT)
+        if not page.get_by_role('button',name='Find a place').is_enabled():
+            assert not require_3d,'Required WebGL ride did not initialize'
+            assert page.get_by_text('WebGL 2 is unavailable.',exact=False).is_visible()
+            print('Children’s Library: explicit WebGL fallback',flush=True)
+            return
+        expect(page.get_by_label('Start',exact=True)).to_have_value(start)
+        notice=page.get_by_test_id('ride-link-notice')
+        if notice.count():
+            print('Children’s Library link diagnostic:',notice.inner_text(),flush=True)
+        expect(notice).to_have_count(0)
+        banner=page.get_by_role('region',name='Building view')
+        expect(banner.get_by_role('heading',name="Indira Priyadarshini Children's Library")).to_be_visible()
+        canvas=page.locator('.ride-canvas')
+        ride=page.locator('.ride')
+        def pose():
+            return canvas.evaluate("el=>({x:Number(el.dataset.riderX),z:Number(el.dataset.riderZ),heading:Number(el.dataset.riderHeading),height:Number(el.dataset.riderHeight),surface:el.dataset.rideSurface,crashed:el.dataset.crashed})")
+        page.wait_for_function("()=>Number.isFinite(Number(document.querySelector('.ride-canvas')?.dataset.riderZ))&&Number(document.querySelector('.ride-canvas')?.dataset.cityBuildings)>0",timeout=TIMEOUT)
+        baseline=os.getenv('AREA_CHILDRENS_LIBRARY_BASELINE')=='1'
+        if baseline:
+            assert canvas.get_attribute('data-childrens-library') is None
+        else:
+            expect(canvas).to_have_attribute('data-childrens-library','true',timeout=TIMEOUT)
+        start_pose=pose()
+        assert abs(start_pose['x']+483.1)<2 and abs(start_pose['z']+445.24)<2 and abs(start_pose['heading']+.305201)<.05,start_pose
+        capture=browser.browser_type.name=='chromium' and os.getenv('AREA_CAPTURE_COMPARE')=='1' and os.getenv('AREA_CAPTURE_SCOPE')=='sampangirama-nagar-childrens-library' and os.getenv('RUNNER_TEMP')
+        if capture:
+            evidence=Path(os.environ['RUNNER_TEMP'])/'area-evidence'
+            evidence.mkdir(exist_ok=True)
+            tag='before' if baseline else 'after'
+            # Allow the normal inspection camera to settle. No custom scene
+            # injection or force-position, and rider pose remains unchanged.
+            page.wait_for_timeout(1200)
+            page.screenshot(path=str(evidence/f'sampangirama-nagar-childrens-library-{tag}-inspection.png'),animations='disabled')
+        page.get_by_role('button',name='Back to the ride').click()
+        expect(ride).to_have_attribute('data-return-phase','idle',timeout=TIMEOUT)
+        expect(ride).to_have_attribute('data-paused','false')
+        page.wait_for_timeout(400)
+        returned=pose()
+        assert all(abs(returned[k]-start_pose[k])<=v for k,v in [('x',.03),('z',.03),('heading',.001),('height',.05)]),(start_pose,returned)
+        assert returned['surface']=='road' and returned['crashed']=='false',returned
+        if not baseline:
+            page.get_by_role('button',name='Street details',exact=True).click()
+            view=page.get_by_role('button',name="View Indira Priyadarshini Children's Library in the ride")
+            expect(view).to_be_visible()
+            expect(view.locator('..').get_by_text('Photo-referenced exterior',exact=True)).to_be_visible()
+            page.get_by_role('button',name='Close street details').click()
+        if capture:
+            page.get_by_role('button',name='Setup').click()
+            page.get_by_label('Street life').select_option('Off')
+            page.get_by_role('button',name='Close setup').click()
+            nudge=page.get_by_role('button',name='Not now',exact=True)
+            if nudge.is_visible():
+                nudge.click()
+            page.screenshot(path=str(evidence/f'sampangirama-nagar-childrens-library-{tag}-start.png'),animations='disabled')
+            canvas.focus();page.keyboard.down('w')
+            try:
+                page.wait_for_function("z=>Number(document.querySelector('.ride-canvas')?.dataset.riderZ)<z-10",arg=returned['z'],timeout=60_000)
+            except BrowserTimeout:
+                page.screenshot(path=str(evidence/f'sampangirama-nagar-childrens-library-{tag}-blocked.png'),animations='disabled')
+                raise
+            finally:
+                page.keyboard.up('w')
+            end=pose()
+            assert end['z']<returned['z']-10 and end['x']<returned['x'] and end['surface']=='road' and end['crashed']=='false',end
+            page.screenshot(path=str(evidence/f'sampangirama-nagar-childrens-library-{tag}-approach.png'),animations='disabled')
+            (evidence/f'sampangirama-nagar-childrens-library-{tag}-poses.json').write_text(json.dumps({'start':start_pose,'returned':returned,'approach':end},indent=2))
+        print('Children’s Library: '+('baseline inspection and ride captured' if baseline else 'mapped architectural model inspected; returned to unchanged mapped service-road pose'),flush=True)
+    finally:
+        f.close()
+
 def test_national_flag_park(browser,base,code,require_3d):
     # This is the public eastbound State Bank Road approach, not a relocated rider or
     # a pedestrian path. The render-only civic fixtures must stream in.
@@ -2704,7 +2786,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['access-keyboard','home','city','central','west','sadashivanagar-skywalk','ashok-nagar-gate','mayo-hall','eva-mall','st-patrick-church','garuda-mall','marksquare','marksquare-north','umiya-landmark','st-marks-cathedral','national-flag-park','ride-deep-links','ride-return','weather','bmtc','ride-horn','cockpit-focus','ride-modal','ride-modal-mobile','reminder-capacity','atlas','film','film-readiness','atlas-manifest','atlas-discover','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-deadline','buildings-context'],
+    parser.add_argument('--case', choices=['access-keyboard','home','city','central','west','sadashivanagar-skywalk','ashok-nagar-gate','mayo-hall','eva-mall','st-patrick-church','garuda-mall','marksquare','marksquare-north','umiya-landmark','st-marks-cathedral','childrens-library','national-flag-park','ride-deep-links','ride-return','weather','bmtc','ride-horn','cockpit-focus','ride-modal','ride-modal-mobile','reminder-capacity','atlas','film','film-readiness','atlas-manifest','atlas-discover','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-deadline','buildings-context'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -2730,6 +2812,7 @@ def main():
             'marksquare-north': lambda b,u,c:test_marksquare_north(b,u,c,require_3d),
             'umiya-landmark': lambda b,u,c:test_umiya_landmark(b,u,c,require_3d),
             'st-marks-cathedral': lambda b,u,c:test_st_marks_cathedral(b,u,c,require_3d),
+            'childrens-library': lambda b,u,c:test_childrens_library(b,u,c,require_3d),
             'national-flag-park': lambda b,u,c:test_national_flag_park(b,u,c,require_3d),
             'garuda-mall': lambda b,u,c:test_garuda_mall(b,u,c,require_3d),
             'st-patrick-church': lambda b,u,c:test_st_patrick_church(b,u,c,require_3d),

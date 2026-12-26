@@ -567,6 +567,10 @@ cityLandmarks.push({id:'shanthala-nagar-umiya-landmark',name:'Shanthala Nagar ·
 // Existing public westbound MG Road approach, outside the private cathedral grounds.
 cityLandmarks.push({id:'shanthala-nagar-st-marks-cathedral',name:"Shanthala Nagar · St. Mark's Cathedral approach",nameKn:'ಶಾಂತಲಾ ನಗರ · ಸೇಂಟ್ ಮಾರ್ಕ್ಸ್ ಕ್ಯಾಥೆಡ್ರಲ್',
  x:730,z:-548,heading:-1.53894613084,nodeId:0,wayId:161416663,road:'Mahatma Gandhi Road',clearRun:25});
+// Existing mapped one-way service road, OSM access=yes; the east library
+// approach itself is pedestrian-only and is never made a riding surface.
+cityLandmarks.push({id:'sampangirama-nagar-childrens-library',name:"Sampangirama Nagar · Children's Library approach",nameKn:'ಸಂಪಂಗಿರಾಮ ನಗರ · ಮಕ್ಕಳ ಗ್ರಂಥಾಲಯ',
+ x:-483.1,z:-445.24,heading:-.305201,nodeId:0,wayId:52057928,road:'Cubbon Park service road',clearRun:12});
 // Existing at-grade streets in Guttahalli and the adjoining orchard locality.
 cityLandmarks.push(
  {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',

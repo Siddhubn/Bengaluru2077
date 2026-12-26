@@ -39,6 +39,10 @@ For name matching, the audit uses NFKD lowercasing, nonword removal, trailing "w
 
 This inventory covers the game's pinned Bengaluru geography plus the additional names found in the stated sources. It is not a claim that every colloquial name, building, or future extension of the city is represented. Any later source-verified omissions become tracked scopes.
 
+## Reference-led increments
+
+Source-backed partial scopes and their remaining evidence gaps: [Sadashivanagar](SADASHIVANAGAR.md), [Ashok Nagar](ASHOK_NAGAR.md), [Shanthala Nagar](SHANTHALA_NAGAR.md), and [Sampangirama Nagar](SAMPANGIRAMA_NAGAR.md).
+
 ## Verify the crosswalk
 
 From the repository root run `node docs/areas/verify-inventory.mjs`. This offline verification confirms the pinned manifest and catalogue IDs, ward/tile crosswalk, and mapping-issue reconciliation. It is intentionally separate from runtime application code.
