@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync as read} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
-import {cubbonWoodlandTrees,cubbonWoodlandTile} from '../../src/ride/cubbon-woodland.ts';
+import {cubbonWoodlandTrees,cubbonWoodlandTile,cubbonTreeParts} from '../../src/ride/cubbon-woodland.ts';
 import {inFootprint} from '../../src/ride/streetscape.ts';
 import {createCityStream,cityLandmarks,readySpawn} from '../../src/ride/city-stream.ts';
 import {GET as road} from '../../src/app/api/ride-city/route.ts';
@@ -34,6 +34,15 @@ test('Cubbon woodland cover is confined to two verified OSM rings and avoids eve
   const [x,z,h,c]=row.tree,p=[x,z],poly=source.woodlands.find(w=>w.id===row.woodland);
   assert.ok(poly&&inFootprint(p,[poly.ring]));assert.ok(h>=10&&h<=14.5&&Number.isInteger(c)&&c>=0&&c<5);
   assert.equal(Math.floor(x/600)+'_'+Math.floor(z/600),cubbonWoodlandTile);
+  const parts=cubbonTreeParts(row.tree);assert.equal(parts.limbs.length,4);assert.equal(parts.crowns.length,4);
+  assert.deepEqual(cubbonTreeParts(row.tree),parts);
+  for(const l of parts.limbs){assert.ok(l.from.concat(l.to).every(Number.isFinite));assert.ok(l.to[1]>l.from[1]&&l.from[1]>=0&&l.to[1]<=h&&l.radiusScale>0);}
+  for(const crown of parts.crowns){
+   assert.ok(crown.at.concat(crown.scale).every(Number.isFinite)&&crown.scale.every(v=>v>0));
+   assert.ok(Math.hypot(crown.at[0],crown.at[2])+Math.max(crown.scale[0],crown.scale[2])<=.401*h);
+   assert.ok(crown.at[1]-crown.scale[1]>=.4*h&&crown.at[1]+crown.scale[1]<=h+1e-6);
+  }
+
   for(const other of rows.slice(0,i))assert.ok(Math.hypot(x-other.tree[0],z-other.tree[1])>=6);
   for(const r of roads)for(let j=1;j<r[13].length;j++)assert.ok(distance(p,r[13][j-1],r[13][j])>=r[2]/2+1.6-1e-5,JSON.stringify([r[0],p]));
   for(const b of shells){assert.ok(!inFootprint(p,b.rings));for(const ring of b.rings)for(let j=0;j<ring.length;j++)assert.ok(distance(p,ring[j],ring[(j+1)%ring.length])>=2-1e-5);}

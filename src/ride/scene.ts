@@ -1,4 +1,4 @@
-import {cubbonWoodlandTrees,cubbonWoodlandTile} from './cubbon-woodland';
+import {cubbonWoodlandTrees,cubbonWoodlandTile,cubbonTreeParts} from './cubbon-woodland';
 import {childrensLibraryMatches,childrensLibraryGeometry} from './childrens-library';
 import {stMarksCathedralPlan,cathedralShellMatches,cathedralPartMatches,cathedralGeometry} from './st-marks-cathedral';
 import {umiyaLandmarkFacade,umiyaLandmarkId} from './umiya-landmark-facade';
@@ -758,7 +758,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   if(t.id===cubbonWoodlandTile){
    const grove=cubbonWoodlandTrees(t.id,world.greens,(x,z)=>
     !t.index.isDrivable(x,z,-1.2)&&!t.walkSurface(x,z,.65)&&!t.form.isJunction(x,z)&&!city?.waterAt(x,z));
-   addTrees(group,grove);
+   addCubbonWoodlandTrees(group,grove);
    group.userData.cubbonWoodland=grove.length;
   }
   const trees=hebbalCanopy(t.id);
@@ -1030,6 +1030,34 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
       treeObject.position.set(x,y+h*.64,z);treeObject.scale.set(h*.40,h*.41,h*.33);treeObject.rotation.y=i*1.3;treeObject.updateMatrix();crown.setMatrixAt(i,treeObject.matrix);crown.setColorAt(i,treeColors[color]);
     });
     g.add(trunk,crown);
+ }
+ // One stem/branch batch and one crown batch for the two source parcels.
+ // Wider lobed silhouettes and tapered branches better match the December
+ // broadleaf canopy, without changing the existing tree art elsewhere.
+ function addCubbonWoodlandTrees(g:T.Group,trees:Tree[]){
+  if(!trees.length)return;
+  const parts=trees.map(t=>({tree:t,...cubbonTreeParts(t)}));
+  const stems=new T.InstancedMesh(trunkGeometry,trunkMaterial,parts.reduce((n,p)=>n+p.limbs.length,0));
+  const crowns=new T.InstancedMesh(crownGeometry,crownMaterial,parts.reduce((n,p)=>n+p.crowns.length,0));
+  const up=new T.Vector3(0,1,0),axis=new T.Vector3();
+  let a=0,b=0;
+  for(const {tree:[x,z],limbs,crowns:foliage} of parts){
+   const y=heightAt(x,z);
+   for(const {from:f,to:t,radiusScale:r} of limbs){
+    axis.set(t[0]-f[0],t[1]-f[1],t[2]-f[2]);const length=axis.length();
+    treeObject.position.set(x+(f[0]+t[0])/2,y+(f[1]+t[1])/2,z+(f[2]+t[2])/2);
+    treeObject.quaternion.setFromUnitVectors(up,axis.normalize());
+    treeObject.scale.set(r,length,r);treeObject.updateMatrix();stems.setMatrixAt(a++,treeObject.matrix);
+   }
+   for(const {at:p,scale,yaw,color} of foliage){
+    treeObject.position.set(x+p[0],y+p[1],z+p[2]);treeObject.rotation.set(0,yaw,0);
+    treeObject.scale.set(...scale);treeObject.updateMatrix();crowns.setMatrixAt(b,treeObject.matrix);crowns.setColorAt(b++,treeColors[color]);
+   }
+  }
+  // Keep the reusable object in its original neutral orientation before
+  // the ordinary, single-crown park instances are built.
+  treeObject.rotation.set(0,0,0);
+  g.add(stems,crowns);
  }
  function disposeChunk(g:T.Group){g.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();else if(o instanceof T.Mesh)o.geometry.dispose();});}
  let trafficQuality:TrafficQuality='Auto';
