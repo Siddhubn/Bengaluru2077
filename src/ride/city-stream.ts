@@ -587,6 +587,9 @@ cityLandmarks.push({id:'shanti-nagar-bmtc-head-office',name:'Shanti Nagar · BMT
 // Public westbound Mysore Road, outside the mall's private forecourt.
 cityLandmarks.push({id:'rajarajeshwari-nagar-gopalan-arcade',name:'Rajarajeshwari Nagar · Gopalan Arcade Mall approach',nameKn:'ರಾಜರಾಜೇಶ್ವರಿ ನಗರ · ಗೋಪಾಲನ್ ಆರ್ಕೇಡ್',
  x:-8294,z:3924.66,heading:-1.592,nodeId:0,wayId:1148717632,road:'Mysore Road',clearRun:25});
+// Mapped northbound Kenchenahalli Main Road, no private mall access.
+cityLandmarks.push({id:'rajarajeshwari-nagar-gopalan-arcade-east',name:'Rajarajeshwari Nagar · Gopalan Arcade east approach',nameKn:'ರಾಜರಾಜೇಶ್ವರಿ ನಗರ · ಗೋಪಾಲನ್ ಆರ್ಕೇಡ್ ಪೂರ್ವ',
+ x:-8307.4,z:4060,heading:.485,nodeId:0,wayId:737176633,road:'Kenchenahalli Main Road',clearRun:25});
 // Existing at-grade streets in Guttahalli and the adjoining orchard locality.
 cityLandmarks.push(
  {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',

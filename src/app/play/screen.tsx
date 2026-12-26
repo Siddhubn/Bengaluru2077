@@ -342,7 +342,7 @@ export default function RideScreen(){
    };
    const inspectBuilding=(id:number)=>{
     const found=data.buildings.find(b=>b.id===id&&!b.part)??(citywide?packedInspectionCandidates.find(b=>b.id===id):undefined);
-    if(!found||!render?.viewBuilding(id))return false;
+    if(!found||!render?.viewBuilding(id,sim.getState()))return false;
     site=id;halt=true;clear();snap=true;setPaused(true);setLandmarkView(buildingName(found));return true;
    };
    cmd.current=(action,value)=>{
