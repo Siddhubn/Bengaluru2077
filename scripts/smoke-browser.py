@@ -310,14 +310,19 @@ def test_sadashivanagar_skywalk(browser,base,code,require_3d):
     # pedestrian-only span. The render-only source profile must stream in.
     f=Fixture(browser,base,code)
     try:
-        f.enter('/play?start=palace-grounds-gate4')
+        f.enter('/play?start=sadashivanagar-bellary-skywalk')
         page=f.page
         if not ride_ready(page,require_3d):
             print('Sadashivanagar skywalk: explicit WebGL fallback (no 3D pass)',flush=True)
             return
-        expect(page.get_by_label('Start',exact=True)).to_have_value('palace-grounds-gate4')
+        expect(page.get_by_label('Start',exact=True)).to_have_value('sadashivanagar-bellary-skywalk')
         expect(page.get_by_test_id('ride-link-notice')).to_have_count(0)
         canvas=page.locator('.ride-canvas')
+        def pose():
+            return canvas.evaluate("el=>({x:Number(el.dataset.riderX),z:Number(el.dataset.riderZ),heading:Number(el.dataset.riderHeading),surface:el.dataset.rideSurface,crashed:el.dataset.crashed})")
+        page.wait_for_function("()=>Number.isFinite(Number(document.querySelector('.ride-canvas')?.dataset.riderZ))")
+        start_pose=pose()
+        assert abs(start_pose['z']+4390)<2 and abs(start_pose['x']+1179.15)<2 and math.cos(start_pose['heading'])>.95, start_pose
         baseline=os.getenv('AREA_SKYWALK_BASELINE')=='1'
         if baseline:
             assert canvas.get_attribute('data-city-bellary-road-canopy') is None
@@ -331,14 +336,22 @@ def test_sadashivanagar_skywalk(browser,base,code,require_3d):
             page.get_by_label('Street life').select_option('Off')
             page.get_by_role('button',name='Close setup').click()
             page.screenshot(path=str(evidence/f'sadashivanagar-bellary-road-{tag}-start.png'),animations='disabled')
+            start_pose=pose()
             # Actual rider input on the existing northbound Bellary Road
             # approach; no teleport, forced scene state or production calls.
             canvas.focus();page.keyboard.down('w')
             try:
-                page.wait_for_function("()=>Number(document.querySelector('.ride-canvas')?.dataset.riderZ)<-4300",timeout=60_000)
+                page.wait_for_function("z=>Number(document.querySelector('.ride-canvas')?.dataset.riderZ)<z-9",arg=start_pose['z'],timeout=45_000)
+            except BrowserTimeout:
+                page.screenshot(path=str(evidence/f'sadashivanagar-bellary-road-{tag}-blocked.png'),animations='disabled')
+                print('Sadashivanagar approach timeout:',start_pose,pose(),flush=True)
+                raise
             finally:
                 page.keyboard.up('w')
+            end_pose=pose()
+            assert end_pose['z']<start_pose['z']-9 and abs(end_pose['x']-start_pose['x'])<3 and end_pose['crashed']=='false',end_pose
             page.screenshot(path=str(evidence/f'sadashivanagar-bellary-road-{tag}-approach.png'),animations='disabled')
+            (evidence/f'sadashivanagar-bellary-road-{tag}-poses.json').write_text(json.dumps({'start':start_pose,'approach':end_pose},indent=2))
         print('Sadashivanagar skywalk: '+('baseline ride captured' if baseline else 'sourced canopy streamed from the existing Bellary Road ride start'),flush=True)
     finally:
         f.close()

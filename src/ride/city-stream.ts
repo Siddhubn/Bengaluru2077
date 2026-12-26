@@ -533,6 +533,10 @@ cityLandmarks.push(
  {id:'palace-jayamahal',name:'Palace Grounds · Jayamahal Road',nameKn:'ಅರಮನೆ ಮೈದಾನ · ಜಯಮಹಲ್ ರಸ್ತೆ',
   x:-263.51,z:-4015.22,heading:.5592,nodeId:0,wayId:1322898455,road:'Jayamahal Road',clearRun:65},
 );
+// A source-mapped northbound surface approach to the Bellary Road pedestrian
+// skywalk, clear of the adjoining underpass carriageway and its deck.
+cityLandmarks.push({id:'sadashivanagar-bellary-skywalk',name:'Sadashivanagar · Bellary Road skywalk approach',nameKn:'ಸದಾಶಿವನಗರ · ಬಳ್ಳಾರಿ ರಸ್ತೆ',
+ x:-1179.15,z:-4390,heading:-.0268,nodeId:0,wayId:161234109,road:'Bellary Road',clearRun:30});
 // Existing at-grade streets in Guttahalli and the adjoining orchard locality.
 cityLandmarks.push(
  {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',
