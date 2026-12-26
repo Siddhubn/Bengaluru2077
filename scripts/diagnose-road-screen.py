@@ -34,7 +34,19 @@ instrumented=original.replace(a,"asphalt.frustumCulled=false;asphalt.userData.pr
      frame.roadHit=hit(asphalt);frame.groundHit=hit(ground);
      renderer.render(scene,camera);frame.rerender=contrast();
      const offset=surfaces.polygonOffset;surfaces.polygonOffset=false;renderer.render(scene,camera);frame.noOffset=contrast();surfaces.polygonOffset=offset;
-     if(ground){const vis=ground.visible;ground.visible=false;renderer.render(scene,camera);frame.noGroundRoad=green(.50,.83);ground.visible=vis;}
+     if(ground instanceof T.Mesh){
+      const vis=ground.visible;ground.visible=false;renderer.render(scene,camera);frame.noGroundRoad=green(.50,.83);ground.visible=vis;
+      // Keep the exact ground shader, surface datum, world bounds and
+      // camera. Only retessellate the enormous original city ground
+      // triangles in this isolated failing-frame A/B.
+      const originalGeometry=ground.geometry;
+      for(const step of [2400,1200,600]){
+       const [minX,minZ,maxX,maxZ]=world.bounds,g=new T.PlaneGeometry(maxX-minX+360,maxZ-minZ+360,Math.ceil((maxX-minX+360)/step),Math.ceil((maxZ-minZ+360)/step));
+       g.rotateX(-Math.PI/2);g.translate((minX+maxX)/2,0,(minZ+maxZ)/2);
+       const points=g.getAttribute('position');for(let i=0;i<points.count;i++)points.setY(i,heightAt(points.getX(i),points.getZ(i))+OPEN_GROUND_Y);
+       g.computeVertexNormals();ground.geometry=g;renderer.render(scene,camera);frame['groundStep'+step]=contrast();ground.geometry=originalGeometry;g.dispose();
+      }
+     }
      if(asphalt&&group){const others=[...scene.children.filter(o=>o!==ground&&o!==group&&!(o instanceof T.Light)),...group.children.filter(o=>o!==asphalt)];const saved=others.map(o=>o.visible);others.forEach(o=>o.visible=false);renderer.render(scene,camera);frame.isolatedTile=contrast();others.forEach((o,i)=>o.visible=saved[i]);}
      renderer.render(scene,camera);
     }
