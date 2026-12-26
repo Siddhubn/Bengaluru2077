@@ -5,7 +5,7 @@ type V=[number,number,number];
 import {fatimaBlockMatches,fatimaBlockNear as near,fatimaBlockRing} from './fatima-block-source';
 export {fatimaBlockId,fatimaBlockInspection,fatimaBlockMatches,fatimaBlockRenderHeight,fatimaBlockRing} from './fatima-block-source';
 
-export const fatimaBlockWall=0xa6a5a1;
+export const fatimaBlockWall=0xb5b4af;
 export function fatimaBlockFacade(b:RideBuilding,base:number){
  const positions:number[]=[],colors:number[]=[],edges=new Set<number>(),result={positions,colors,edges};
  if(!fatimaBlockMatches(b)||!Number.isFinite(base))return result;
@@ -16,7 +16,7 @@ export function fatimaBlockFacade(b:RideBuilding,base:number){
  if(idx<0)return result;edges.add(idx);
  const l=Math.hypot(d[0]-a[0],d[1]-a[1]),dx=(d[0]-a[0])/l,dz=(d[1]-a[1])/l;
  const p=(u:number,y:number,out:number):V=>[a[0]+dx*u-dz*out,base+y,a[1]+dz*u+dx*out];
- const palette=new Map<number,T.Color>(),maroon=0x854353,maroonShade=0x603440,glass=[0x455c65,0x536b73,0x40565d,0x607278],frame=0x3d4649,trim=0xbbbbb5;
+ const palette=new Map<number,T.Color>(),maroon=0x854353,maroonShade=0x603440,glass=[0x59747e,0x637d85,0x58717a,0x6a838b],frame=0x3d4649,trim=0xbbbbb5;
  function tri(a:V,b:V,c:V,hex:number){
   let tone=palette.get(hex);if(!tone){tone=new T.Color(hex);palette.set(hex,tone);}
   positions.push(...a,...b,...c);for(let i=0;i<3;i++)colors.push(tone.r,tone.g,tone.b);
@@ -29,7 +29,7 @@ export function fatimaBlockFacade(b:RideBuilding,base:number){
  // 5 December photographs: silver horizontal/vertical cladding panels,
  // a dark entry framed by square pillars, three curved left balconies,
  // and the broad maroon stepped arch framing dark glass.
- const cut=l*.35,mid=l*.66,outer=l*.25,inner=l*.19;
+ const cut=l*.35,mid=l*.68,outer=l*.215,inner=l*.115;
  panel(0,l,3.25,15.5,.035,fatimaBlockWall);
  for(let y=3.4;y<15.5;y+=.83)panel(0,l,y,y+.025,.052,0x737673);
  for(let u=.0;u<l;u+=1.12)panel(u,u+.028,3.25,15.5,.052,0x747673);
@@ -54,22 +54,25 @@ export function fatimaBlockFacade(b:RideBuilding,base:number){
  // Each clipped strip follows the photographed outline, original polygons.
  const arcY=11.85,arcH=1.48,bottom=4.05,step=8.2;
  const half=(y:number)=>y<step?inner:y<=arcY?outer:outer*Math.sqrt(Math.max(0,1-((y-arcY)/arcH)**2));
- const ys=[bottom,step,arcY,...Array.from({length:12},(_,i)=>arcY+arcH*(i+1)/12)];
+ const ys=[bottom,step,arcY,...Array.from({length:18},(_,i)=>arcY+arcH*(i+1)/18)];
  for(let j=0;j<ys.length-1;j++){
   const y=ys[j],h=ys[j+1],w0=half(y===step?y+.0001:y),w1=half(h===step?h-.0001:h);
-  const dep=.12;
-  quad(p(mid-w0,y,dep),p(mid+w0,y,dep),p(mid+w1,h,dep),p(mid-w1,h,dep),frame);
-  const cols=12;
-  for(let i=0;i<cols;i++){
-   const u0=mid-w0+2*w0*i/cols,v0=mid-w0+2*w0*(i+1)/cols,u1=mid-w1+2*w1*i/cols,v1=mid-w1+2*w1*(i+1)/cols;
-   if(w0<.02&&w1<.02)continue;
-   const gap0=Math.min(.026,(v0-u0)*.2),gap1=Math.min(.026,(v1-u1)*.2),tone=glass[(i+j)%glass.length];
-   const a=p(u0+gap0,y+.017,.145),b=p(v0-gap0,y+.017,.145),c=p(v1-gap1,h-.017,.145),d=p(u1+gap1,h-.017,.145);
-   if(w1<.001)tri(a,b,c,tone);else quad(a,b,c,d,tone);
-  }
+  const dep=.12,tone=glass[j<2?j:1];
+  const a=p(mid-w0,y,dep),b=p(mid+w0,y,dep),c=p(mid+w1,h,dep),d=p(mid-w1,h,dep);
+  if(w1<.001)tri(a,b,c,tone);else quad(a,b,c,d,tone);
  }
- // Additional horizontal mullions across large contiguous glass fields.
- for(let y=bottom+.72;y<arcY;y+=.72){const w=half(y);panel(mid-w,mid+w,y,y+.035,.17,frame);}
+ // The photos show continuous tall reflective panes rather than tessellated
+ // patches in the rounded head. Draw a single vertical mullion grid clipped
+ // to the stepped outline, with wider horizontal divisions.
+ for(let y=bottom+.72;y<arcY+arcH-.10;y+=.88){
+  const w=Math.min(half(y),half(y+.04));
+  panel(mid-w,mid+w,y,y+.04,.174,frame);
+ }
+ for(let i=-4;i<=4;i++){
+  const u=mid+i*outer/4.6,offset=Math.abs(u-mid),y=offset<inner-0.03?bottom:step;
+  const high=arcY+arcH*Math.sqrt(Math.max(0,1-((offset+.04)/outer)**2));
+  panel(u-.026,u+.026,y,high,.18,frame);
+ }
  for(const [y,h,w] of [[bottom,step,inner],[step,arcY,outer]]){
   panel(mid-w-.34,mid-w+.06,y,h,.25,maroon);panel(mid+w-.06,mid+w+.34,y,h,.25,maroon);
  }
@@ -91,10 +94,10 @@ export function fatimaBlockFacade(b:RideBuilding,base:number){
   for(let i=0;i<14;i++){
    const t0=Math.PI*i/14,t1=Math.PI*(i+1)/14;
    const q=(t:number,h:number,extra=0):V=>p(uCenter-rad*Math.cos(t),h,.10+(bulge+extra)*Math.sin(t));
-   quad(q(t0,y),q(t1,y),q(t1,y+.30),q(t0,y+.30),trim);
-   quad(q(t0,y+.30),q(t1,y+.30),p(uCenter-rad*Math.cos(t1),y+.30,.07),p(uCenter-rad*Math.cos(t0),y+.30,.07),0x9da09b);
-   for(const h of [y+.48,y+.74])quad(q(t0,h),q(t1,h),q(t1,h+.055),q(t0,h+.055),frame);
-   if(i%2===0)quad(q(t0,y+.30),q(t0+.025,y+.30),q(t0+.025,y+.79),q(t0,y+.79),frame);
+   quad(q(t0,y),q(t1,y),q(t1,y+.48),q(t0,y+.48),trim);
+   quad(q(t0,y+.48),q(t1,y+.48),p(uCenter-rad*Math.cos(t1),y+.48,.07),p(uCenter-rad*Math.cos(t0),y+.48,.07),0x9da09b);
+   for(const h of [y+.67,y+.92])quad(q(t0,h),q(t1,h),q(t1,h+.055),q(t0,h+.055),frame);
+   if(i%2===0)quad(q(t0,y+.48),q(t0+.025,y+.48),q(t0+.025,y+.97),q(t0,y+.97),frame);
   }
  }
  // Maroon curved overhead trim seen above the left balcony stack.
