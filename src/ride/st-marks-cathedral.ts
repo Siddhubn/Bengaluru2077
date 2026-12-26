@@ -68,6 +68,25 @@ export function cathedralGeometry(plan:CathedralPlan,base:number){
   if(shaped)for(const face of shaped.faces)tri(...face.map(([x,y,z])=>[x,base+y,z] as V) as [V,V,V],cream);
   else flat(r,part.height,roof);
  }
+ // Dated opposing facade image shows arched shutter apertures around
+ // the rounded apse. Small original relief stays within its derived
+ // low wall envelope; no new openings or interior access.
+ const ar=plan.apse.rings[0],area=ar.reduce((sum,a,i)=>{const b=ar[(i+1)%ar.length];return sum+a[0]*b[1]-b[0]*a[1];},0);
+ const apsePoint=(x:number,z:number)=>ar.reduce((best,p)=>Math.hypot(p[0]-x,p[1]-z)<Math.hypot(best[0]-x,best[1]-z)?p:best);
+ for(const [a,b] of [[apsePoint(646.73,-487.03),apsePoint(643.39,-487.27)],[apsePoint(649.82,-489.60),apsePoint(650.2,-491.1)],[apsePoint(647.33,-495.44),apsePoint(644.01,-495.67)]]){
+  const len=Math.hypot(b[0]-a[0],b[1]-a[1]),dx=(b[0]-a[0])/len,dz=(b[1]-a[1])/len;
+  const i=ar.indexOf(a),forward=ar[(i+1)%ar.length]===b,sign=(area>0?1:-1)*(forward?1:-1);
+  const p=(u:number,y:number,d:number):V=>[a[0]+dx*(len/2+u)+dz*d*sign,base+y,a[1]+dz*(len/2+u)-dx*d*sign];
+  const r=Math.min(.34,len*.24),spring=1.16;
+  quad(p(-r,.40,.08),p(r,.40,.08),p(r,spring,.08),p(-r,spring,.08),door);
+  for(let j=0;j<12;j++){
+   const a=Math.PI*j/12,b=Math.PI*(j+1)/12;
+   const top=(R:number,t:number,d:number)=>p(R*Math.cos(t),spring+R*Math.sin(t),d);
+   tri(p(0,spring,.08),top(r,a,.08),top(r,b,.08),recess);
+   quad(top(r,a,.095),top(r,b,.095),top(r+.10,b,.095),top(r+.10,a,.095),light);
+  }
+  for(let y=.47;y<spring-.04;y+=.12)quad(p(-r+.025,y,.10),p(r-.025,y,.10),p(r-.025,y+.022,.10),p(-r+.025,y+.022,.10),recess);
+ }
  const domering=plan.dome.rings[0],center=domering.reduce<P>((p,q)=>[p[0]+q[0]/domering.length,p[1]+q[1]/domering.length],[0,0]);
  const cross=(w:number,l:number,z:number,y:number,h:number)=>prism([[center[0]-w,center[1]+z-l],[center[0]+w,center[1]+z-l],[center[0]+w,center[1]+z+l],[center[0]-w,center[1]+z+l]],y,h,0x44423e);
  cross(.045,.045,0,9.3,9.85);cross(.22,.045,0,9.61,9.7);

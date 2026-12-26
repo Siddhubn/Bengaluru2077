@@ -95,6 +95,20 @@ jobs:
           git fetch --depth=1 origin "$BASE_COMMIT"
           trap 'git restore --source=HEAD -- src/ride/scene.ts' EXIT
           git restore --source="$BASE_COMMIT" -- src/ride/scene.ts
+          # Use the same southwest inspection camera on both renderings;
+          # otherwise the previous default east view hides the portico.
+          python - <<'PY'
+          from pathlib import Path
+          p = Path('src/ride/scene.ts')
+          s = p.read_text()
+          old = '373431282:1.40} as Record<number,number>'
+          new = '373431282:1.40,208745480:-.72} as Record<number,number>'
+          if old in s:
+              assert s.count(old) == 1
+              p.write_text(s.replace(old,new))
+          else:
+              assert new in s
+          PY
           npm run build
           AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=shanthala-nagar-st-marks-cathedral AREA_ST_MARKS_CATHEDRAL_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case st-marks-cathedral
       - name: Upload area comparison screenshots

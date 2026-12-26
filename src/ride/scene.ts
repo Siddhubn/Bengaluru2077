@@ -981,7 +981,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const xs=points.map(p=>p[0]),zs=points.map(p=>p[1]);
   const loX=Math.min(...xs),hiX=Math.max(...xs),loZ=Math.min(...zs),hiZ=Math.max(...zs);
   const x=(loX+hiX)/2,z=(loZ+hiZ)/2,l=Math.hypot(hiX-loX,hiZ-loZ);
-  const yaw=({5284317:.88,52032473:2.23,1124083558:2.19,52058543:1.58,446900:.48,3366845:.60,372861582:1.40,373431282:1.40} as Record<number,number>)[id]??1.08;
+  const yaw=({5284317:.88,52032473:2.23,1124083558:2.19,52058543:1.58,446900:.48,3366845:.60,372861582:1.40,373431282:1.40,208745480:-.72} as Record<number,number>)[id]??1.08;
   const peak=Math.max(...[...footprint,...parts].map(b=>(b.id===gpoId||b.parentId===gpoId?gpoRenderHeights(b):libraryExteriorDimensions(b)).height));
   if(hasLandmarkFacade(id)){
    const front=landmarkFronts[id],dx=Math.sin(front.yaw),dz=Math.cos(front.yaw);
