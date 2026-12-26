@@ -1,3 +1,4 @@
+import {stMarksCathedralPlan,cathedralShellMatches,cathedralPartMatches,cathedralGeometry} from './st-marks-cathedral';
 import {umiyaLandmarkFacade,umiyaLandmarkId} from './umiya-landmark-facade';
 import {flagPark,nationalFlagParkTile} from './national-flag-park';
 import {marksquareNorthFacade,marksquareNorthId} from './marksquare-north-facade';
@@ -157,7 +158,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
 
 
  type Tree=RideTree;
- type ExteriorBatch={b:number[],c:number[],styles:number[],mayoHall?:boolean,evaMall?:boolean,stPatrickChurch?:boolean,garudaMall?:boolean,marksquareSouth?:boolean,marksquareNorth?:boolean,umiyaLandmark?:boolean};
+ type ExteriorBatch={b:number[],c:number[],styles:number[],mayoHall?:boolean,evaMall?:boolean,stPatrickChurch?:boolean,garudaMall?:boolean,marksquareSouth?:boolean,marksquareNorth?:boolean,umiyaLandmark?:boolean,stMarksCathedral?:boolean};
  const grid=new Map<string,ExteriorBatch&{x:number,z:number,r:number[],rc:number[],m:number[],trees:Tree[],g?:T.Group}>();
  const infrastructure=addStreetInfrastructure(city?{...world,structures:[],signals:[]}:world,heightAt);scene.add(infrastructure.group);
  const life=city?streetLife(city,heightAt):undefined;if(life)scene.add(life.group);
@@ -177,6 +178,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  let heritage:T.Group|undefined;
  const elevationDetails:T.Group[]=[];
  const mappedParts=world.buildingParts??[];
+ const cathedral=city?stMarksCathedralPlan(world.buildings,mappedParts):undefined;
  const showing=[...world.buildings,...mappedParts.filter(b=>b.parentId!==undefined||(b.minHeight??0)<1.5)];
  // Keep raised parts in their parent structure’s streaming group. Otherwise
  // a dome one cell nearer the camera could outlive the hidden base walls.
@@ -186,7 +188,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   return [(b.sourceType??'way')+':'+b.id,center] as const;
  }));
  const size=Math.max(160,world.tileSize??200);
- let evaMallBaseCell:ReturnType<typeof cell>|undefined,stPatrickChurchBaseCell:ReturnType<typeof cell>|undefined,marksquareSouthBaseCell:ReturnType<typeof cell>|undefined,marksquareNorthBaseCell:ReturnType<typeof cell>|undefined,umiyaLandmarkBaseCell:ReturnType<typeof cell>|undefined;
+ let evaMallBaseCell:ReturnType<typeof cell>|undefined,stPatrickChurchBaseCell:ReturnType<typeof cell>|undefined,marksquareSouthBaseCell:ReturnType<typeof cell>|undefined,marksquareNorthBaseCell:ReturnType<typeof cell>|undefined,umiyaLandmarkBaseCell:ReturnType<typeof cell>|undefined,stMarksCathedralBaseCell:ReturnType<typeof cell>|undefined;
  function cell(x:number,z:number){
   const i=Math.floor(x/size),j=Math.floor(z/size),key=i+':'+j;
   let c=grid.get(key);if(!c){c={x:(i+.5)*size,z:(j+.5)*size,r:[],rc:[],m:[],b:[],c:[],styles:[],trees:[]};grid.set(key,c);}return c;
@@ -253,6 +255,19 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  if(!city)addRoads(world.roads,cell);
  function addBuilding(b:Sector['buildings'][number],batch?:ExteriorBatch){
   if(city&&(b.sourceType??'way')==='way'&&(elevatedMetroStationWays.has(b.id)||civicRoofReplaced(b.id)))return;
+  // A single source-guarded visual replacement for the cathedral. The
+  // dataset/collision still use the original parent and parts unchanged.
+  if(cathedral&&cathedralPartMatches(b))return;
+  if(cathedral&&cathedralShellMatches(b)){
+   const ring=b.rings[0],ctr=ring.reduce<Point>((p,q)=>[p[0]+q[0]/ring.length,p[1]+q[1]/ring.length],[0,0]),c=batch??cell(...ctr);
+   const detail=cathedralGeometry(cathedral,heightAt(...ctr));
+   if(detail.positions.length){
+    for(const v of detail.positions)c.b.push(v);for(const v of detail.colors)c.c.push(v);
+    for(let i=0;i<detail.positions.length/3;i++)c.styles.push(0);
+    if(batch)batch.stMarksCathedral=true;else stMarksCathedralBaseCell=cell(...ctr);
+    return;
+   }
+  }
   if(b.parentId===5284317&&[5518183,5518184,5519270,371511883].includes(b.id))return;
   const rings=b.rings.filter(r=>r.length>=3).map(closedRing);
   if(!rings.length || (b.kind==='train_station' && coversSurfaceStreet(rings,world.roads)))return;
@@ -916,7 +931,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
      heightBasis:b.basis==='tag'?'Sourced':b.basis==='levels'?'Derived':'Estimated',part:b.part,
      roofShape:b.roof,roofHeight:b.roofHeight,wallMaterial:b.material,wallColour:b.colour,rings:b.rings},c.batch);
    }
-   if(c.at===c.features.length){c.m=mesh(c.batch.b,buildings,c.batch.c,c.batch.styles);c.m.userData.mayoHallFacade=c.batch.mayoHall===true;c.m.userData.evaMallFacade=c.batch.evaMall===true;c.m.userData.stPatrickChurchFacade=c.batch.stPatrickChurch===true;c.m.userData.garudaMallFacade=c.batch.garudaMall===true;c.m.userData.marksquareSouthFacade=c.batch.marksquareSouth===true;c.m.userData.marksquareNorthFacade=c.batch.marksquareNorth===true;c.m.userData.umiyaLandmarkFacade=c.batch.umiyaLandmark===true;c.batch={b:[],c:[],styles:[]};scene.add(c.m);c.m.visible=d<=range;if(c.m.visible)rendered+=c.features.length;}
+   if(c.at===c.features.length){c.m=mesh(c.batch.b,buildings,c.batch.c,c.batch.styles);c.m.userData.mayoHallFacade=c.batch.mayoHall===true;c.m.userData.evaMallFacade=c.batch.evaMall===true;c.m.userData.stPatrickChurchFacade=c.batch.stPatrickChurch===true;c.m.userData.garudaMallFacade=c.batch.garudaMall===true;c.m.userData.marksquareSouthFacade=c.batch.marksquareSouth===true;c.m.userData.marksquareNorthFacade=c.batch.marksquareNorth===true;c.m.userData.umiyaLandmarkFacade=c.batch.umiyaLandmark===true;c.m.userData.stMarksCathedral=c.batch.stMarksCathedral===true;c.batch={b:[],c:[],styles:[]};scene.add(c.m);c.m.visible=d<=range;if(c.m.visible)rendered+=c.features.length;}
   }
   if(benchmark&&work){benchmark.sample('buildings.meshBatch',performance.now()-meshStarted);benchmark.count('buildings.meshedFeatures',work);}
   canvas.dataset.mayoHallFacade=String(chunks.some(({c})=>c.m?.visible&&c.m.userData.mayoHallFacade));
@@ -926,6 +941,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   canvas.dataset.marksquareSouthFacade=String(!!marksquareSouthBaseCell?.g?.visible||chunks.some(({c})=>c.m?.visible&&c.m.userData.marksquareSouthFacade));
   canvas.dataset.marksquareNorthFacade=String(!!marksquareNorthBaseCell?.g?.visible||chunks.some(({c})=>c.m?.visible&&c.m.userData.marksquareNorthFacade));
   canvas.dataset.umiyaLandmarkFacade=String(!!umiyaLandmarkBaseCell?.g?.visible||chunks.some(({c})=>c.m?.visible&&c.m.userData.umiyaLandmarkFacade));
+  canvas.dataset.stMarksCathedral=String(!!stMarksCathedralBaseCell?.g?.visible||chunks.some(({c})=>c.m?.visible&&c.m.userData.stMarksCathedral));
   if(canvas.dataset.cityBuildings!==String(rendered))canvas.dataset.cityBuildings=String(rendered);
   if(canvas.dataset.cityRoadTiles!==String(district.size))canvas.dataset.cityRoadTiles=String(district.size);
   canvas.dataset.citySpeedHumps=String([...district.keys()].reduce((n,id)=>n+speedHumpsInTile(id).length,0));

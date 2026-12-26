@@ -42,10 +42,11 @@ const pinnedViews=[
  {name:'Millers Road Underpass',lat:12.99456,lon:77.59594,osm:143364234,kind:'Road underpass'},
 ] as const;
 function atlasLink(lat:number,lon:number,way:number,underground=false){return `/atlas/index.html?view=explore&lat=${lat}&lon=${lon}&distance=430&polar=0.93&feature=way%2F${way}${underground?'&cutaway=1':''}`;}
-const buildingNames:Record<number,string>={52058543:'Bengaluru General Post Office',372861582:'UB Tower complex',373431282:'Concorde, UB City'};
+const buildingNames:Record<number,string>={208745480:"St. Mark's Cathedral",52058543:'Bengaluru General Post Office',372861582:'UB Tower complex',373431282:'Concorde, UB City'};
 const buildingName=(b:{id:number;name?:string})=>buildingNames[b.id]??b.name??'Mapped building';
-const referenceExteriors=new Set([5284317,446900,52032473,52058543]);
+const referenceExteriors=new Set([5284317,446900,52032473,52058543,208745480]);
 const buildingShowcase=[5284317,446900,3366845,52032473,52058543,372861582,373431282,1124083558];
+const cityBuildingShowcase=[...buildingShowcase,208745480];
 function StreetDetails({world,mode,snapshot,close,inspect}:{world:Sector;mode:RideWorldMode;snapshot:CityStreetSnapshot|null;close:()=>void;inspect:(id:number)=>void}){
  const city=mode==='city',scope=streetDetailsScope(world,mode,snapshot);
  return <section className="street-details" aria-label="Street infrastructure">
@@ -70,7 +71,7 @@ function StreetDetails({world,mode,snapshot,close,inspect}:{world:Sector;mode:Ri
   <h3>Mapped building examples</h3>
   <p><Link href="/buildings">Explore the citywide building index ↗</Link></p>
   <p>Photo-referenced exteriors are hand-modeled. Other buildings use mapped outlines and available height and roof tags, with estimated details where needed.</p>
-  <ul className="building-views">{buildingShowcase.flatMap(id=>world.buildings.filter(b=>b.id===id&&!b.part)).map(b=><li key={b.id}><div><a href={`https://www.openstreetmap.org/${b.sourceType??'way'}/${b.id}`} target="_blank" rel="noreferrer">{buildingName(b)} ↗</a><small>{referenceExteriors.has(b.id)?'Photo-referenced exterior':world.buildingParts?.some(p=>p.parentId===b.id)?'Mapped building parts':b.heightBasis==='Sourced'?'Tagged height':'Estimated height'}</small></div><button aria-label={`View ${buildingName(b)} in the ride`} onClick={()=>inspect(b.id)}>View</button></li>)}</ul>
+  <ul className="building-views">{(city?cityBuildingShowcase:buildingShowcase).flatMap(id=>world.buildings.filter(b=>b.id===id&&!b.part)).map(b=><li key={b.id}><div><a href={`https://www.openstreetmap.org/${b.sourceType??'way'}/${b.id}`} target="_blank" rel="noreferrer">{buildingName(b)} ↗</a><small>{referenceExteriors.has(b.id)?'Photo-referenced exterior':world.buildingParts?.some(p=>p.parentId===b.id)?'Mapped building parts':b.heightBasis==='Sourced'?'Tagged height':'Estimated height'}</small></div><button aria-label={`View ${buildingName(b)} in the ride`} onClick={()=>inspect(b.id)}>View</button></li>)}</ul>
  </section>;
 }
 type Display={speed:number;gear:number;rpm:number;blockedBy:RideBlockReason|null;area:string;areaSource:'area'|'bus-stop';stopDistance:number|null;road:string;roadKn:string;nearby:string; progress:number; tiles:string; reversing:boolean; grade:string; surface:BikeSurfaceKind;light:string;busRetrying:boolean;trafficStalled:boolean};
@@ -492,7 +493,7 @@ export default function RideScreen(){
     }catch{weatherController.dispose();cancelAnimationFrame(frame);sound.setVisible(false);setReady(false);setMessage('The ride stopped unexpectedly. Reload the sector to recover.');}
    }
    setWorld(data);setCitySnapshot(city?.snapshotStats??null);setReady(true);setMessage('');setPlaces(spawn.id);
-   const requested=params.get('building'),building=resolveLinkedBuilding(requested,buildingShowcase,data.buildings);
+   const requested=params.get('building'),building=resolveLinkedBuilding(requested,citywide?cityBuildingShowcase:buildingShowcase,data.buildings);
    const buildingUnavailable=requested!==null&&(!building||!inspectBuilding(building.id));
    setLinkNotice(rideLinkNotice(initial.issue,buildingUnavailable,spawn.name));
    frame=requestAnimationFrame(loop);
