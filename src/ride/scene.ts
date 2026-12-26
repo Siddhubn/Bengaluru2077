@@ -1,3 +1,4 @@
+import {stPatrickChurchFacade,stPatrickChurchId,stPatrickChurchWall} from './st-patrick-church-facade';
 import {evaMallRenderHeight,evaMallFacade,evaMallFrontWall,evaMallId} from './eva-mall-facade';
 import {mayoHallFacade,mayoHallId,mayoHallWall} from './mayo-hall-facade';
 import {ashokNagarGateTile,stPatrickGate} from './ashok-nagar-scenery';
@@ -151,7 +152,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
 
 
  type Tree=RideTree;
- type ExteriorBatch={b:number[],c:number[],styles:number[],mayoHall?:boolean,evaMall?:boolean};
+ type ExteriorBatch={b:number[],c:number[],styles:number[],mayoHall?:boolean,evaMall?:boolean,stPatrickChurch?:boolean};
  const grid=new Map<string,ExteriorBatch&{x:number,z:number,r:number[],rc:number[],m:number[],trees:Tree[],g?:T.Group}>();
  const infrastructure=addStreetInfrastructure(city?{...world,structures:[],signals:[]}:world,heightAt);scene.add(infrastructure.group);
  const life=city?streetLife(city,heightAt):undefined;if(life)scene.add(life.group);
@@ -180,7 +181,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   return [(b.sourceType??'way')+':'+b.id,center] as const;
  }));
  const size=Math.max(160,world.tileSize??200);
- let evaMallBaseCell:ReturnType<typeof cell>|undefined;
+ let evaMallBaseCell:ReturnType<typeof cell>|undefined,stPatrickChurchBaseCell:ReturnType<typeof cell>|undefined;
  function cell(x:number,z:number){
   const i=Math.floor(x/size),j=Math.floor(z/size),key=i+':'+j;
   let c=grid.get(key);if(!c){c={x:(i+.5)*size,z:(j+.5)*size,r:[],rc:[],m:[],b:[],c:[],styles:[],trees:[]};grid.set(key,c);}return c;
@@ -274,10 +275,13 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const mayoWall=mayo?.positions.length?new T.Color(mayoHallWall):undefined;
   const eva=evaHeight===undefined?undefined:evaMallFacade(rings[0],y,evaHeight);
   const evaWall=eva?.positions.length?new T.Color(evaMallFrontWall):undefined;
+  const church=city&&b.id===stPatrickChurchId&&!b.part?stPatrickChurchFacade(b.id,b.sourceType??'way',rings[0],y,b.height,b.heightBasis):undefined;
+  const churchWall=church?.positions.length?new T.Color(stPatrickChurchWall):undefined;
   if(eaves-floor>.035)for(const ring of rings)for(let j=0;j<ring.length;j++){
    const a=ring[j],d=ring[(j+1)%ring.length],sourced=mayoWall&&ring===rings[0]&&mayo?.edges.has(j);
    const evaFront=evaWall&&ring===rings[0]&&eva?.edge===j;
-   const color=sourced?mayoWall:evaFront?evaWall:wall,face=sourced||evaFront?0:partFacade;
+   const churchFront=churchWall&&ring===rings[0]&&church?.edges.has(j);
+   const color=sourced?mayoWall:evaFront?evaWall:churchFront?churchWall:wall,face=sourced||evaFront||churchFront?0:partFacade;
    push(a,floor,color,face);push(a,eaves,color,face);push(d,floor,color,face);push(d,floor,color,face);push(a,eaves,color,face);push(d,eaves,color,face);
   }
   if(mayo?.positions.length){
@@ -292,6 +296,12 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    for(const v of eva.colors)c.c.push(v);
    for(let n=0;n<eva.positions.length/3;n++)c.styles.push(0);
    if(batch)batch.evaMall=true;else evaMallBaseCell=cell(...(origin??[ctr[0],ctr[1]]));
+  }
+  if(church?.positions.length){
+   for(const v of church.positions)c.b.push(v);
+   for(const v of church.colors)c.c.push(v);
+   for(let n=0;n<church.positions.length/3;n++)c.styles.push(0);
+   if(batch)batch.stPatrickChurch=true;else stPatrickChurchBaseCell=cell(...(origin??[ctr[0],ctr[1]]));
   }
   if(detailed){
    for(const face of detailed.faces)for(const [a,q,z] of face)push([a,z],y+q,roof,0);
@@ -863,11 +873,12 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
      heightBasis:b.basis==='tag'?'Sourced':b.basis==='levels'?'Derived':'Estimated',part:b.part,
      roofShape:b.roof,roofHeight:b.roofHeight,wallMaterial:b.material,wallColour:b.colour,rings:b.rings},c.batch);
    }
-   if(c.at===c.features.length){c.m=mesh(c.batch.b,buildings,c.batch.c,c.batch.styles);c.m.userData.mayoHallFacade=c.batch.mayoHall===true;c.m.userData.evaMallFacade=c.batch.evaMall===true;c.batch={b:[],c:[],styles:[]};scene.add(c.m);c.m.visible=d<=range;if(c.m.visible)rendered+=c.features.length;}
+   if(c.at===c.features.length){c.m=mesh(c.batch.b,buildings,c.batch.c,c.batch.styles);c.m.userData.mayoHallFacade=c.batch.mayoHall===true;c.m.userData.evaMallFacade=c.batch.evaMall===true;c.m.userData.stPatrickChurchFacade=c.batch.stPatrickChurch===true;c.batch={b:[],c:[],styles:[]};scene.add(c.m);c.m.visible=d<=range;if(c.m.visible)rendered+=c.features.length;}
   }
   if(benchmark&&work){benchmark.sample('buildings.meshBatch',performance.now()-meshStarted);benchmark.count('buildings.meshedFeatures',work);}
   canvas.dataset.mayoHallFacade=String(chunks.some(({c})=>c.m?.visible&&c.m.userData.mayoHallFacade));
   canvas.dataset.evaMallFacade=String(!!evaMallBaseCell?.g?.visible||chunks.some(({c})=>c.m?.visible&&c.m.userData.evaMallFacade));
+  canvas.dataset.stPatrickChurchFacade=String(!!stPatrickChurchBaseCell?.g?.visible||chunks.some(({c})=>c.m?.visible&&c.m.userData.stPatrickChurchFacade));
   if(canvas.dataset.cityBuildings!==String(rendered))canvas.dataset.cityBuildings=String(rendered);
   if(canvas.dataset.cityRoadTiles!==String(district.size))canvas.dataset.cityRoadTiles=String(district.size);
   canvas.dataset.citySpeedHumps=String([...district.keys()].reduce((n,id)=>n+speedHumpsInTile(id).length,0));
