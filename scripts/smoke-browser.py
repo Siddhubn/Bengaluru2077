@@ -866,15 +866,21 @@ def test_prestige_minsk(browser,base,code,require_3d):
             expect(canvas).to_have_attribute('data-prestige-minsk-facades','4',timeout=TIMEOUT)
         start_pose=pose()
         assert abs(start_pose['x']-242.5)<2 and abs(start_pose['z']+1064)<2 and abs(start_pose['heading']+1.236)<.05,start_pose
-        capture=browser.browser_type.name=='chromium' and os.getenv('AREA_CAPTURE_COMPARE')=='1' and os.getenv('AREA_CAPTURE_SCOPE')=='vasanth-nagar-prestige-minsk-square' and os.getenv('RUNNER_TEMP')
+        vv_baseline=os.getenv('AREA_VV_TOWER_BASELINE')=='1'
+        if vv_baseline or baseline:
+            assert canvas.get_attribute('data-visvesvaraya-tower') is None
+        else:
+            expect(canvas).to_have_attribute('data-visvesvaraya-tower','true',timeout=TIMEOUT)
+        scope=os.getenv('AREA_CAPTURE_SCOPE')
+        capture=browser.browser_type.name=='chromium' and os.getenv('AREA_CAPTURE_COMPARE')=='1' and scope in ('vasanth-nagar-prestige-minsk-square','vasanth-nagar-visvesvaraya-tower') and os.getenv('RUNNER_TEMP')
         if capture:
             evidence=Path(os.environ['RUNNER_TEMP'])/'area-evidence'
             evidence.mkdir(exist_ok=True)
-            tag='before' if baseline else 'after'
+            tag='before' if baseline or vv_baseline else 'after'
             # Allow the normal inspection camera to settle. No custom scene
             # injection or force-position, and rider pose remains unchanged.
             page.wait_for_timeout(1200)
-            page.screenshot(path=str(evidence/f'vasanth-nagar-prestige-minsk-square-{tag}-inspection.png'),animations='disabled')
+            page.screenshot(path=str(evidence/f'{scope}-{tag}-inspection.png'),animations='disabled')
         page.get_by_role('button',name='Back to the ride').click()
         expect(ride).to_have_attribute('data-return-phase','idle',timeout=TIMEOUT)
         expect(ride).to_have_attribute('data-paused','false')
@@ -895,20 +901,20 @@ def test_prestige_minsk(browser,base,code,require_3d):
             nudge=page.get_by_role('button',name='Not now',exact=True)
             if nudge.is_visible():
                 nudge.click()
-            page.screenshot(path=str(evidence/f'vasanth-nagar-prestige-minsk-square-{tag}-start.png'),animations='disabled')
+            page.screenshot(path=str(evidence/f'{scope}-{tag}-start.png'),animations='disabled')
             canvas.focus();page.keyboard.down('w')
             try:
                 page.wait_for_function("x=>Number(document.querySelector('.ride-canvas')?.dataset.riderX)<x-25",arg=returned['x'],timeout=60_000)
             except BrowserTimeout:
-                page.screenshot(path=str(evidence/f'vasanth-nagar-prestige-minsk-square-{tag}-blocked.png'),animations='disabled')
+                page.screenshot(path=str(evidence/f'{scope}-{tag}-blocked.png'),animations='disabled')
                 raise
             finally:
                 page.keyboard.up('w')
             end=pose()
             assert end['x']<returned['x']-25 and end['z']<returned['z'] and end['surface']=='road' and end['crashed']=='false',end
-            page.screenshot(path=str(evidence/f'vasanth-nagar-prestige-minsk-square-{tag}-approach.png'),animations='disabled')
-            (evidence/f'vasanth-nagar-prestige-minsk-square-{tag}-poses.json').write_text(json.dumps({'start':start_pose,'returned':returned,'approach':end},indent=2))
-        print('Prestige Minsk Square: '+('baseline inspection and ride captured' if baseline else 'mapped architectural model inspected; four source volumes rendered; returned to unchanged mapped Cubbon Road pose'),flush=True)
+            page.screenshot(path=str(evidence/f'{scope}-{tag}-approach.png'),animations='disabled')
+            (evidence/f'{scope}-{tag}-poses.json').write_text(json.dumps({'start':start_pose,'returned':returned,'approach':end},indent=2))
+        print('Minsk Square: '+('baseline inspection and ride captured' if baseline or vv_baseline else 'four Prestige source volumes and VV tower relief rendered; returned to unchanged mapped Cubbon Road pose'),flush=True)
     finally:
         f.close()
 
