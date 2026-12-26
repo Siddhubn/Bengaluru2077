@@ -540,6 +540,9 @@ cityLandmarks.push({id:'sadashivanagar-bellary-skywalk',name:'Sadashivanagar · 
 // Existing Brigade Road surface approach, outside St Patrick's compound.
 cityLandmarks.push({id:'ashok-nagar-st-patricks',name:"Ashok Nagar · St Patrick's Church gate",nameKn:'ಅಶೋಕ ನಗರ · ಸೇಂಟ್ ಪ್ಯಾಟ್ರಿಕ್ ಚರ್ಚ್',
  x:1316.76,z:125,heading:-2.842558,nodeId:0,wayId:23029284,road:'Brigade Road',clearRun:22});
+// Public eastbound Residency Road approach to the Mayo Hall streetscape.
+cityLandmarks.push({id:'ashok-nagar-mayo-hall',name:'Ashok Nagar · Mayo Hall approach',nameKn:'ಅಶೋಕ ನಗರ · ಮಯೊ ಹಾಲ್',
+ x:1680,z:-201.9,heading:1.2297,nodeId:0,wayId:124316745,road:'Residency Road',clearRun:22});
 // Existing at-grade streets in Guttahalli and the adjoining orchard locality.
 cityLandmarks.push(
  {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',
