@@ -593,6 +593,9 @@ cityLandmarks.push({id:'rajarajeshwari-nagar-gopalan-arcade-east',name:'Rajaraje
 // Existing public northbound Bannerghatta Road, outside the mall parcel.
 cityLandmarks.push({id:'hulimavu-royal-meenakshi-mall',name:'Hulimavu · Royal Meenakshi Mall approach',nameKn:'ಹುಳಿಮಾವು · ರಾಯಲ್ ಮೀನಾಕ್ಷಿ ಮಾಲ್',
  x:32.42,z:10692.63,heading:.1326,nodeId:0,wayId:1156863866,road:'Bannerghatta Road',clearRun:25});
+// Public northbound Bannerghatta Road beside the straight mall wing.
+cityLandmarks.push({id:'hulimavu-royal-meenakshi-mall-west',name:'Hulimavu · Royal Meenakshi Mall west approach',nameKn:'ಹುಳಿಮಾವು · ರಾಯಲ್ ಮೀನಾಕ್ಷಿ ಮಾಲ್ ಪಶ್ಚಿಮ',
+ x:36.53,z:10661.84,heading:.1326,nodeId:0,wayId:1156863866,road:'Bannerghatta Road',clearRun:25});
 // Existing at-grade streets in Guttahalli and the adjoining orchard locality.
 cityLandmarks.push(
  {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',
