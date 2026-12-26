@@ -1,6 +1,16 @@
 import type {WorldPoint,WorldBounds} from './world';
 import {inFootprint} from './streetscape';
 export const OPEN_GROUND_Y=-.12;
+// The streamed city used a handful of ~10km ground triangles. On the
+// software WebGL renderer those could visually cover closer asphalt while
+// the actual road collision remained valid (#1554). A controlled failing
+// frame A/B confirmed 2400m subdivision restores the visible road without
+// changing the flat ground datum, material, coverage or cutout shader.
+export const CITY_GROUND_GRID_STEP=2400;
+export function groundPlaneLayout(bounds:WorldBounds,city:boolean){
+ const [minX,minZ,maxX,maxZ]=bounds,width=maxX-minX+360,depth=maxZ-minZ+360,step=city?CITY_GROUND_GRID_STEP:30;
+ return {width,depth,centerX:(minX+maxX)/2,centerZ:(minZ+maxZ)/2,segmentsX:Math.ceil(width/step),segmentsZ:Math.ceil(depth/step)};
+}
 export type GroundObstacle={id:number;rings:WorldPoint[][];base?:number;h?:number};
 type Entry={bounds:WorldBounds;item:GroundObstacle};
 const BIN=28;
