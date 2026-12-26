@@ -1,3 +1,4 @@
+import {cubbonWoodlandTrees,cubbonWoodlandTile} from './cubbon-woodland';
 import {childrensLibraryMatches,childrensLibraryGeometry} from './childrens-library';
 import {stMarksCathedralPlan,cathedralShellMatches,cathedralPartMatches,cathedralGeometry} from './st-marks-cathedral';
 import {umiyaLandmarkFacade,umiyaLandmarkId} from './umiya-landmark-facade';
@@ -754,6 +755,12 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    addCivicExteriorSigns(group,civic.signs);
    group.userData.civic={roofs:civic.roofs,shells:civic.shells};
   }
+  if(t.id===cubbonWoodlandTile){
+   const grove=cubbonWoodlandTrees(t.id,world.greens,(x,z)=>
+    !t.index.isDrivable(x,z,-1.2)&&!t.walkSurface(x,z,.65)&&!t.form.isJunction(x,z)&&!city?.waterAt(x,z));
+   addTrees(group,grove);
+   group.userData.cubbonWoodland=grove.length;
+  }
   const trees=hebbalCanopy(t.id);
   addTrees(group,trees);
   // Validate a platform board against any currently loaded motor/water data.
@@ -880,6 +887,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    if(d.group.visible){crossings+=d.counts.zebra??0;footpaths+=d.counts.footpath??0;for(const key of ['kerb','jersey_barrier','guard_rail','bollard','median'])barriers+=d.counts[key]??0;}
   }
   canvas.dataset.cityCrossings=String(crossings);canvas.dataset.cityFootpaths=String(footpaths);canvas.dataset.cityDividers=String(barriers+[...district.values()].reduce((n,d)=>n+d.tile.form.medians.length,0));
+  const cubbonWoodland=district.get(cubbonWoodlandTile)?.group;
+  canvas.dataset.cubbonWoodlandTrees=String(cubbonWoodland?.visible?cubbonWoodland.userData.cubbonWoodland??0:0);
   const flagParkGroup=district.get(flagPark.tile)?.group;
   canvas.dataset.nationalFlagFountains=String(flagParkGroup?.visible?flagParkGroup.userData.nationalFlagPark?.fountains??0:0);
   canvas.dataset.nationalFlagMasts=String(flagParkGroup?.visible?flagParkGroup.userData.nationalFlagPark?.masts??0:0);
