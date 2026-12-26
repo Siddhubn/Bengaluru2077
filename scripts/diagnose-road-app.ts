@@ -20,7 +20,14 @@ async function run(){
   const gaps=[],samples=[];let minContrast=Infinity;
   probe.__probeRoad=true;
   for(const p of poses){scene.draw(make(p.x,p.z,p.speed),.016,0,true,false,false,false);const v=probe.__probeResult;if(!v)throw Error('No scene diagnostic sample');minContrast=Math.min(minContrast,v.contrast);samples.push({x:p.x,z:p.z,speed:p.speed,contrast:v.contrast});if(v.contrast<25&&gaps.length<12)gaps.push({pose:p,...v});}
-  return {total:samples.length,gaps:samples.filter(s=>s.contrast<25).length,minContrast,first:gaps,nearSettled:samples.slice(-2)};
+  // Repeat with the real chase-camera interpolation and advancing city
+  // update, rather than snapping each controlled pose.
+  const dynamic=[];
+  for(let repeat=0;repeat<2;repeat++){
+   scene.draw(make(seed.x,seed.z,0),.016,0,true,false,false,false);
+   for(let x=seed.x;x>=-1725;x-=.62){const z=4928+(x+1640)*Math.tan(.018226);scene.draw(make(x,z,12.4),.05,0,false,false,true,false);const v=probe.__probeResult;minContrast=Math.min(minContrast,v.contrast);dynamic.push({x,z,contrast:v.contrast});if(v.contrast<25&&gaps.length<12)gaps.push({pose:{x,z,speed:12.4},...v});}
+  }
+  return {total:samples.length,gaps:samples.filter(s=>s.contrast<25).length,minContrast,first:gaps,nearSettled:samples.slice(-2),dynamicTotal:dynamic.length,dynamicGaps:dynamic.filter(s=>s.contrast<25).length};
  }finally{probe.__probeRoad=false;scene.dispose();abort.abort();}
 }
 Object.assign(window,{runRoadAppDiagnostic:run});

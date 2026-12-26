@@ -272,3 +272,12 @@ jobs:
       - run: python scripts/diagnose-road-render.py
       - run: npm run build
       - run: python scripts/diagnose-road-app.py
+      - run: python scripts/diagnose-road-screen.py
+      - name: Upload road screen diagnostic frames
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: road-screen-probe
+          path: ${{ runner.temp }}/road-screen-probe/
+          if-no-files-found: ignore
+          retention-days: 14
