@@ -41,7 +41,7 @@ This inventory covers the game's pinned Bengaluru geography plus the additional 
 
 ## Reference-led increments
 
-Source-backed partial scopes and their remaining evidence gaps: [Sadashivanagar](SADASHIVANAGAR.md), [Ashok Nagar](ASHOK_NAGAR.md), [Shanthala Nagar](SHANTHALA_NAGAR.md), [Sampangirama Nagar](SAMPANGIRAMA_NAGAR.md), and [Vasanth Nagar](VASANTH_NAGAR.md).
+Source-backed partial scopes and their remaining evidence gaps: [Sadashivanagar](SADASHIVANAGAR.md), [Ashok Nagar](ASHOK_NAGAR.md), [Shanthala Nagar](SHANTHALA_NAGAR.md), [Sampangirama Nagar](SAMPANGIRAMA_NAGAR.md), [Vasanth Nagar](VASANTH_NAGAR.md), and [Shanti Nagar](SHANTI_NAGAR.md).
 
 ## Verify the crosswalk
 

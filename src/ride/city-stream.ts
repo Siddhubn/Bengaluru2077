@@ -578,6 +578,9 @@ cityLandmarks.push({id:'vasanth-nagar-prestige-minsk-square',name:'Vasanth Nagar
 // Public northbound Palace Road, outside the college campus.
 cityLandmarks.push({id:'vasanth-nagar-mount-carmel-pu-college',name:'Vasanth Nagar · Mount Carmel PU College approach',nameKn:'ವಸಂತ ನಗರ · ಮೌಂಟ್ ಕಾರ್ಮೆಲ್ ಪಿಯು ಕಾಲೇಜು',
  x:-620,z:-2407,heading:.331,nodeId:0,wayId:257625428,road:'Palace Road',clearRun:25});
+// Public southeastbound BTS Main Road, outside the terminal's bus bays.
+cityLandmarks.push({id:'shanti-nagar-ttmc-b-block',name:'Shanti Nagar · TTMC bus station approach',nameKn:'ಶಾಂತಿ ನಗರ · ಬಸ್ ನಿಲ್ದಾಣ',
+ x:-210,z:1806.26,heading:2.24,nodeId:0,wayId:638928395,road:'BTS Main Road',clearRun:25});
 // Existing at-grade streets in Guttahalli and the adjoining orchard locality.
 cityLandmarks.push(
  {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',

@@ -1,3 +1,5 @@
+import {shantinagarTtmcId} from './shantinagar-ttmc-source';
+import {shantinagarTtmcFacade,shantinagarTtmcWall} from './shantinagar-ttmc-facade';
 import {fatimaBlockFacade,fatimaBlockId,fatimaBlockRenderHeight,fatimaBlockWall} from './fatima-block-facade';
 import {visvesvarayaTowerFacade,visvesvarayaTowerId} from './visvesvaraya-tower-facade';
 import {prestigeMinskFacade,prestigeMinskMatches,prestigeMinskPodium} from './prestige-minsk-facade';
@@ -163,7 +165,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
 
 
  type Tree=RideTree;
- type ExteriorBatch={b:number[],c:number[],styles:number[],mayoHall?:boolean,evaMall?:boolean,stPatrickChurch?:boolean,garudaMall?:boolean,marksquareSouth?:boolean,marksquareNorth?:boolean,umiyaLandmark?:boolean,stMarksCathedral?:boolean,childrensLibrary?:boolean,prestigeMinskFacades?:number[];visvesvarayaTower?:boolean;fatimaBlock?:boolean};
+ type ExteriorBatch={b:number[],c:number[],styles:number[],mayoHall?:boolean,evaMall?:boolean,stPatrickChurch?:boolean,garudaMall?:boolean,marksquareSouth?:boolean,marksquareNorth?:boolean,umiyaLandmark?:boolean,stMarksCathedral?:boolean,childrensLibrary?:boolean,prestigeMinskFacades?:number[];visvesvarayaTower?:boolean;fatimaBlock?:boolean;shantinagarTtmc?:boolean};
  const grid=new Map<string,ExteriorBatch&{x:number,z:number,r:number[],rc:number[],m:number[],trees:Tree[],g?:T.Group}>();
  const infrastructure=addStreetInfrastructure(city?{...world,structures:[],signals:[]}:world,heightAt);scene.add(infrastructure.group);
  const life=city?streetLife(city,heightAt):undefined;if(life)scene.add(life.group);
@@ -309,6 +311,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const detailed=buildingRoof(rings,{...b,...dimensions,height:h});
   const eaves=y+(detailed?.eaves??h);
   const push=(p:Point,y0:number,color:T.Color,mode:number)=>{c.b.push(p[0],y0,p[1]);c.c.push(color.r,color.g,color.b);c.styles.push(mode);};
+  const ttmc=city&&b.id===shantinagarTtmcId?shantinagarTtmcFacade(b,y):undefined;
+  const ttmcWall=ttmc?.positions.length?new T.Color(shantinagarTtmcWall):undefined;
   const fatima=fatimaHeight===undefined?undefined:fatimaBlockFacade(b,y);
   const fatimaWall=fatima?.positions.length?new T.Color(fatimaBlockWall):undefined;
   const vv=city&&b.id===visvesvarayaTowerId?visvesvarayaTowerFacade(b,y):undefined;
@@ -331,8 +335,15 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    const minskFront=minskPodiumWall&&ring===rings[0]&&minsk?.edges.has(j);
    const vvFront=ring===rings[0]&&vv?.edges.has(j);
    const fatimaFront=fatimaWall&&ring===rings[0]&&fatima?.edges.has(j);
-   const color=sourced?mayoWall:evaFront?evaWall:churchFront?churchWall:minskFront?minskPodiumWall:fatimaFront?fatimaWall:wall,face=sourced||evaFront||churchFront||minskFront||vvFront||fatimaFront?0:partFacade;
+   const ttmcFront=ttmcWall&&ring===rings[0]&&ttmc?.edges.has(j);
+   const color=sourced?mayoWall:evaFront?evaWall:churchFront?churchWall:minskFront?minskPodiumWall:fatimaFront?fatimaWall:ttmcFront?ttmcWall:wall,face=sourced||evaFront||churchFront||minskFront||vvFront||fatimaFront||ttmcFront?0:partFacade;
    push(a,floor,color,face);push(a,eaves,color,face);push(d,floor,color,face);push(d,floor,color,face);push(a,eaves,color,face);push(d,eaves,color,face);
+  }
+  if(ttmc?.positions.length){
+   for(const v of ttmc.positions)c.b.push(v);
+   for(const v of ttmc.colors)c.c.push(v);
+   for(let i=0;i<ttmc.positions.length/3;i++)c.styles.push(0);
+   if(batch)batch.shantinagarTtmc=true;
   }
   if(fatima?.positions.length){
    for(const v of fatima.positions)c.b.push(v);
@@ -984,7 +995,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
      heightBasis:b.basis==='tag'?'Sourced':b.basis==='levels'?'Derived':'Estimated',part:b.part,
      roofShape:b.roof,roofHeight:b.roofHeight,wallMaterial:b.material,wallColour:b.colour,rings:b.rings},c.batch);
    }
-   if(c.at===c.features.length){c.m=mesh(c.batch.b,buildings,c.batch.c,c.batch.styles);c.m.userData.mayoHallFacade=c.batch.mayoHall===true;c.m.userData.evaMallFacade=c.batch.evaMall===true;c.m.userData.stPatrickChurchFacade=c.batch.stPatrickChurch===true;c.m.userData.garudaMallFacade=c.batch.garudaMall===true;c.m.userData.marksquareSouthFacade=c.batch.marksquareSouth===true;c.m.userData.marksquareNorthFacade=c.batch.marksquareNorth===true;c.m.userData.umiyaLandmarkFacade=c.batch.umiyaLandmark===true;c.m.userData.stMarksCathedral=c.batch.stMarksCathedral===true;c.m.userData.childrensLibrary=c.batch.childrensLibrary===true;if(c.batch.prestigeMinskFacades)c.m.userData.prestigeMinskFacades=c.batch.prestigeMinskFacades;c.m.userData.visvesvarayaTower=c.batch.visvesvarayaTower===true;c.m.userData.fatimaBlock=c.batch.fatimaBlock===true;c.batch={b:[],c:[],styles:[]};scene.add(c.m);c.m.visible=d<=range;if(c.m.visible)rendered+=c.features.length;}
+   if(c.at===c.features.length){c.m=mesh(c.batch.b,buildings,c.batch.c,c.batch.styles);c.m.userData.mayoHallFacade=c.batch.mayoHall===true;c.m.userData.evaMallFacade=c.batch.evaMall===true;c.m.userData.stPatrickChurchFacade=c.batch.stPatrickChurch===true;c.m.userData.garudaMallFacade=c.batch.garudaMall===true;c.m.userData.marksquareSouthFacade=c.batch.marksquareSouth===true;c.m.userData.marksquareNorthFacade=c.batch.marksquareNorth===true;c.m.userData.umiyaLandmarkFacade=c.batch.umiyaLandmark===true;c.m.userData.stMarksCathedral=c.batch.stMarksCathedral===true;c.m.userData.childrensLibrary=c.batch.childrensLibrary===true;if(c.batch.prestigeMinskFacades)c.m.userData.prestigeMinskFacades=c.batch.prestigeMinskFacades;c.m.userData.visvesvarayaTower=c.batch.visvesvarayaTower===true;c.m.userData.fatimaBlock=c.batch.fatimaBlock===true;c.m.userData.shantinagarTtmc=c.batch.shantinagarTtmc===true;c.batch={b:[],c:[],styles:[]};scene.add(c.m);c.m.visible=d<=range;if(c.m.visible)rendered+=c.features.length;}
   }
   if(benchmark&&work){benchmark.sample('buildings.meshBatch',performance.now()-meshStarted);benchmark.count('buildings.meshedFeatures',work);}
   canvas.dataset.mayoHallFacade=String(chunks.some(({c})=>c.m?.visible&&c.m.userData.mayoHallFacade));
@@ -1013,6 +1024,9 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   if(Math.abs(x+653)<range+80&&Math.abs(z+2464)<range+80){
    canvas.dataset.fatimaBlock=String(chunks.some(({c})=>c.m?.visible&&c.m.userData.fatimaBlock));
   }else if(canvas.dataset.fatimaBlock!=='false')canvas.dataset.fatimaBlock='false';
+  if(Math.abs(x+197)<range+80&&Math.abs(z-1867)<range+80){
+   canvas.dataset.shantinagarTtmc=String(chunks.some(({c})=>c.m?.visible&&c.m.userData.shantinagarTtmc));
+  }else if(canvas.dataset.shantinagarTtmc!=='false')canvas.dataset.shantinagarTtmc='false';
   if(canvas.dataset.cityBuildings!==String(rendered))canvas.dataset.cityBuildings=String(rendered);
   if(canvas.dataset.cityRoadTiles!==String(district.size))canvas.dataset.cityRoadTiles=String(district.size);
   canvas.dataset.citySpeedHumps=String([...district.keys()].reduce((n,id)=>n+speedHumpsInTile(id).length,0));
@@ -1045,6 +1059,10 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  let lookAtBuilding:{x:number;z:number;distance:number;peak:number;yaw:number;street:boolean}|null=null;
  function viewBuilding(id:number|null) {
   if(id===null){lookAtBuilding=null;return true;}
+  if(city&&id===shantinagarTtmcId){
+   lookAtBuilding={x:-197,z:1867,distance:42,peak:18.6,yaw:-3.0,street:true};
+   return true;
+  }
   // This verified source is in the citywide packed data, not the bundled
   // pilot world. Only the explicitly registered city view is available.
   if(city&&id===fatimaBlockId){
