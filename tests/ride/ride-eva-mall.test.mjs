@@ -37,6 +37,25 @@ test('EVA Mall overrides only the exact inadequate estimated render height and o
  assert.deepEqual(evaMallFacade(ring,0,h),mesh);
 });
 
+test('City Free Ride bundled shell matches the same source frontage despite rotated and more precise ring',()=>{
+ const world=JSON.parse(read('public/ride/world.json'));
+ const f=world.buildings.find(b=>b.id===evaMallId),ring=f.rings[0],before=JSON.stringify(f);
+ assert.equal(f.height,6);assert.equal(f.heightBasis,'Estimated');
+ assert.equal(evaMallRenderHeight(f.id,f.sourceType,ring,f.height,f.heightBasis),20);
+ assert.equal(evaMallRenderHeight(f.id,f.sourceType,ring,7,'Estimated'),undefined);
+ const mesh=evaMallFacade(ring,0,20);
+ assert.equal(mesh.edge,2);assert.ok(mesh.positions.length>500);
+ const reverse=[...ring].reverse();assert.equal(evaMallRenderHeight(f.id,f.sourceType,reverse,6,'Estimated'),20);
+ const flipped=evaMallFacade(reverse,0,20);assert.ok(flipped.positions.length===mesh.positions.length);
+ // Both ring windings put relief on the street-facing side of the wall.
+ const a=ring[2],b=ring[3],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+ for(const m of [mesh,flipped])for(let i=0;i<m.positions.length;i+=3){
+  const x=m.positions[i],z=m.positions[i+2],out=(-(x-a[0])*dz+(z-a[1])*dx)/len;
+  assert.ok(out>0&&out<.15,JSON.stringify({x,z,out}));
+ }
+ assert.equal(JSON.stringify(f),before);
+});
+
 test('EVA Mall public Brigade Road ride remains safe; packed building collision height is unmodified',async()=>{
  const id='ashok-nagar-eva-mall',seed=cityLandmarks.find(s=>s.id===id);
  assert.ok(findRideLocations(buildRideLocationIndex(cityLandmarks),'EVA Mall').some(x=>x.id===id));

@@ -3,12 +3,22 @@ import type { WorldPoint as P } from './world';
 
 type V=[number,number,number];
 export const evaMallId=331382805;
-const reference:P[]=[[1354.4,79.3],[1390.3,97.7],[1407.4,106.4],[1420.1,81.6],[1378.5,60.4],[1373,71.2],[1361.5,65.3]];
-// Only the exact pinned retail outline with its known inadequate estimated
-// height is eligible. A new measured source must take precedence.
+const packed:P[]=[[1354.4,79.3],[1390.3,97.7],[1407.4,106.4],[1420.1,81.6],[1378.5,60.4],[1373,71.2],[1361.5,65.3]];
+// City Free Ride retains overlapping legacy pilot shells in the initial
+// bundled scene and suppresses their duplicate packed meshes. Their source
+// ID is identical but the ring starts elsewhere and uses 2-decimal values.
+const bundled:P[]=[[1354.36,79.28],[1390.34,97.63],[1407.46,106.41],[1420.03,81.62],[1378.52,60.38],[1373,71.16],[1361.51,65.27]];
+const near=(a:P,b:P)=>Math.hypot(a[0]-b[0],a[1]-b[1])<.05;
+function match(ring:readonly P[],reference:readonly P[]){
+ if(ring.length!==reference.length)return false;
+ return ring.some((p,i)=>near(p,reference[0])&&[1,-1].some(dir=>
+  reference.every((q,j)=>near(ring[(i+dir*j+ring.length)%ring.length],q))));
+}
+// Only the two actual pinned retail representations and their known
+// inadequate estimated heights are eligible. New sourced data wins.
 export function evaMallRenderHeight(id:number,type:string,ring:readonly P[],height:number,basis?:string){
- return id===evaMallId&&type==='way'&&height===7&&basis==='Estimated'&&ring.length===reference.length&&
-  ring.every((p,i)=>Math.hypot(p[0]-reference[i][0],p[1]-reference[i][1])<.05)?20:undefined;
+ return id===evaMallId&&type==='way'&&basis==='Estimated'&&
+  ((height===7&&match(ring,packed))||(height===6&&match(ring,bundled)))?20:undefined;
 }
 export const evaMallFrontWall=0x5d5150;
 
@@ -17,11 +27,15 @@ export const evaMallFrontWall=0x5d5150;
 // corroborated by the venue's fifth-floor listing, not a surveyed value.
 export function evaMallFacade(ring:readonly P[],base:number,height:number){
  const positions:number[]=[],colors:number[]=[];
- if(height!==20||!Number.isFinite(base)||evaMallRenderHeight(evaMallId,'way',ring,7,'Estimated')!==height)return {positions,colors,edge:-1};
+ const reference=match(ring,packed)?packed:match(ring,bundled)?bundled:undefined;
+ if(height!==20||!Number.isFinite(base)||!reference)return {positions,colors,edge:-1};
  // Street frontage nearest the geolocated camera. The recessed return
  // and unobserved sides retain the generic material.
- const edge=6,a=ring[edge],b=ring[0],len=Math.hypot(b[0]-a[0],b[1]-a[1]),dx=(b[0]-a[0])/len,dz=(b[1]-a[1])/len;
- const nx=-dz,nz=dx,p=(u:number,y:number,d:number):V=>[a[0]+dx*u*len+nx*d,base+y*height,a[1]+dz*u*len+nz*d];
+ const edge=ring.findIndex((a,i)=>{const b=ring[(i+1)%ring.length];return (near(a,reference[6])&&near(b,reference[0]))||(near(b,reference[6])&&near(a,reference[0]));});
+ if(edge<0)return {positions,colors,edge:-1};
+ const a=ring[edge],b=ring[(edge+1)%ring.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]),dx=(b[0]-a[0])/len,dz=(b[1]-a[1])/len;
+ const winding=ring.reduce((acc,q,i)=>{const r=ring[(i+1)%ring.length];return acc+q[0]*r[1]-r[0]*q[1];},0);
+ const side=winding>0?-1:1,nx=-dz*side,nz=dx*side,p=(u:number,y:number,d:number):V=>[a[0]+dx*u*len+nx*d,base+y*height,a[1]+dz*u*len+nz*d];
  const tones=new Map<number,T.Color>();
  function tri(a:V,b:V,c:V,hex:number){
   let col=tones.get(hex);if(!col){col=new T.Color(hex);tones.set(hex,col);}

@@ -180,6 +180,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   return [(b.sourceType??'way')+':'+b.id,center] as const;
  }));
  const size=Math.max(160,world.tileSize??200);
+ let evaMallBaseCell:ReturnType<typeof cell>|undefined;
  function cell(x:number,z:number){
   const i=Math.floor(x/size),j=Math.floor(z/size),key=i+':'+j;
   let c=grid.get(key);if(!c){c={x:(i+.5)*size,z:(j+.5)*size,r:[],rc:[],m:[],b:[],c:[],styles:[],trees:[]};grid.set(key,c);}return c;
@@ -290,7 +291,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    for(const v of eva.positions)c.b.push(v);
    for(const v of eva.colors)c.c.push(v);
    for(let n=0;n<eva.positions.length/3;n++)c.styles.push(0);
-   if(batch)batch.evaMall=true;
+   if(batch)batch.evaMall=true;else evaMallBaseCell=cell(...(origin??[ctr[0],ctr[1]]));
   }
   if(detailed){
    for(const face of detailed.faces)for(const [a,q,z] of face)push([a,z],y+q,roof,0);
@@ -866,7 +867,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   }
   if(benchmark&&work){benchmark.sample('buildings.meshBatch',performance.now()-meshStarted);benchmark.count('buildings.meshedFeatures',work);}
   canvas.dataset.mayoHallFacade=String(chunks.some(({c})=>c.m?.visible&&c.m.userData.mayoHallFacade));
-  canvas.dataset.evaMallFacade=String(chunks.some(({c})=>c.m?.visible&&c.m.userData.evaMallFacade));
+  canvas.dataset.evaMallFacade=String(!!evaMallBaseCell?.g?.visible||chunks.some(({c})=>c.m?.visible&&c.m.userData.evaMallFacade));
   if(canvas.dataset.cityBuildings!==String(rendered))canvas.dataset.cityBuildings=String(rendered);
   if(canvas.dataset.cityRoadTiles!==String(district.size))canvas.dataset.cityRoadTiles=String(district.size);
   canvas.dataset.citySpeedHumps=String([...district.keys()].reduce((n,id)=>n+speedHumpsInTile(id).length,0));
