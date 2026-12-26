@@ -575,6 +575,9 @@ cityLandmarks.push({id:'sampangirama-nagar-childrens-library',name:"Sampangirama
 // private lower building drives are not ride surfaces added by this start.
 cityLandmarks.push({id:'vasanth-nagar-prestige-minsk-square',name:'Vasanth Nagar · Prestige Minsk Square approach',nameKn:'ವಸಂತ ನಗರ · ಪ್ರೆಸ್ಟೀಜ್ ಮಿನ್ಸ್ಕ್ ಸ್ಕ್ವೇರ್',
  x:242.5,z:-1064,heading:-1.236,nodeId:0,wayId:359476587,road:'Cubbon Road',clearRun:25});
+// Public northbound Palace Road, outside the college campus.
+cityLandmarks.push({id:'vasanth-nagar-mount-carmel-pu-college',name:'Vasanth Nagar · Mount Carmel PU College approach',nameKn:'ವಸಂತ ನಗರ · ಮೌಂಟ್ ಕಾರ್ಮೆಲ್ ಪಿಯು ಕಾಲೇಜು',
+ x:-620,z:-2407,heading:.331,nodeId:0,wayId:257625428,road:'Palace Road',clearRun:25});
 // Existing at-grade streets in Guttahalli and the adjoining orchard locality.
 cityLandmarks.push(
  {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',

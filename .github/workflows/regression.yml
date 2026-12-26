@@ -63,7 +63,7 @@ jobs:
       - run: python scripts/smoke-browser.py --browser ${{ matrix.browser }}
         env:
           AREA_CAPTURE_COMPARE: ${{ (github.head_ref == 'area/sadashivanagar-461539035' || github.head_ref == 'area/ashok-nagar-429921853' || github.head_ref == 'area/shanthala-nagar-459815995' || github.head_ref == 'area/sampangirama-nagar-428464052' || github.head_ref == 'area/vasanth-nagar-461755226') && matrix.browser == 'chromium' && '1' || '0' }}
-          AREA_CAPTURE_SCOPE: ${{ github.head_ref == 'area/vasanth-nagar-461755226' && 'vasanth-nagar-visvesvaraya-tower' || github.head_ref == 'area/sampangirama-nagar-428464052' && 'sampangirama-nagar-woodland' || github.head_ref == 'area/shanthala-nagar-459815995' && 'shanthala-nagar-st-marks-cathedral' || github.head_ref == 'area/ashok-nagar-429921853' && 'ashok-nagar-garuda' || 'sadashivanagar' }}
+          AREA_CAPTURE_SCOPE: ${{ github.head_ref == 'area/vasanth-nagar-461755226' && 'vasanth-nagar-mount-carmel-pu-college' || github.head_ref == 'area/sampangirama-nagar-428464052' && 'sampangirama-nagar-woodland' || github.head_ref == 'area/shanthala-nagar-459815995' && 'shanthala-nagar-st-marks-cathedral' || github.head_ref == 'area/ashok-nagar-429921853' && 'ashok-nagar-garuda' || 'sadashivanagar' }}
       - name: Capture unchanged base skywalk for comparison
         if: matrix.browser == 'chromium' && github.event_name == 'pull_request' && github.head_ref == 'area/sadashivanagar-461539035'
         env:
@@ -122,7 +122,7 @@ jobs:
           git restore --source="$BASE_COMMIT" -- src/ride/scene.ts
           npm run build
           AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=sampangirama-nagar-woodland AREA_CUBBON_WOODLAND_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case cubbon-woodland
-      - name: Capture unchanged base Visvesvaraya Tower for comparison
+      - name: Capture unchanged base Fatima Block for comparison
         if: matrix.browser == 'chromium' && github.event_name == 'pull_request' && github.head_ref == 'area/vasanth-nagar-461755226'
         env:
           BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
@@ -131,8 +131,22 @@ jobs:
           git fetch --depth=1 origin "$BASE_COMMIT"
           trap 'git restore --source=HEAD -- src/ride/scene.ts' EXIT
           git restore --source="$BASE_COMMIT" -- src/ride/scene.ts
+          # Same city-only inspection camera, original generic source shell.
+          python - <<'PYBASE'
+          from pathlib import Path
+          p = Path('src/ride/scene.ts')
+          s = p.read_text()
+          old = '  if(id===null){lookAtBuilding=null;return true;}'
+          new = old + '''
+            if(city&&id===1064890968){
+             lookAtBuilding={x:-652.7,z:-2464,distance:28,peak:15.5,yaw:.20,street:true};
+             return true;
+            }'''
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          PYBASE
           npm run build
-          AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=vasanth-nagar-visvesvaraya-tower AREA_VV_TOWER_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case prestige-minsk
+          AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=vasanth-nagar-mount-carmel-pu-college AREA_FATIMA_BLOCK_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case fatima-block
       - name: Upload area comparison screenshots
         if: matrix.browser == 'chromium' && (github.head_ref == 'area/sadashivanagar-461539035' || github.head_ref == 'area/ashok-nagar-429921853' || github.head_ref == 'area/shanthala-nagar-459815995' || github.head_ref == 'area/sampangirama-nagar-428464052' || github.head_ref == 'area/vasanth-nagar-461755226') && always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
