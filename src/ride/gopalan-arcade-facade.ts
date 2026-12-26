@@ -31,7 +31,7 @@ export function gopalanArcadeFacade(b:RideBuilding,base:number){
  panel(0,l,.04,3.2,.012,cream);
  for(const y of [3.22,8.35,12.85,14.8]){panel(0,l,y,y+.24,.09,shadow);panel(0,l,y+.24,y+.49,.19,trim);}
  for(const sign of [-1,1]){
-  const start=sign<0?3.0:mid+centre+pier,finish=sign<0?wing:l-3;
+  const start=sign<0?6.1:mid+centre+pier,finish=sign<0?wing:l-6.1;
   const span=finish-start,step=span/4;
   for(let j=0;j<4;j++){
    const c=start+(j+.5)*step;
@@ -51,7 +51,8 @@ export function gopalanArcadeFacade(b:RideBuilding,base:number){
  arch(mid,6.5,.05,2.10,1.00,.018,dark);
  panel(mid-centre,mid+centre,3.6,4.5,.13,trim);
  panel(mid-centre+.25,mid+centre-.25,4.52,11.65,.05,blue);
- for(let x=mid-centre+.8;x<=mid+centre;x+=3.25){
+ for(const off of [-5.4,-1.8,1.8,5.4]){
+  const x=mid+off;
   panel(x-.045,x+.045,4.52,11.65,.07,0x26353e);
   panel(x-.31,x+.31,4.52,11.65,.22,trim);
   panel(x-.52,x+.52,4.52,4.76,.26,shadow);

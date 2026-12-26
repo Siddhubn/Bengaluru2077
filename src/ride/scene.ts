@@ -1101,11 +1101,14 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   return {roads:local.flatMap(t=>t.roads),signals:local.flatMap(t=>t.signals),structures:local.flatMap(t=>t.structures),outlines};
  }
  const bike=createPlayerMotorcycle();scene.add(bike.root);const camGoal=new T.Vector3(),look=new T.Vector3(),desired=new T.Vector3();
- let lookAtBuilding:{x:number;z:number;distance:number;peak:number;yaw:number;street:boolean}|null=null;
+ let lookAtBuilding:{x:number;z:number;distance:number;peak:number;yaw:number;street:boolean;fov?:number}|null=null;
  function viewBuilding(id:number|null) {
   if(id===null){lookAtBuilding=null;return true;}
   if(city&&id===gopalanArcadeId){
-   lookAtBuilding={x:-8323,z:3949,distance:50,peak:18.1,yaw:Math.PI,street:true};
+   // The mapped elevated metro tracks run at z≈3922–3926. Place only
+   // this inspection camera on the mall-facing side of the viaduct,
+   // with a wider lens rather than hiding or moving the real structure.
+   lookAtBuilding={x:-8323,z:3949,distance:17,peak:18.1,yaw:Math.PI,street:true,fov:96};
    return true;
   }
   if(city&&id===shantinagarBmtcHqId){
@@ -1310,7 +1313,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    look.set(lx,heightAt(lx,lz)+peak*(street?.44:.46),lz);
   }
   // Wider inspection lens on narrow screens, without changing riding FOV.
-  const fov=lookAtBuilding?.street&&camera.aspect<.84?82:61;
+  const fov=lookAtBuilding?.fov??(lookAtBuilding?.street&&camera.aspect<.84?82:61);
   if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
   const deck=city?.sampleSurface(x,z,p.y-.82)?.grade;
   const under=mode!==2&&!lookAtBuilding&&(deck?.height??0)<-.25;

@@ -164,11 +164,15 @@ jobs:
           old = '  if(id===null){lookAtBuilding=null;return true;}'
           new = old + '''
             if(city&&id===632071918){
-             lookAtBuilding={x:-8323,z:3949,distance:50,peak:18.1,yaw:Math.PI,street:true};
+             lookAtBuilding={x:-8323,z:3949,distance:17,peak:18.1,yaw:Math.PI,street:true,fov:96};
              return true;
             }'''
           assert s.count(old)==1
-          p.write_text(s.replace(old,new))
+          s = s.replace(old,new)
+          assert s.count('peak:number;yaw:number;street:boolean}|null')==1
+          s = s.replace('peak:number;yaw:number;street:boolean}|null','peak:number;yaw:number;street:boolean;fov?:number}|null')
+          assert s.count('const fov=lookAtBuilding?.street&&camera.aspect<.84?82:61;')==1
+          p.write_text(s.replace('const fov=lookAtBuilding?.street&&camera.aspect<.84?82:61;','const fov=lookAtBuilding?.fov??(lookAtBuilding?.street&&camera.aspect<.84?82:61);'))
           PYBASE
           npm run build
           AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=rajarajeshwari-nagar-gopalan-arcade AREA_GOPALAN_ARCADE_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case gopalan-arcade
