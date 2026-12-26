@@ -1,3 +1,4 @@
+import {flagPark,nationalFlagParkTile} from './national-flag-park';
 import {marksquareNorthFacade,marksquareNorthId} from './marksquare-north-facade';
 import {marksquareSouthFacade,marksquareSouthId} from './marksquare-facade';
 import {garudaMallFacade,garudaMallId} from './garuda-mall-facade';
@@ -745,6 +746,13 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    addCivicExteriorSigns(group,local.signs);
    group.userData.kodigehalli={platforms:local.platforms,boards:local.signs.length/2,islands:local.islands,crossings:local.crossings,trees:local.trees.length};
   }
+  if(t.id===flagPark.tile){
+   const local=nationalFlagParkTile(t.id,(x,z)=>city?.citySurfaceAt(x,z,0,.75)?.height??heightAt(x,z),
+    (x,z)=>!t.index.isDrivable(x,z,-.3)&&!t.form.isJunction(x,z)&&!city?.waterAt(x,z)&&!city?.openTrenchAt(x,z)&&city?.citySurfaceAt(x,z,0,.75)?.kind!=='road');
+   if(local.stone.positions.length)group.add(mesh(local.stone.positions,concreteMaterial,local.stone.colors));
+   if(local.cloth.positions.length)group.add(mesh(local.cloth.positions,new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.92,side:T.DoubleSide}),local.cloth.colors));
+   group.userData.nationalFlagPark={fountains:local.fountains,masts:local.masts};
+  }
   if(t.id===stPatrickGate.tile){
    const local=ashokNagarGateTile(t.id,heightAt,(x,z)=>!t.index.isDrivable(x,z,-.25)&&!t.form.isJunction(x,z)&&!city?.waterAt(x,z)&&!city?.openTrenchAt(x,z));
    if(local.positions.length)group.add(mesh(local.positions,concreteMaterial,local.colors));
@@ -838,6 +846,9 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    if(d.group.visible){crossings+=d.counts.zebra??0;footpaths+=d.counts.footpath??0;for(const key of ['kerb','jersey_barrier','guard_rail','bollard','median'])barriers+=d.counts[key]??0;}
   }
   canvas.dataset.cityCrossings=String(crossings);canvas.dataset.cityFootpaths=String(footpaths);canvas.dataset.cityDividers=String(barriers+[...district.values()].reduce((n,d)=>n+d.tile.form.medians.length,0));
+  const flagParkGroup=district.get(flagPark.tile)?.group;
+  canvas.dataset.nationalFlagFountains=String(flagParkGroup?.visible?flagParkGroup.userData.nationalFlagPark?.fountains??0:0);
+  canvas.dataset.nationalFlagMasts=String(flagParkGroup?.visible?flagParkGroup.userData.nationalFlagPark?.masts??0:0);
   const patrick=district.get(stPatrickGate.tile)?.group;
   canvas.dataset.stPatrickGate=String(patrick?.visible?patrick.userData.stPatrickGate??0:0);
   const palace=[...district.values()].filter(d=>d.group.visible&&d.group.userData.palaceGrounds).map(d=>d.group.userData.palaceGrounds);
