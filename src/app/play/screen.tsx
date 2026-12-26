@@ -1,4 +1,5 @@
 'use client';
+import {shantinagarTtmcId,shantinagarTtmcInspection} from '../../ride/shantinagar-ttmc-source';
 import {fatimaBlockId,fatimaBlockInspection} from '../../ride/fatima-block-source';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {createRideBenchmark,buildRideBenchmarkReport,type RideBenchmark} from '../../ride/ride-benchmark';
@@ -45,11 +46,12 @@ const pinnedViews=[
 function atlasLink(lat:number,lon:number,way:number,underground=false){return `/atlas/index.html?view=explore&lat=${lat}&lon=${lon}&distance=430&polar=0.93&feature=way%2F${way}${underground?'&cutaway=1':''}`;}
 const buildingNames:Record<number,string>={1113115280:'Prestige Minsk Square',208745480:"St. Mark's Cathedral",52058543:'Bengaluru General Post Office',372861582:'UB Tower complex',373431282:'Concorde, UB City'};
 const buildingName=(b:{id:number;name?:string})=>buildingNames[b.id]??b.name??'Mapped building';
-const referenceExteriors=new Set([5284317,446900,52032473,52058543,208745480,52059624,1113115280,fatimaBlockId]);
+const referenceExteriors=new Set([5284317,446900,52032473,52058543,208745480,52059624,1113115280,fatimaBlockId,shantinagarTtmcId]);
 const buildingShowcase=[5284317,446900,3366845,52032473,52058543,372861582,373431282,1124083558];
-const cityBuildingShowcase=[...buildingShowcase,208745480,52059624,1113115280,fatimaBlockId];
-// The packed-only source is an inspection candidate, never a world/collision feature.
-const inspectionCandidates=(buildings:Sector['buildings'],city:boolean)=>city&&!buildings.some(b=>b.id===fatimaBlockId&&!b.part)?[...buildings,fatimaBlockInspection]:buildings;
+const cityBuildingShowcase=[...buildingShowcase,208745480,52059624,1113115280,fatimaBlockId,shantinagarTtmcId];
+// Packed-only sources are inspection candidates, never world/collision features.
+const packedInspectionCandidates=[fatimaBlockInspection,shantinagarTtmcInspection];
+const inspectionCandidates=(buildings:Sector['buildings'],city:boolean)=>city?[...buildings,...packedInspectionCandidates.filter(p=>!buildings.some(b=>b.id===p.id&&!b.part))]:buildings;
 function StreetDetails({world,mode,snapshot,close,inspect}:{world:Sector;mode:RideWorldMode;snapshot:CityStreetSnapshot|null;close:()=>void;inspect:(id:number)=>void}){
  const city=mode==='city',scope=streetDetailsScope(world,mode,snapshot);
  const candidates=inspectionCandidates(world.buildings,city);
@@ -337,7 +339,7 @@ export default function RideScreen(){
     render?.viewBuilding(null);site=null;setLandmarkView('');
    };
    const inspectBuilding=(id:number)=>{
-    const found=data.buildings.find(b=>b.id===id&&!b.part)??(citywide&&id===fatimaBlockId?fatimaBlockInspection:undefined);
+    const found=data.buildings.find(b=>b.id===id&&!b.part)??(citywide?packedInspectionCandidates.find(b=>b.id===id):undefined);
     if(!found||!render?.viewBuilding(id))return false;
     site=id;halt=true;clear();snap=true;setPaused(true);setLandmarkView(buildingName(found));return true;
    };
