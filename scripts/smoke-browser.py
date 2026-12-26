@@ -1377,8 +1377,22 @@ def test_parsec_jayanagar(browser,base,code,require_3d):
             if nudge.is_visible():
                 nudge.click()
             page.screenshot(path=str(evidence/f'{scope}-{tag}-start.png'),animations='disabled')
+            # Observe multiple moving frames and a settled camera on the
+            # same mapped corridor. A previous paired capture showed a
+            # momentary asphalt gap despite valid road contact (#1554).
+            # Record actual positions around each screenshot; do not inject
+            # poses or skip the moving screenshot that exposed the gap.
+            frames={}
+            def capture_frame(label):
+                before=pose()
+                page.screenshot(path=str(evidence/f'{scope}-{tag}-{label}.png'),animations='disabled')
+                after=pose()
+                assert all(p['surface']=='road' and p['crashed']=='false' for p in [before,after]),(before,after)
+                frames[label]={'before':before,'after':after}
             canvas.focus();page.keyboard.down('w')
             try:
+                page.wait_for_function("x=>Number(document.querySelector('.ride-canvas')?.dataset.riderX)<x-13",arg=returned['x'],timeout=60_000)
+                capture_frame('mid-approach')
                 page.wait_for_function("x=>Number(document.querySelector('.ride-canvas')?.dataset.riderX)<x-25",arg=returned['x'],timeout=60_000)
             except BrowserTimeout:
                 page.screenshot(path=str(evidence/f'{scope}-{tag}-blocked.png'),animations='disabled')
@@ -1387,8 +1401,16 @@ def test_parsec_jayanagar(browser,base,code,require_3d):
                 page.keyboard.up('w')
             end=pose()
             assert end['x']<returned['x']-25 and abs(end['z']-returned['z'])<3 and end['surface']=='road' and end['crashed']=='false',end
-            page.screenshot(path=str(evidence/f'{scope}-{tag}-approach.png'),animations='disabled')
-            (evidence/f'{scope}-{tag}-poses.json').write_text(json.dumps({'start':start_pose,'returned':returned,'approach':end},indent=2))
+            capture_frame('approach')
+            # A second moving frame can distinguish a transient rendering
+            # glitch from a persistent missing strip, without changing controls.
+            page.wait_for_timeout(150)
+            capture_frame('approach-followup')
+            page.get_by_role('button',name='Pause',exact=True).click()
+            expect(ride).to_have_attribute('data-paused','true')
+            page.wait_for_timeout(800)
+            capture_frame('settled-approach')
+            (evidence/f'{scope}-{tag}-poses.json').write_text(json.dumps({'start':start_pose,'returned':returned,'approach':end,'frames':frames},indent=2))
         print('PARSEC Jayanagar: '+('baseline inspection and ride captured' if baseline else 'source-matched exterior rendered; returned to unchanged public 32nd Cross Road pose'),flush=True)
     finally:
         f.close()
