@@ -29,7 +29,7 @@ test('Royal Meenakshi original glazed relief follows only the pinned north-west 
   assert.ok(Number.isFinite(y)&&y>=0&&y<=20.18+1e-8);
   assert.ok(dep<=2.29,[x,y,z,dep].join(','));
   if(y<3.2)assert.ok(dep<=.025,[x,y,z,dep].join(','));
-  if(y>7||y<6.2)assert.ok(dep<=.45,[x,y,z,dep].join(','));
+  if(y>7||y<6.2){const nearTower=distance(x,z,r[10],r[11])<=.96;assert.ok(dep<=.45||(nearTower&&dep<=.96),[x,y,z,dep].join(','));}
   pal.add(m.colors.slice(i,i+3).join(','));
  }
  assert.ok(pal.size>=7);assert.ok(m.colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1));

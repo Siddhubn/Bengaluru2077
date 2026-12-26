@@ -1133,7 +1133,10 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  function viewBuilding(id:number|null,approach?:{x:number;z:number}) {
   if(id===null){lookAtBuilding=null;return true;}
   if(city&&id===royalMeenakshiId){
-   lookAtBuilding={x:97,z:10622,distance:52,peak:20.18,yaw:-2.08,street:true};
+   // The mapped Pink Line tracks lie west of this camera (x≈50–56).
+   // Frame only the new exterior inspection from the mall-facing side;
+   // the viaduct and all riding cameras remain unchanged.
+   lookAtBuilding={x:97,z:10622,distance:33,peak:20.18,yaw:-1.95,street:true,fov:70};
    return true;
   }
   if(city&&id===gopalanArcadeId){

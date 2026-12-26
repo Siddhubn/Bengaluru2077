@@ -21,7 +21,7 @@ export function royalMeenakshiFacade(b:RideBuilding,base:number){
   if(j<0)return {positions:[],colors:[],edges:new Set<number>()};
   edges.add(j);const l=Math.hypot(d[0]-a[0],d[1]-a[1]);frames.push({a,d,dx:(d[0]-a[0])/l,dz:(d[1]-a[1])/l,lo:length,hi:length+l});length+=l;
  }
- const tones=new Map<number,T.Color>(),silver=0xc6c6bb,blue=[0x456478,0x4e6e80,0x456171,0x577784],glassPale=0xa7bfc2,frame=0x526064,navy=0x253b6c,dark=0x333b3b;
+ const tones=new Map<number,T.Color>(),silver=0xc6c6bb,blue=[0x49697b,0x4d6d7e,0x476879,0x4b6b7c],glassPale=0xa7bfc2,frame=0x526064,navy=0x253b6c,dark=0x333b3b;
  function tri(a:V,b:V,c:V,t:number){let col=tones.get(t);if(!col){col=new T.Color(t);tones.set(t,col);}positions.push(...a,...b,...c);for(let i=0;i<3;i++)colors.push(col.r,col.g,col.b);}
  const quad=(a:V,b:V,c:V,d:V,t:number)=>{tri(a,b,c,t);tri(a,c,d,t);};
  type F=typeof frames[number];
@@ -74,14 +74,25 @@ export function royalMeenakshiFacade(b:RideBuilding,base:number){
   }
  }
  // The western end tower visible adjacent to the straight southern wing:
- // shallow vertical blue glazing under a silver finned drum/cap.
+ // give the original finned silver drum its distinct curved silhouette
+ // while staying inside the evidence-backed final facet. The physical
+ // footprint remains unchanged and ground-level color remains shallow.
  panel(bandEnd,length,.04,3.20,.015,dark);
- panel(bandEnd,length,3.22,15.68,.06,silver);
- panel(bandEnd+.55,length-.50,3.55,14.72,.11,blue[1]);
- for(let s=bandEnd+.65;s<length-.5;s+=.75)panel(s,s+.037,3.55,14.72,.137,frame);
- for(let y=4.3;y<14.72;y+=1.0)panel(bandEnd+.55,length-.5,y,y+.055,.145,frame);
- panel(bandEnd,length,14.72,20.18,.25,silver);
- for(let s=bandEnd+.17;s<length;s+=.45)panel(s,s+.13,15.94,19.76,.32,0xa6aaa3);
- panel(bandEnd,length,19.82,20.18,.38,0x757c79);
+ const tower=frames[frames.length-1],width=length-bandEnd;
+ const omega=(s:number)=>Math.sin(Math.PI*(s-bandEnd)/width);
+ const q=(s:number,y:number,extra=0)=>p(tower,s,y,.10+.72*omega(s)+extra);
+ for(let j=0;j<16;j++){
+  const a=bandEnd+width*j/16,d=bandEnd+width*(j+1)/16;
+  quad(q(a,3.22),q(d,3.22),q(d,14.72),q(a,14.72),silver);
+  if(j>=2&&j<14){
+   quad(q(a,3.55,.026),q(d,3.55,.026),q(d,14.72,.026),q(a,14.72,.026),blue[1]);
+   for(let y=4.3;y<14.72;y+=1.0)quad(q(a,y,.045),q(d,y,.045),q(d,y+.055,.045),q(a,y+.055,.045),frame);
+   quad(q(a,3.55,.049),q(a+.035,3.55,.049),q(a+.035,14.72,.049),q(a,14.72,.049),frame);
+  }
+  quad(q(a,14.72),q(d,14.72),q(d,19.82),q(a,19.82),silver);
+  if(j%2===0)quad(q(a,15.94,.059),q(a+.16,15.94,.059),q(a+.16,19.76,.059),q(a,19.76,.059),0xa6aaa3);
+  quad(q(a,19.82,.095),q(d,19.82,.095),q(d,20.18,.095),q(a,20.18,.095),0x757c79);
+  quad(q(a,20.18,.095),q(d,20.18,.095),p(tower,d,20.18,.025),p(tower,a,20.18,.025),0x757c79);
+ }
  return result;
 }

@@ -192,7 +192,7 @@ jobs:
           old = '  if(id===null){lookAtBuilding=null;return true;}'
           new = old + '''
             if(city&&id===668612930){
-             lookAtBuilding={x:97,z:10622,distance:52,peak:20.18,yaw:-2.08,street:true};
+             lookAtBuilding={x:97,z:10622,distance:33,peak:20.18,yaw:-1.95,street:true,fov:70};
              return true;
             }'''
           assert s.count(old)==1
