@@ -1,3 +1,4 @@
+import {mayoHallFacade,mayoHallId,mayoHallWall} from './mayo-hall-facade';
 import {ashokNagarGateTile,stPatrickGate} from './ashok-nagar-scenery';
 import type {RideBenchmark} from './ride-benchmark';
 import {golfClubTiles,golfClubShell,golfClubScenery,addGolfClubSigns} from './golf-club-scenery';
@@ -149,7 +150,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
 
 
  type Tree=RideTree;
- type ExteriorBatch={b:number[],c:number[],styles:number[]};
+ type ExteriorBatch={b:number[],c:number[],styles:number[],mayoHall?:boolean};
  const grid=new Map<string,ExteriorBatch&{x:number,z:number,r:number[],rc:number[],m:number[],trees:Tree[],g?:T.Group}>();
  const infrastructure=addStreetInfrastructure(city?{...world,structures:[],signals:[]}:world,heightAt);scene.add(infrastructure.group);
  const life=city?streetLife(city,heightAt):undefined;if(life)scene.add(life.group);
@@ -265,9 +266,19 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const detailed=buildingRoof(rings,{...b,...dimensions,height:h});
   const eaves=y+(detailed?.eaves??h);
   const push=(p:Point,y0:number,color:T.Color,mode:number)=>{c.b.push(p[0],y0,p[1]);c.c.push(color.r,color.g,color.b);c.styles.push(mode);};
+  const mayo=city&&b.id===mayoHallId&&!b.part?mayoHallFacade(b.id,b.sourceType??'way',rings[0],y,eaves):undefined;
+  const mayoWall=mayo?.positions.length?new T.Color(mayoHallWall):undefined;
   if(eaves-floor>.035)for(const ring of rings)for(let j=0;j<ring.length;j++){
-   const a=ring[j],d=ring[(j+1)%ring.length];
-   push(a,floor,wall,partFacade);push(a,eaves,wall,partFacade);push(d,floor,wall,partFacade);push(d,floor,wall,partFacade);push(a,eaves,wall,partFacade);push(d,eaves,wall,partFacade);
+   const a=ring[j],d=ring[(j+1)%ring.length],sourced=mayoWall&&ring===rings[0]&&mayo?.edges.has(j);
+   const color=sourced?mayoWall:wall,face=sourced?0:partFacade;
+   push(a,floor,color,face);push(a,eaves,color,face);push(d,floor,color,face);push(d,floor,color,face);push(a,eaves,color,face);push(d,eaves,color,face);
+  }
+  if(mayo?.positions.length){
+   // Same buffered building chunk, same disposal and visibility lifecycle.
+   for(const v of mayo.positions)c.b.push(v);
+   for(const v of mayo.colors)c.c.push(v);
+   for(let n=0;n<mayo.positions.length/3;n++)c.styles.push(0);
+   if(batch)batch.mayoHall=true;
   }
   if(detailed){
    for(const face of detailed.faces)for(const [a,q,z] of face)push([a,z],y+q,roof,0);
@@ -839,9 +850,10 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
      heightBasis:b.basis==='tag'?'Sourced':b.basis==='levels'?'Derived':'Estimated',part:b.part,
      roofShape:b.roof,roofHeight:b.roofHeight,wallMaterial:b.material,wallColour:b.colour,rings:b.rings},c.batch);
    }
-   if(c.at===c.features.length){c.m=mesh(c.batch.b,buildings,c.batch.c,c.batch.styles);c.batch={b:[],c:[],styles:[]};scene.add(c.m);c.m.visible=d<=range;if(c.m.visible)rendered+=c.features.length;}
+   if(c.at===c.features.length){c.m=mesh(c.batch.b,buildings,c.batch.c,c.batch.styles);c.m.userData.mayoHallFacade=c.batch.mayoHall===true;c.batch={b:[],c:[],styles:[]};scene.add(c.m);c.m.visible=d<=range;if(c.m.visible)rendered+=c.features.length;}
   }
   if(benchmark&&work){benchmark.sample('buildings.meshBatch',performance.now()-meshStarted);benchmark.count('buildings.meshedFeatures',work);}
+  canvas.dataset.mayoHallFacade=String(chunks.some(({c})=>c.m?.visible&&c.m.userData.mayoHallFacade));
   if(canvas.dataset.cityBuildings!==String(rendered))canvas.dataset.cityBuildings=String(rendered);
   if(canvas.dataset.cityRoadTiles!==String(district.size))canvas.dataset.cityRoadTiles=String(district.size);
   canvas.dataset.citySpeedHumps=String([...district.keys()].reduce((n,id)=>n+speedHumpsInTile(id).length,0));
