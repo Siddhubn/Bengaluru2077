@@ -30,6 +30,20 @@ test('Narayana Nethralaya public frontage relief matches only its exact named ho
   if(y<3.2)assert.ok(dep<=.025,[x,y,z,dep].join(','));
   pal.add(m.colors.slice(i,i+3).join(','));
  }
+ // Every pair of triangles represents one planar rectangle. Visible
+ // areas must partition the elevation, without the hidden overlapping
+ // layers that flickered in the hosted oblique street-view screenshot.
+ const boxes=[];
+ for(let i=0;i<m.positions.length;i+=18){
+  const us=[],ys=[];
+  for(let j=i;j<i+18;j+=3){const [x,y,z]=m.positions.slice(j,j+3);us.push(((x-a[0])*dx+(z-a[1])*dz)/l);ys.push(y);assert.ok(Math.abs(((x-a[0])*-dz+(z-a[1])*dx)/l)<1e-7);}
+  const box=[Math.min(...us),Math.max(...us),Math.min(...ys),Math.max(...ys)];
+  assert.ok(box[1]>box[0]&&box[3]>box[2]);
+  for(const other of boxes)assert.ok(Math.min(box[1],other[1])-Math.max(box[0],other[0])<1e-7||Math.min(box[3],other[3])-Math.max(box[2],other[2])<1e-7,'projected rectangles overlap');
+  boxes.push(box);
+ }
+ const covered=boxes.reduce((sum,[u,v,y,h])=>sum+Math.max(0,v-u)*Math.max(0,Math.min(14.45,h)-y),0);
+ assert.ok(Math.abs(covered-l*14.45)<1e-6,'complete facade wall has gaps');
  assert.ok(pal.size>=7);assert.ok(m.colors.every(v=>Number.isFinite(v)&&v>=0&&v<=1));
  assert.deepEqual(narayanaNethralayaFacade({...b,rings:[[...r].reverse()]},0).positions,m.positions);
  for(const variant of [{...b,id:4440987271},{...b,id:668612930},{...b,part:true},{...b,height:11},{...b,roofShape:'gabled'},{...b,heightBasis:'Sourced'},{...b,sourceType:'relation'},{...b,rings:[r.map(([x,z])=>[x+.25,z])]}]){

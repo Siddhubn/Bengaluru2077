@@ -19,7 +19,16 @@ export function narayanaNethralayaFacade(b:RideBuilding,base:number){
  const palette=new Map<number,T.Color>(),white=narayanaNethralayaWall,silver=0xb8b9b3,light=0xe0dfd6,shade=0x969b98,dark=0x32393b,glass=[0x3e5059,0x43565d,0x47595e],brown=0x443739,maroon=0x8c4548;
  function tri(a:V,b:V,c:V,t:number){let col=palette.get(t);if(!col){col=new T.Color(t);palette.set(t,col);}positions.push(...a,...b,...c);for(let i=0;i<3;i++)colors.push(col.r,col.g,col.b);}
  const quad=(a:V,b:V,c:V,d:V,t:number)=>{tri(a,b,c,t);tri(a,c,d,t);};
- function panel(u:number,v:number,y:number,h:number,o:number,t:number){u=Math.max(0,u);v=Math.min(l,v);if(v<=u||h<=y)return;quad(p(u,y,o),p(v,y,o),p(v,h,o),p(u,h,o),t);}
+ type Panel={u:number;v:number;y:number;h:number;o:number;t:number};
+ const panels:Panel[]=[];
+ function panel(u:number,v:number,y:number,h:number,o:number,t:number){u=Math.max(0,u);v=Math.min(l,v);if(v<=u||h<=y)return;panels.push({u,v,y,h,o,t});}
+ // Compose a single visible, non-overlapping mesh in elevation space. At
+ // street-view distances the 0.06m near plane cannot reliably distinguish
+ // the former millimetre-spaced layers (especially at oblique angles).
+ // Resolve the frontmost panel before emitting triangles, rather than
+ // changing the global depth buffer, camera or building collision logic.
+ // The full backing is part of this composition, not another wall beneath it.
+ panel(0,l,0,14.45,0,white);
  // White and charcoal lower façade color follows original solid wall.
  // No physical openings: all surfaces below 3.2m stay within 25mm.
  panel(0,l,.03,3.2,.012,white);
@@ -80,5 +89,41 @@ export function narayanaNethralayaFacade(b:RideBuilding,base:number){
  sign('BILLAVA BHAVANA',centre,16.14,.17,light,.27);
  sign('EYE HOSPITAL',centre,4.45,.17,light,.20);
  sign('NARAYANA NETHRALAYA',frameL*.73,4.19,.125,maroon,.085);
+ // Stable depth order makes the nearest panel win, like the original
+ // relief, but removes all hidden projected overlaps. Sweep only the
+ // horizontal bands and their active rectangles, not a global grid.
+ const sorted=panels.sort((a,b)=>a.o-b.o).reverse();
+ const ys=[...new Set(sorted.flatMap(f=>[f.y,f.h]))].sort((a,b)=>a-b);
+ let visible:Panel[]=[];
+ for(let i=1;i<ys.length;i++){
+  const y=ys[i-1],h=ys[i];if(h-y<1e-8)continue;
+  const active=sorted.filter(f=>f.y<=y&&f.h>=h);
+  const xs=[...new Set(active.flatMap(f=>[f.u,f.v]))].sort((a,b)=>a-b);
+  let last:Panel|undefined;
+  for(let j=1;j<xs.length;j++){
+   const u=xs[j-1],v=xs[j];if(v-u<1e-8)continue;
+   const f=active.find(f=>f.u<=u&&f.v>=v);
+   if(!f){last=undefined;continue;}
+   if(last&&last.t===f.t&&Math.abs(last.v-u)<1e-8){last.v=v;continue;}
+   last={u,v,y,h,o:f.o,t:f.t};visible.push(last);
+  }
+ }
+ // Coalesce same-colour neighbours on both axes to keep the composited
+ // geometry bounded after clipping the wall, mullions and lettering.
+ const eq=(a:number,b:number)=>Math.abs(a-b)<1e-8;
+ function coalesce(panels:Panel[],horizontal:boolean){
+  const result:Panel[]=[];
+  panels.sort(horizontal?(a,b)=>a.t-b.t||a.y-b.y||a.h-b.h||a.u-b.u:(a,b)=>a.t-b.t||a.u-b.u||a.v-b.v||a.y-b.y);
+  for(const f of panels){const last=result.at(-1);
+   if(last&&last.t===f.t&&(horizontal?eq(last.y,f.y)&&eq(last.h,f.h)&&eq(last.v,f.u):eq(last.u,f.u)&&eq(last.v,f.v)&&eq(last.h,f.y))){
+    if(horizontal)last.v=f.v;else last.h=f.h;
+   }else result.push({...f});
+  }return result;
+ }
+ for(let n=0;n<4;n++){const prev=visible.length;visible=coalesce(coalesce(visible,true),false);if(visible.length===prev)break;}
+ // Render decorative colour on the shell plane, where neighbouring
+ // rectangles meet without revealing small cracks when viewed obliquely.
+ // The raised header and upper edge boxes retain the photographed silhouette.
+ for(const f of visible)if(f.v-f.u>1e-8&&f.h-f.y>1e-8)quad(p(f.u,f.y,0),p(f.v,f.y,0),p(f.v,f.h,0),p(f.u,f.h,0),f.t);
  return result;
 }

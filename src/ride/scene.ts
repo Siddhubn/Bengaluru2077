@@ -367,7 +367,11 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    const gopalanEastFront=gopalanEastWall&&ring===rings[0]&&gopalanEast?.edges.has(j);
    const bmtcHqFront=bmtcHqWall&&ring===rings[0]&&bmtcHq?.edges.has(j);
    const color=sourced?mayoWall:evaFront?evaWall:churchFront?churchWall:minskFront?minskPodiumWall:fatimaFront?fatimaWall:ttmcFront?ttmcWall:bmtcHqFront?bmtcHqWall:gopalanFront?gopalanWall:gopalanEastFront?gopalanEastWall:royalFront?royalWall:royalWestFront?royalWestWall:narayanaFront?narayanaWall:wall,face=sourced||evaFront||churchFront||minskFront||vvFront||fatimaFront||ttmcFront||bmtcHqFront||gopalanFront||gopalanEastFront||royalFront||royalWestFront||narayanaFront?0:partFacade;
-   push(a,floor,color,face);push(a,eaves,color,face);push(d,floor,color,face);push(d,floor,color,face);push(a,eaves,color,face);push(d,eaves,color,face);
+   // The hospital frontage includes its own complete, non-overlapping wall.
+   // Retain the original below-ground skirt instead of drawing a second
+   // coplanar wall behind the source-specific facade.
+   const wallTop=narayanaFront?y:eaves;
+   if(wallTop>floor){push(a,floor,color,face);push(a,wallTop,color,face);push(d,floor,color,face);push(d,floor,color,face);push(a,wallTop,color,face);push(d,wallTop,color,face);}
   }
   if(narayana?.positions.length){
    for(const v of narayana.positions)c.b.push(v);
