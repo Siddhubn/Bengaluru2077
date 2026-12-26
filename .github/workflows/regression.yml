@@ -62,8 +62,8 @@ jobs:
       - run: python -m playwright install --with-deps ${{ matrix.browser }}
       - run: python scripts/smoke-browser.py --browser ${{ matrix.browser }}
         env:
-          AREA_CAPTURE_COMPARE: ${{ (github.head_ref == 'area/sadashivanagar-461539035' || github.head_ref == 'area/ashok-nagar-429921853' || github.head_ref == 'area/shanthala-nagar-459815995' || github.head_ref == 'area/sampangirama-nagar-428464052') && matrix.browser == 'chromium' && '1' || '0' }}
-          AREA_CAPTURE_SCOPE: ${{ github.head_ref == 'area/sampangirama-nagar-428464052' && 'sampangirama-nagar-woodland' || github.head_ref == 'area/shanthala-nagar-459815995' && 'shanthala-nagar-st-marks-cathedral' || github.head_ref == 'area/ashok-nagar-429921853' && 'ashok-nagar-garuda' || 'sadashivanagar' }}
+          AREA_CAPTURE_COMPARE: ${{ (github.head_ref == 'area/sadashivanagar-461539035' || github.head_ref == 'area/ashok-nagar-429921853' || github.head_ref == 'area/shanthala-nagar-459815995' || github.head_ref == 'area/sampangirama-nagar-428464052' || github.head_ref == 'area/vasanth-nagar-461755226') && matrix.browser == 'chromium' && '1' || '0' }}
+          AREA_CAPTURE_SCOPE: ${{ github.head_ref == 'area/vasanth-nagar-461755226' && 'vasanth-nagar-prestige-minsk-square' || github.head_ref == 'area/sampangirama-nagar-428464052' && 'sampangirama-nagar-woodland' || github.head_ref == 'area/shanthala-nagar-459815995' && 'shanthala-nagar-st-marks-cathedral' || github.head_ref == 'area/ashok-nagar-429921853' && 'ashok-nagar-garuda' || 'sadashivanagar' }}
       - name: Capture unchanged base skywalk for comparison
         if: matrix.browser == 'chromium' && github.event_name == 'pull_request' && github.head_ref == 'area/sadashivanagar-461539035'
         env:
@@ -122,8 +122,33 @@ jobs:
           git restore --source="$BASE_COMMIT" -- src/ride/scene.ts
           npm run build
           AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=sampangirama-nagar-woodland AREA_CUBBON_WOODLAND_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case cubbon-woodland
+      - name: Capture unchanged base Prestige Minsk Square for comparison
+        if: matrix.browser == 'chromium' && github.event_name == 'pull_request' && github.head_ref == 'area/vasanth-nagar-461755226'
+        env:
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin "$BASE_COMMIT"
+          trap 'git restore --source=HEAD -- src/ride/scene.ts' EXIT
+          git restore --source="$BASE_COMMIT" -- src/ride/scene.ts
+          # Same inspection camera, original generic source volumes.
+          python - <<'PY'
+          from pathlib import Path
+          p = Path('src/ride/scene.ts')
+          s = p.read_text()
+          old = '  if(city&&id===52059624){'
+          new = '''  if(city&&id===1113115280){
+             lookAtBuilding={x:177,z:-1166,distance:120,peak:59,yaw:.52,street:true};
+             return true;
+            }
+          ''' + old
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          PY
+          npm run build
+          AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=vasanth-nagar-prestige-minsk-square AREA_PRESTIGE_MINSK_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case prestige-minsk
       - name: Upload area comparison screenshots
-        if: matrix.browser == 'chromium' && (github.head_ref == 'area/sadashivanagar-461539035' || github.head_ref == 'area/ashok-nagar-429921853' || github.head_ref == 'area/shanthala-nagar-459815995' || github.head_ref == 'area/sampangirama-nagar-428464052') && always()
+        if: matrix.browser == 'chromium' && (github.head_ref == 'area/sadashivanagar-461539035' || github.head_ref == 'area/ashok-nagar-429921853' || github.head_ref == 'area/shanthala-nagar-459815995' || github.head_ref == 'area/sampangirama-nagar-428464052' || github.head_ref == 'area/vasanth-nagar-461755226') && always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: area-ride-evidence
