@@ -1338,10 +1338,14 @@ def test_parsec_jayanagar(browser,base,code,require_3d):
         assert abs(start_pose['x']+1640)<2 and abs(start_pose['z']-4928)<2 and abs(start_pose['heading']+1.55257)<.05,start_pose
         scope='jayanagar-7th-block-parsec'
         capture=browser.browser_type.name=='chromium' and os.getenv('AREA_CAPTURE_COMPARE')=='1' and os.getenv('AREA_CAPTURE_SCOPE')==scope and os.getenv('RUNNER_TEMP')
-        if capture:
-            evidence=Path(os.environ['RUNNER_TEMP'])/'area-evidence'
-            evidence.mkdir(exist_ok=True)
-            tag='before' if baseline else 'after'
+        # Always exercise real moving road pixels on Chromium, including
+        # the normal main gate. Artifacts are only written for scoped PRs.
+        visual=browser.browser_type.name=='chromium'
+        road_baseline=os.getenv('AREA_ROAD_RENDER_BASELINE')=='1'
+        if visual:
+            evidence=Path(os.environ['RUNNER_TEMP'])/'area-evidence' if capture else None
+            if evidence: evidence.mkdir(exist_ok=True)
+            tag='before' if baseline or road_baseline else 'after'
             # Use the existing user-selectable Day environment and a wider
             # desktop viewport so the HUD does not cover the entrance elevation.
             # The exact same settings apply to the base and PR; no camera
@@ -1355,7 +1359,7 @@ def test_parsec_jayanagar(browser,base,code,require_3d):
             expect(banner).to_be_visible()
             assert all(abs(pose()[k]-start_pose[k])<=v for k,v in [('x',.03),('z',.03),('heading',.001),('height',.05)])
             page.wait_for_timeout(1200)
-            page.screenshot(path=str(evidence/f'{scope}-{tag}-inspection.png'),animations='disabled')
+            if evidence: page.screenshot(path=str(evidence/f'{scope}-{tag}-inspection.png'),animations='disabled')
         page.get_by_role('button',name='Back to the ride').click()
         expect(ride).to_have_attribute('data-return-phase','idle',timeout=TIMEOUT)
         expect(ride).to_have_attribute('data-paused','false')
@@ -1369,34 +1373,35 @@ def test_parsec_jayanagar(browser,base,code,require_3d):
             expect(view).to_be_visible()
             expect(view.locator('..').get_by_text('Photo-referenced exterior',exact=True)).to_be_visible()
             page.get_by_role('button',name='Close street details').click()
-        if capture:
+        if visual:
             page.get_by_role('button',name='Setup').click()
             page.get_by_label('Street life').select_option('Off')
             page.get_by_role('button',name='Close setup').click()
             nudge=page.get_by_role('button',name='Not now',exact=True)
             if nudge.is_visible():
                 nudge.click()
-            page.screenshot(path=str(evidence/f'{scope}-{tag}-start.png'),animations='disabled')
             # Observe multiple moving frames and a settled camera on the
             # same mapped corridor. A previous paired capture showed a
             # momentary asphalt gap despite valid road contact (#1554).
             # Record actual positions around each screenshot; do not inject
             # poses or skip the moving screenshot that exposed the gap.
             frames={}
+            images={}
             def capture_frame(label):
                 before=pose()
-                page.screenshot(path=str(evidence/f'{scope}-{tag}-{label}.png'),animations='disabled')
+                images[label]=page.screenshot(path=str(evidence/f'{scope}-{tag}-{label}.png') if evidence else None,animations='disabled')
                 after=pose()
                 assert all(p['surface']=='road' and p['crashed']=='false' for p in [before,after]),(before,after)
                 frames[label]={'before':before,'after':after}
-                (evidence/f'{scope}-{tag}-poses.json').write_text(json.dumps({'start':start_pose,'returned':returned,'approach':frames.get('approach',{}).get('before'),'frames':frames},indent=2))
+                if evidence: (evidence/f'{scope}-{tag}-poses.json').write_text(json.dumps({'start':start_pose,'returned':returned,'approach':frames.get('approach',{}).get('before'),'frames':frames},indent=2))
+            capture_frame('start')
             canvas.focus();page.keyboard.down('w')
             try:
                 page.wait_for_function("x=>Number(document.querySelector('.ride-canvas')?.dataset.riderX)<x-13",arg=returned['x'],timeout=60_000)
                 capture_frame('mid-approach')
                 page.wait_for_function("x=>Number(document.querySelector('.ride-canvas')?.dataset.riderX)<x-25",arg=returned['x'],timeout=60_000)
             except BrowserTimeout:
-                page.screenshot(path=str(evidence/f'{scope}-{tag}-blocked.png'),animations='disabled')
+                if evidence: page.screenshot(path=str(evidence/f'{scope}-{tag}-blocked.png'),animations='disabled')
                 raise
             finally:
                 page.keyboard.up('w')
@@ -1411,7 +1416,33 @@ def test_parsec_jayanagar(browser,base,code,require_3d):
             expect(ride).to_have_attribute('data-paused','true')
             page.wait_for_timeout(800)
             capture_frame('settled-approach')
-            (evidence/f'{scope}-{tag}-poses.json').write_text(json.dumps({'start':start_pose,'returned':returned,'approach':end,'frames':frames},indent=2))
+            # No Pillow or colour inference from the canvas state: decode
+            # the actual screenshots after the ride and sample a road patch
+            # below the motorcycle, plus nearby visible green verge. The
+            # controlled Day fixture has clear green-channel separation.
+            contrasts={}
+            decode_page=browser.new_page()
+            try:
+              for label,png in images.items():
+                contrast=decode_page.evaluate("""async encoded => {
+                  const im=new Image();im.src='data:image/png;base64,'+encoded;await im.decode();
+                  const c=document.createElement('canvas');c.width=im.width;c.height=im.height;const ctx=c.getContext('2d');ctx.drawImage(im,0,0);
+                  const med=(xs,ys)=>{const v=xs.flatMap(x=>ys.map(y=>ctx.getImageData(Math.floor(x*c.width),Math.floor(y*c.height),1,1).data[1])).sort((a,b)=>a-b);return v[Math.floor(v.length/2)];};
+                  return med([.16,.18,.20],[.68,.72,.76])-med([.44,.46,.48,.52,.54,.56],[.80,.83,.86]);
+                }""",base64.b64encode(png).decode('ascii'))
+                contrasts[label]=contrast
+            finally:
+                decode_page.close()
+            print('PARSEC road pixel contrasts (verge minus asphalt):',contrasts,flush=True)
+            if evidence: (evidence/f'{scope}-{tag}-poses.json').write_text(json.dumps({'start':start_pose,'returned':returned,'approach':end,'frames':frames,'roadPixelContrasts':contrasts},indent=2))
+            # The original regression was reproduced on an unchanged base.
+            # Daylight sample contrast was ~50–60 for asphalt vs 0–2
+            # when grass covered the road. Check every moving/paused frame.
+            assert contrasts['start']>=25,contrasts
+            if road_baseline:
+                assert any(v<25 for k,v in contrasts.items() if k!='start'),('Original gap not reproduced in this run',contrasts)
+            else:
+                assert all(v>=25 for v in contrasts.values()),('Road visually disappears despite contact',contrasts)
         print('PARSEC Jayanagar: '+('baseline inspection and ride captured' if baseline else 'source-matched exterior rendered; returned to unchanged public 32nd Cross Road pose'),flush=True)
     finally:
         f.close()

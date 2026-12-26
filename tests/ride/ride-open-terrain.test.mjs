@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync as read} from 'node:fs';
-import {OPEN_GROUND_Y,obstacleIndex} from '../../src/ride/open-terrain.ts';
+import {OPEN_GROUND_Y,obstacleIndex,groundPlaneLayout,CITY_GROUND_GRID_STEP} from '../../src/ride/open-terrain.ts';
 import {createCityStream} from '../../src/ride/city-stream.ts';
 import {GET as road} from '../../src/app/api/ride-city/route.ts';
 import {GET as detail} from '../../src/app/api/ride-street-detail/route.ts';
@@ -9,6 +9,18 @@ import {GET as buildings} from '../../src/app/api/buildings/route.ts';
 import {createMotorcycle} from '../../src/ride/physics.ts';
 
 const mask=read('public/ride/open-water.json','utf8');
+test('city ground mesh bounds and datum stay exact with bounded terrain tessellation (#1554)',()=>{
+ const {bounds}=JSON.parse(read('data/ride-city/manifest.json'));
+ const [minX,minZ,maxX,maxZ]=bounds,g=groundPlaneLayout(bounds,true);
+ assert.equal(OPEN_GROUND_Y,-.12);
+ assert.equal(CITY_GROUND_GRID_STEP,2400);
+ assert.equal(g.width,maxX-minX+360);assert.equal(g.depth,maxZ-minZ+360);
+ assert.equal(g.centerX,(minX+maxX)/2);assert.equal(g.centerZ,(minZ+maxZ)/2);
+ assert.ok(g.width/g.segmentsX<=CITY_GROUND_GRID_STEP&&g.depth/g.segmentsZ<=CITY_GROUND_GRID_STEP);
+ assert.ok(g.segmentsX*g.segmentsZ*2<=512,'bounded increase for the pinned whole-city plane');
+ const legacy=groundPlaneLayout([-300,-500,600,700],false);
+ assert.deepEqual(legacy,{width:1260,depth:1560,centerX:150,centerZ:100,segmentsX:42,segmentsZ:52});
+});
 test('building collision respects footprint holes, raised parts and grade',()=>{
  const square=(a,b)=>[[a,a],[b,a],[b,b],[a,b]];
  const inside=obstacleIndex([{id:1,rings:[square(0,15),square(6,9)],h:12},{id:2,rings:[square(18,22)],base:3,h:12}]);
