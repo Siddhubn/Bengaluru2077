@@ -584,6 +584,9 @@ cityLandmarks.push({id:'shanti-nagar-ttmc-b-block',name:'Shanti Nagar · TTMC bu
 // Existing public KH Road carriageway alongside the BMTC complex.
 cityLandmarks.push({id:'shanti-nagar-bmtc-head-office',name:'Shanti Nagar · BMTC head office approach',nameKn:'ಶಾಂತಿ ನಗರ · ಬಿಎಂಟಿಸಿ ಕೇಂದ್ರ ಕಚೇರಿ',
  x:-327.2,z:1900,heading:.346,nodeId:0,wayId:553447543,road:'Kengal Hanumanthaiah Road',clearRun:25});
+// Public westbound Mysore Road, outside the mall's private forecourt.
+cityLandmarks.push({id:'rajarajeshwari-nagar-gopalan-arcade',name:'Rajarajeshwari Nagar · Gopalan Arcade Mall approach',nameKn:'ರಾಜರಾಜೇಶ್ವರಿ ನಗರ · ಗೋಪಾಲನ್ ಆರ್ಕೇಡ್',
+ x:-8294,z:3924.66,heading:-1.592,nodeId:0,wayId:1148717632,road:'Mysore Road',clearRun:25});
 // Existing at-grade streets in Guttahalli and the adjoining orchard locality.
 cityLandmarks.push(
  {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',
