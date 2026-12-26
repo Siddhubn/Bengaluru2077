@@ -1300,6 +1300,99 @@ def test_narayana_nethralaya(browser,base,code,require_3d):
     finally:
         f.close()
 
+def test_parsec_jayanagar(browser,base,code,require_3d):
+    # A supported building-view deep link observes the architecture while
+    # the rider remains on mapped public 32nd Cross Road, not the museum courtyard.
+    f=Fixture(browser,base,code)
+    try:
+        start='jayanagar-7th-block-parsec'
+        f.enter('/play?start='+start+'&building=347487863')
+        page=f.page
+        page.wait_for_function("""() => {
+          const b=document.querySelector('button[aria-label="Find a place"]');
+          return (b && !b.disabled) || Array.from(document.querySelectorAll('.ride-overlay h2')).some(e=>e.textContent.includes('WebGL 2 is unavailable'));
+        }""",timeout=TIMEOUT)
+        if not page.get_by_role('button',name='Find a place').is_enabled():
+            assert not require_3d,'Required WebGL ride did not initialize'
+            assert page.get_by_text('WebGL 2 is unavailable.',exact=False).is_visible()
+            print('PARSEC Jayanagar: explicit WebGL fallback',flush=True)
+            return
+        expect(page.get_by_label('Start',exact=True)).to_have_value(start)
+        notice=page.get_by_test_id('ride-link-notice')
+        if notice.count():
+            print('PARSEC Jayanagar link diagnostic:',notice.inner_text(),flush=True)
+        expect(notice).to_have_count(0)
+        banner=page.get_by_role('region',name='Building view')
+        expect(banner.get_by_role('heading',name="PARSEC · Jayanagar")).to_be_visible()
+        canvas=page.locator('.ride-canvas')
+        ride=page.locator('.ride')
+        def pose():
+            return canvas.evaluate("el=>({x:Number(el.dataset.riderX),z:Number(el.dataset.riderZ),heading:Number(el.dataset.riderHeading),height:Number(el.dataset.riderHeight),surface:el.dataset.rideSurface,crashed:el.dataset.crashed})")
+        page.wait_for_function("()=>Number.isFinite(Number(document.querySelector('.ride-canvas')?.dataset.riderZ))&&Number(document.querySelector('.ride-canvas')?.dataset.cityBuildings)>0",timeout=TIMEOUT)
+        baseline=os.getenv('AREA_PARSEC_JAYANAGAR_BASELINE')=='1'
+        if baseline:
+            assert canvas.get_attribute('data-parsec-jayanagar') is None
+        else:
+            expect(canvas).to_have_attribute('data-parsec-jayanagar','true',timeout=TIMEOUT)
+        start_pose=pose()
+        assert abs(start_pose['x']+1640)<2 and abs(start_pose['z']-4928)<2 and abs(start_pose['heading']+1.55257)<.05,start_pose
+        scope='jayanagar-7th-block-parsec'
+        capture=browser.browser_type.name=='chromium' and os.getenv('AREA_CAPTURE_COMPARE')=='1' and os.getenv('AREA_CAPTURE_SCOPE')==scope and os.getenv('RUNNER_TEMP')
+        if capture:
+            evidence=Path(os.environ['RUNNER_TEMP'])/'area-evidence'
+            evidence.mkdir(exist_ok=True)
+            tag='before' if baseline else 'after'
+            # Use the existing user-selectable Day environment and a wider
+            # desktop viewport so the HUD does not cover the entrance elevation.
+            # The exact same settings apply to the base and PR; no camera
+            # injection, clock mocking or force-position.
+            page.set_viewport_size({'width': 1600, 'height': 850})
+            page.get_by_role('button',name='Setup').click()
+            environment=page.get_by_label('Environment')
+            environment.select_option('Day')
+            expect(environment).to_have_value('Day')
+            page.get_by_role('button',name='Close setup').click()
+            expect(banner).to_be_visible()
+            assert all(abs(pose()[k]-start_pose[k])<=v for k,v in [('x',.03),('z',.03),('heading',.001),('height',.05)])
+            page.wait_for_timeout(1200)
+            page.screenshot(path=str(evidence/f'{scope}-{tag}-inspection.png'),animations='disabled')
+        page.get_by_role('button',name='Back to the ride').click()
+        expect(ride).to_have_attribute('data-return-phase','idle',timeout=TIMEOUT)
+        expect(ride).to_have_attribute('data-paused','false')
+        page.wait_for_timeout(400)
+        returned=pose()
+        assert all(abs(returned[k]-start_pose[k])<=v for k,v in [('x',.03),('z',.03),('heading',.001),('height',.05)]),(start_pose,returned)
+        assert returned['surface']=='road' and returned['crashed']=='false',returned
+        if not baseline:
+            page.get_by_role('button',name='Street details',exact=True).click()
+            view=page.get_by_role('button',name="View PARSEC · Jayanagar in the ride")
+            expect(view).to_be_visible()
+            expect(view.locator('..').get_by_text('Photo-referenced exterior',exact=True)).to_be_visible()
+            page.get_by_role('button',name='Close street details').click()
+        if capture:
+            page.get_by_role('button',name='Setup').click()
+            page.get_by_label('Street life').select_option('Off')
+            page.get_by_role('button',name='Close setup').click()
+            nudge=page.get_by_role('button',name='Not now',exact=True)
+            if nudge.is_visible():
+                nudge.click()
+            page.screenshot(path=str(evidence/f'{scope}-{tag}-start.png'),animations='disabled')
+            canvas.focus();page.keyboard.down('w')
+            try:
+                page.wait_for_function("x=>Number(document.querySelector('.ride-canvas')?.dataset.riderX)<x-25",arg=returned['x'],timeout=60_000)
+            except BrowserTimeout:
+                page.screenshot(path=str(evidence/f'{scope}-{tag}-blocked.png'),animations='disabled')
+                raise
+            finally:
+                page.keyboard.up('w')
+            end=pose()
+            assert end['x']<returned['x']-25 and abs(end['z']-returned['z'])<3 and end['surface']=='road' and end['crashed']=='false',end
+            page.screenshot(path=str(evidence/f'{scope}-{tag}-approach.png'),animations='disabled')
+            (evidence/f'{scope}-{tag}-poses.json').write_text(json.dumps({'start':start_pose,'returned':returned,'approach':end},indent=2))
+        print('PARSEC Jayanagar: '+('baseline inspection and ride captured' if baseline else 'source-matched exterior rendered; returned to unchanged public 32nd Cross Road pose'),flush=True)
+    finally:
+        f.close()
+
 def test_royal_meenakshi_west(browser,base,code,require_3d):
     # A supported building-view deep link observes the architecture while
     # the rider remains on mapped public Bannerghatta Road, not the private mall forecourt.
@@ -3712,7 +3805,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['access-keyboard','home','city','central','west','sadashivanagar-skywalk','ashok-nagar-gate','mayo-hall','eva-mall','st-patrick-church','garuda-mall','marksquare','marksquare-north','umiya-landmark','st-marks-cathedral','prestige-minsk','fatima-block','gopalan-arcade','gopalan-arcade-east','royal-meenakshi','royal-meenakshi-west','narayana-nethralaya','shantinagar-ttmc','shantinagar-bmtc-hq','childrens-library','cubbon-woodland','national-flag-park','ride-deep-links','ride-return','weather','bmtc','ride-horn','cockpit-focus','ride-modal','ride-modal-mobile','reminder-capacity','atlas','film','film-readiness','atlas-manifest','atlas-discover','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-deadline','buildings-context'],
+    parser.add_argument('--case', choices=['access-keyboard','home','city','central','west','sadashivanagar-skywalk','ashok-nagar-gate','mayo-hall','eva-mall','st-patrick-church','garuda-mall','marksquare','marksquare-north','umiya-landmark','st-marks-cathedral','prestige-minsk','fatima-block','gopalan-arcade','gopalan-arcade-east','royal-meenakshi','royal-meenakshi-west','narayana-nethralaya','parsec-jayanagar','shantinagar-ttmc','shantinagar-bmtc-hq','childrens-library','cubbon-woodland','national-flag-park','ride-deep-links','ride-return','weather','bmtc','ride-horn','cockpit-focus','ride-modal','ride-modal-mobile','reminder-capacity','atlas','film','film-readiness','atlas-manifest','atlas-discover','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-deadline','buildings-context'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -3745,6 +3838,7 @@ def main():
             'royal-meenakshi': lambda b,u,c:test_royal_meenakshi(b,u,c,require_3d),
             'royal-meenakshi-west': lambda b,u,c:test_royal_meenakshi_west(b,u,c,require_3d),
             'narayana-nethralaya': lambda b,u,c:test_narayana_nethralaya(b,u,c,require_3d),
+            'parsec-jayanagar': lambda b,u,c:test_parsec_jayanagar(b,u,c,require_3d),
             'shantinagar-ttmc': lambda b,u,c:test_shantinagar_ttmc(b,u,c,require_3d),
             'shantinagar-bmtc-hq': lambda b,u,c:test_shantinagar_bmtc_hq(b,u,c,require_3d),
             'childrens-library': lambda b,u,c:test_childrens_library(b,u,c,require_3d),
