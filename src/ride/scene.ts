@@ -1,3 +1,4 @@
+import {ashokNagarGateTile,stPatrickGate} from './ashok-nagar-scenery';
 import type {RideBenchmark} from './ride-benchmark';
 import {golfClubTiles,golfClubShell,golfClubScenery,addGolfClubSigns} from './golf-club-scenery';
 import {windsorShell,windsorTrees,windsorScenery,windsorDetailTile,addWindsorBridgeSigns} from './windsor-scenery';
@@ -686,6 +687,11 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    addCivicExteriorSigns(group,local.signs);
    group.userData.kodigehalli={platforms:local.platforms,boards:local.signs.length/2,islands:local.islands,crossings:local.crossings,trees:local.trees.length};
   }
+  if(t.id===stPatrickGate.tile){
+   const local=ashokNagarGateTile(t.id,heightAt,(x,z)=>!t.index.isDrivable(x,z,-.25)&&!t.form.isJunction(x,z)&&!city?.waterAt(x,z)&&!city?.openTrenchAt(x,z));
+   if(local.positions.length)group.add(mesh(local.positions,concreteMaterial,local.colors));
+   group.userData.stPatrickGate=local.gates;
+  }
   if(palaceGroundTiles[t.id]||t.id==='-1_-5'){
    const local=palaceGroundTile(t.id,heightAt,(x,z)=>!t.index.isDrivable(x,z,-.3)&&!t.form.isJunction(x,z)&&!city?.waterAt(x,z));
    addTrees(group,local.trees);
@@ -774,6 +780,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    if(d.group.visible){crossings+=d.counts.zebra??0;footpaths+=d.counts.footpath??0;for(const key of ['kerb','jersey_barrier','guard_rail','bollard','median'])barriers+=d.counts[key]??0;}
   }
   canvas.dataset.cityCrossings=String(crossings);canvas.dataset.cityFootpaths=String(footpaths);canvas.dataset.cityDividers=String(barriers+[...district.values()].reduce((n,d)=>n+d.tile.form.medians.length,0));
+  const patrick=district.get(stPatrickGate.tile)?.group;
+  canvas.dataset.stPatrickGate=String(patrick?.visible?patrick.userData.stPatrickGate??0:0);
   const palace=[...district.values()].filter(d=>d.group.visible&&d.group.userData.palaceGrounds).map(d=>d.group.userData.palaceGrounds);
   canvas.dataset.palaceExterior=String(palace.reduce((n,d)=>n+d.palace,0));
   canvas.dataset.palaceGroundTrees=String(palace.reduce((n,d)=>n+d.trees,0));
