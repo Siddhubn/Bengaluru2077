@@ -1,3 +1,4 @@
+import {evaMallRenderHeight,evaMallFacade,evaMallFrontWall,evaMallId} from './eva-mall-facade';
 import {mayoHallFacade,mayoHallId,mayoHallWall} from './mayo-hall-facade';
 import {ashokNagarGateTile,stPatrickGate} from './ashok-nagar-scenery';
 import type {RideBenchmark} from './ride-benchmark';
@@ -150,7 +151,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
 
 
  type Tree=RideTree;
- type ExteriorBatch={b:number[],c:number[],styles:number[],mayoHall?:boolean};
+ type ExteriorBatch={b:number[],c:number[],styles:number[],mayoHall?:boolean,evaMall?:boolean};
  const grid=new Map<string,ExteriorBatch&{x:number,z:number,r:number[],rc:number[],m:number[],trees:Tree[],g?:T.Group}>();
  const infrastructure=addStreetInfrastructure(city?{...world,structures:[],signals:[]}:world,heightAt);scene.add(infrastructure.group);
  const life=city?streetLife(city,heightAt):undefined;if(life)scene.add(life.group);
@@ -179,6 +180,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   return [(b.sourceType??'way')+':'+b.id,center] as const;
  }));
  const size=Math.max(160,world.tileSize??200);
+ let evaMallBaseCell:ReturnType<typeof cell>|undefined;
  function cell(x:number,z:number){
   const i=Math.floor(x/size),j=Math.floor(z/size),key=i+':'+j;
   let c=grid.get(key);if(!c){c={x:(i+.5)*size,z:(j+.5)*size,r:[],rc:[],m:[],b:[],c:[],styles:[],trees:[]};grid.set(key,c);}return c;
@@ -250,7 +252,9 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   if(!rings.length || (b.kind==='train_station' && coversSurfaceStreet(rings,world.roads)))return;
   const ctr=rings[0].reduce((p,q)=>[p[0]+q[0]/rings[0].length,p[1]+q[1]/rings[0].length],[0,0]);
   const origin=b.part&&b.parentId!==undefined?sourceAnchor.get((b.parentType??'way')+':'+b.parentId):undefined;
-  const dimensions=b.id===gpoId||b.parentId===gpoId?gpoRenderHeights(b):libraryExteriorDimensions(b);
+  const normalDimensions=b.id===gpoId||b.parentId===gpoId?gpoRenderHeights(b):libraryExteriorDimensions(b);
+  const evaHeight=city&&b.id===evaMallId&&!b.part?evaMallRenderHeight(b.id,b.sourceType??'way',rings[0],b.height,b.heightBasis):undefined;
+  const dimensions=evaHeight===undefined?normalDimensions:{...normalDimensions,height:evaHeight};
   const c=batch??cell(...(origin??[ctr[0],ctr[1]])), y=heightAt(ctr[0],ctr[1]), h=Math.max(.5,Math.min(dimensions.height,350));
   const floor=y+Math.max(b.part?0:-1,Math.min(dimensions.minHeight??(b.part?0:-1),h-.12));
   const {wall,roof,style}=facade(b);
@@ -268,9 +272,12 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const push=(p:Point,y0:number,color:T.Color,mode:number)=>{c.b.push(p[0],y0,p[1]);c.c.push(color.r,color.g,color.b);c.styles.push(mode);};
   const mayo=city&&b.id===mayoHallId&&!b.part?mayoHallFacade(b.id,b.sourceType??'way',rings[0],y,eaves):undefined;
   const mayoWall=mayo?.positions.length?new T.Color(mayoHallWall):undefined;
+  const eva=evaHeight===undefined?undefined:evaMallFacade(rings[0],y,evaHeight);
+  const evaWall=eva?.positions.length?new T.Color(evaMallFrontWall):undefined;
   if(eaves-floor>.035)for(const ring of rings)for(let j=0;j<ring.length;j++){
    const a=ring[j],d=ring[(j+1)%ring.length],sourced=mayoWall&&ring===rings[0]&&mayo?.edges.has(j);
-   const color=sourced?mayoWall:wall,face=sourced?0:partFacade;
+   const evaFront=evaWall&&ring===rings[0]&&eva?.edge===j;
+   const color=sourced?mayoWall:evaFront?evaWall:wall,face=sourced||evaFront?0:partFacade;
    push(a,floor,color,face);push(a,eaves,color,face);push(d,floor,color,face);push(d,floor,color,face);push(a,eaves,color,face);push(d,eaves,color,face);
   }
   if(mayo?.positions.length){
@@ -279,6 +286,12 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    for(const v of mayo.colors)c.c.push(v);
    for(let n=0;n<mayo.positions.length/3;n++)c.styles.push(0);
    if(batch)batch.mayoHall=true;
+  }
+  if(eva?.positions.length){
+   for(const v of eva.positions)c.b.push(v);
+   for(const v of eva.colors)c.c.push(v);
+   for(let n=0;n<eva.positions.length/3;n++)c.styles.push(0);
+   if(batch)batch.evaMall=true;else evaMallBaseCell=cell(...(origin??[ctr[0],ctr[1]]));
   }
   if(detailed){
    for(const face of detailed.faces)for(const [a,q,z] of face)push([a,z],y+q,roof,0);
@@ -850,10 +863,11 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
      heightBasis:b.basis==='tag'?'Sourced':b.basis==='levels'?'Derived':'Estimated',part:b.part,
      roofShape:b.roof,roofHeight:b.roofHeight,wallMaterial:b.material,wallColour:b.colour,rings:b.rings},c.batch);
    }
-   if(c.at===c.features.length){c.m=mesh(c.batch.b,buildings,c.batch.c,c.batch.styles);c.m.userData.mayoHallFacade=c.batch.mayoHall===true;c.batch={b:[],c:[],styles:[]};scene.add(c.m);c.m.visible=d<=range;if(c.m.visible)rendered+=c.features.length;}
+   if(c.at===c.features.length){c.m=mesh(c.batch.b,buildings,c.batch.c,c.batch.styles);c.m.userData.mayoHallFacade=c.batch.mayoHall===true;c.m.userData.evaMallFacade=c.batch.evaMall===true;c.batch={b:[],c:[],styles:[]};scene.add(c.m);c.m.visible=d<=range;if(c.m.visible)rendered+=c.features.length;}
   }
   if(benchmark&&work){benchmark.sample('buildings.meshBatch',performance.now()-meshStarted);benchmark.count('buildings.meshedFeatures',work);}
   canvas.dataset.mayoHallFacade=String(chunks.some(({c})=>c.m?.visible&&c.m.userData.mayoHallFacade));
+  canvas.dataset.evaMallFacade=String(!!evaMallBaseCell?.g?.visible||chunks.some(({c})=>c.m?.visible&&c.m.userData.evaMallFacade));
   if(canvas.dataset.cityBuildings!==String(rendered))canvas.dataset.cityBuildings=String(rendered);
   if(canvas.dataset.cityRoadTiles!==String(district.size))canvas.dataset.cityRoadTiles=String(district.size);
   canvas.dataset.citySpeedHumps=String([...district.keys()].reduce((n,id)=>n+speedHumpsInTile(id).length,0));
