@@ -63,7 +63,7 @@ jobs:
       - run: python scripts/smoke-browser.py --browser ${{ matrix.browser }}
         env:
           AREA_CAPTURE_COMPARE: ${{ (github.head_ref == 'area/sadashivanagar-461539035' || github.head_ref == 'area/ashok-nagar-429921853' || github.head_ref == 'area/shanthala-nagar-459815995' || github.head_ref == 'area/sampangirama-nagar-428464052') && matrix.browser == 'chromium' && '1' || '0' }}
-          AREA_CAPTURE_SCOPE: ${{ github.head_ref == 'area/sampangirama-nagar-428464052' && 'sampangirama-nagar-childrens-library' || github.head_ref == 'area/shanthala-nagar-459815995' && 'shanthala-nagar-st-marks-cathedral' || github.head_ref == 'area/ashok-nagar-429921853' && 'ashok-nagar-garuda' || 'sadashivanagar' }}
+          AREA_CAPTURE_SCOPE: ${{ github.head_ref == 'area/sampangirama-nagar-428464052' && 'sampangirama-nagar-woodland' || github.head_ref == 'area/shanthala-nagar-459815995' && 'shanthala-nagar-st-marks-cathedral' || github.head_ref == 'area/ashok-nagar-429921853' && 'ashok-nagar-garuda' || 'sadashivanagar' }}
       - name: Capture unchanged base skywalk for comparison
         if: matrix.browser == 'chromium' && github.event_name == 'pull_request' && github.head_ref == 'area/sadashivanagar-461539035'
         env:
@@ -111,7 +111,7 @@ jobs:
           PY
           npm run build
           AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=shanthala-nagar-st-marks-cathedral AREA_ST_MARKS_CATHEDRAL_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case st-marks-cathedral
-      - name: Capture unchanged base Children's Library for comparison
+      - name: Capture unchanged base Cubbon Park woodland for comparison
         if: matrix.browser == 'chromium' && github.event_name == 'pull_request' && github.head_ref == 'area/sampangirama-nagar-428464052'
         env:
           BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
@@ -120,23 +120,8 @@ jobs:
           git fetch --depth=1 origin "$BASE_COMMIT"
           trap 'git restore --source=HEAD -- src/ride/scene.ts' EXIT
           git restore --source="$BASE_COMMIT" -- src/ride/scene.ts
-          # Use exactly the new inspection camera on both renderings while
-          # retaining base scenery and source physics.
-          python - <<'PY'
-          from pathlib import Path
-          p = Path('src/ride/scene.ts')
-          s = p.read_text()
-          old = '  if(hasLandmarkFacade(id)){'
-          new = '''  if(city&&id===52059624){
-             lookAtBuilding={x:hiX-.6,z,distance:13.8,peak,yaw:Math.PI/2,street:true};
-             return true;
-            }
-          ''' + old
-          assert s.count(old)==1
-          p.write_text(s.replace(old,new))
-          PY
           npm run build
-          AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=sampangirama-nagar-childrens-library AREA_CHILDRENS_LIBRARY_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case childrens-library
+          AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=sampangirama-nagar-woodland AREA_CUBBON_WOODLAND_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case cubbon-woodland
       - name: Upload area comparison screenshots
         if: matrix.browser == 'chromium' && (github.head_ref == 'area/sadashivanagar-461539035' || github.head_ref == 'area/ashok-nagar-429921853' || github.head_ref == 'area/shanthala-nagar-459815995' || github.head_ref == 'area/sampangirama-nagar-428464052') && always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
