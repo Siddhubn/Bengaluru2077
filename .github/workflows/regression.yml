@@ -63,7 +63,7 @@ jobs:
       - run: python scripts/smoke-browser.py --browser ${{ matrix.browser }}
         env:
           AREA_CAPTURE_COMPARE: ${{ (github.head_ref == 'area/sadashivanagar-461539035' || github.head_ref == 'area/ashok-nagar-429921853' || github.head_ref == 'area/shanthala-nagar-459815995' || github.head_ref == 'area/sampangirama-nagar-428464052' || github.head_ref == 'area/vasanth-nagar-461755226' || github.head_ref == 'area/shanti-nagar-428464054' || github.head_ref == 'area/rajarajeshwari-nagar-447063719' || github.head_ref == 'area/hulimavu-4076243857') && matrix.browser == 'chromium' && '1' || '0' }}
-          AREA_CAPTURE_SCOPE: ${{ github.head_ref == 'area/hulimavu-4076243857' && 'hulimavu-royal-meenakshi-mall-west' || github.head_ref == 'area/rajarajeshwari-nagar-447063719' && 'rajarajeshwari-nagar-gopalan-arcade-east' || github.head_ref == 'area/shanti-nagar-428464054' && 'shanti-nagar-bmtc-east' || github.head_ref == 'area/vasanth-nagar-461755226' && 'vasanth-nagar-mount-carmel-pu-college' || github.head_ref == 'area/sampangirama-nagar-428464052' && 'sampangirama-nagar-woodland' || github.head_ref == 'area/shanthala-nagar-459815995' && 'shanthala-nagar-st-marks-cathedral' || github.head_ref == 'area/ashok-nagar-429921853' && 'ashok-nagar-garuda' || 'sadashivanagar' }}
+          AREA_CAPTURE_SCOPE: ${{ github.head_ref == 'area/hulimavu-4076243857' && 'hulimavu-narayana-nethralaya' || github.head_ref == 'area/rajarajeshwari-nagar-447063719' && 'rajarajeshwari-nagar-gopalan-arcade-east' || github.head_ref == 'area/shanti-nagar-428464054' && 'shanti-nagar-bmtc-east' || github.head_ref == 'area/vasanth-nagar-461755226' && 'vasanth-nagar-mount-carmel-pu-college' || github.head_ref == 'area/sampangirama-nagar-428464052' && 'sampangirama-nagar-woodland' || github.head_ref == 'area/shanthala-nagar-459815995' && 'shanthala-nagar-st-marks-cathedral' || github.head_ref == 'area/ashok-nagar-429921853' && 'ashok-nagar-garuda' || 'sadashivanagar' }}
       - name: Capture unchanged base skywalk for comparison
         if: matrix.browser == 'chromium' && github.event_name == 'pull_request' && github.head_ref == 'area/sadashivanagar-461539035'
         env:
@@ -175,7 +175,7 @@ jobs:
           PYBASE
           npm run build
           AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=rajarajeshwari-nagar-gopalan-arcade-east AREA_GOPALAN_ARCADE_EAST_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case gopalan-arcade-east
-      - name: Capture unchanged base Royal Meenakshi west wing for comparison
+      - name: Capture unchanged base Narayana Nethralaya exterior for comparison
         if: matrix.browser == 'chromium' && github.event_name == 'pull_request' && github.head_ref == 'area/hulimavu-4076243857'
         env:
           BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
@@ -184,23 +184,23 @@ jobs:
           git fetch --depth=1 origin "$BASE_COMMIT"
           trap 'git restore --source=HEAD -- src/ride/scene.ts' EXIT
           git restore --source="$BASE_COMMIT" -- src/ride/scene.ts
-          # Preserve independently verified curved facade; use only the
-          # same newly registered west inspection camera on the base scene.
+          # Same newly registered exterior inspection camera only.
+          # Original hospital footprint and generic façade on the base.
           python - <<'PYBASE'
           from pathlib import Path
           p = Path('src/ride/scene.ts')
           s = p.read_text()
-          old = '  if(city&&id===royalMeenakshiId){'
+          old = '  if(id===null){lookAtBuilding=null;return true;}'
           new = old + '''
-             if(approach&&approach.x>22&&approach.x<55&&approach.z>10644&&approach.z<10680){
-              lookAtBuilding={x:80,z:10658,distance:19,peak:18.6,yaw:-Math.PI/2,street:true,fov:82};
-              return true;
-             }'''
+            if(city&&id===668612935){
+             lookAtBuilding={x:46.95,z:10778.45,distance:17,peak:16.45,yaw:-1.804,street:true,fov:100};
+             return true;
+            }'''
           assert s.count(old)==1
           p.write_text(s.replace(old,new))
           PYBASE
           npm run build
-          AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=hulimavu-royal-meenakshi-mall-west AREA_ROYAL_MEENAKSHI_WEST_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case royal-meenakshi-west
+          AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=hulimavu-narayana-nethralaya AREA_NARAYANA_NETHRALAYA_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case narayana-nethralaya
       - name: Capture unchanged base BMTC C Block east side for comparison
         if: matrix.browser == 'chromium' && github.event_name == 'pull_request' && github.head_ref == 'area/shanti-nagar-428464054'
         env:

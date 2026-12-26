@@ -596,6 +596,9 @@ cityLandmarks.push({id:'hulimavu-royal-meenakshi-mall',name:'Hulimavu · Royal M
 // Public northbound Bannerghatta Road beside the straight mall wing.
 cityLandmarks.push({id:'hulimavu-royal-meenakshi-mall-west',name:'Hulimavu · Royal Meenakshi Mall west approach',nameKn:'ಹುಳಿಮಾವು · ರಾಯಲ್ ಮೀನಾಕ್ಷಿ ಮಾಲ್ ಪಶ್ಚಿಮ',
  x:36.53,z:10661.84,heading:.1326,nodeId:0,wayId:1156863866,road:'Bannerghatta Road',clearRun:25});
+// Public northbound Bannerghatta Road alongside the eye hospital exterior.
+cityLandmarks.push({id:'hulimavu-narayana-nethralaya',name:'Hulimavu · Narayana Nethralaya approach',nameKn:'ಹುಳಿಮಾವು · ನಾರಾಯಣ ನೇತ್ರಾಲಯ',
+ x:12.81,z:10775.2,heading:.2755,nodeId:0,wayId:1156863866,road:'Bannerghatta Road',clearRun:25});
 // Existing at-grade streets in Guttahalli and the adjoining orchard locality.
 cityLandmarks.push(
  {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',
