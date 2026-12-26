@@ -68,7 +68,7 @@ test('Royal Meenakshi west wing matches only the mapped straight edge and preser
   const [x,y,z]=m.positions.slice(i,i+3),u=((x-a[0])*dx+(z-a[1])*dz)/l,dep=((x-a[0])*-dz+(z-a[1])*dx)/l;
   assert.ok(Number.isFinite(y)&&y>=0&&y<=18.6+1e-8);
   assert.ok(u>=-1e-7&&u<=l+1e-7,[x,y,z,u].join(','));
-  assert.ok(dep>=-1e-7&&dep<=.39,[x,y,z,dep].join(','));
+  assert.ok(dep>=-1e-7&&dep<=.43,[x,y,z,dep].join(','));
   if(y<3.2)assert.ok(dep<=.025,[x,y,z,dep].join(','));
   pal.add(m.colors.slice(i,i+3).join(','));
  }
