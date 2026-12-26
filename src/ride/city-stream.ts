@@ -552,6 +552,9 @@ cityLandmarks.push({id:'ashok-nagar-st-patricks-church',name:"Ashok Nagar · St 
 // Existing public Commissariat Road surface approach to the mall corner.
 cityLandmarks.push({id:'ashok-nagar-garuda-mall',name:'Ashok Nagar · Garuda Mall approach',nameKn:'ಅಶೋಕ ನಗರ · ಗರುಡ ಮಾಲ್',
  x:1710,z:68,heading:-2.93910433,nodeId:0,wayId:325833350,road:'Commissariat Road',clearRun:30});
+// Public westbound State Bank Road approach to the Marksquare southern facade.
+cityLandmarks.push({id:'shanthala-nagar-marksquare',name:'Shanthala Nagar · Marksquare approach',nameKn:'ಶಾಂತಲಾ ನಗರ · ಮಾರ್ಕ್ ಸ್ಕ್ವೇರ್',
+ x:840,z:-147,heading:-1.5156457613,nodeId:0,wayId:1102326203,road:'State Bank Road',clearRun:25});
 // Existing at-grade streets in Guttahalli and the adjoining orchard locality.
 cityLandmarks.push(
  {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',
