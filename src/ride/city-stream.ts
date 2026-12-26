@@ -581,6 +581,9 @@ cityLandmarks.push({id:'vasanth-nagar-mount-carmel-pu-college',name:'Vasanth Nag
 // Public southeastbound BTS Main Road, outside the terminal's bus bays.
 cityLandmarks.push({id:'shanti-nagar-ttmc-b-block',name:'Shanti Nagar · TTMC bus station approach',nameKn:'ಶಾಂತಿ ನಗರ · ಬಸ್ ನಿಲ್ದಾಣ',
  x:-210,z:1806.26,heading:2.24,nodeId:0,wayId:638928395,road:'BTS Main Road',clearRun:25});
+// Existing public KH Road carriageway alongside the BMTC complex.
+cityLandmarks.push({id:'shanti-nagar-bmtc-head-office',name:'Shanti Nagar · BMTC head office approach',nameKn:'ಶಾಂತಿ ನಗರ · ಬಿಎಂಟಿಸಿ ಕೇಂದ್ರ ಕಚೇರಿ',
+ x:-327.2,z:1900,heading:.346,nodeId:0,wayId:553447543,road:'Kengal Hanumanthaiah Road',clearRun:25});
 // Existing at-grade streets in Guttahalli and the adjoining orchard locality.
 cityLandmarks.push(
  {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',
