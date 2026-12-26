@@ -63,7 +63,7 @@ jobs:
       - run: python scripts/smoke-browser.py --browser ${{ matrix.browser }}
         env:
           AREA_CAPTURE_COMPARE: ${{ (github.head_ref == 'area/sadashivanagar-461539035' || github.head_ref == 'area/ashok-nagar-429921853' || github.head_ref == 'area/shanthala-nagar-459815995') && matrix.browser == 'chromium' && '1' || '0' }}
-          AREA_CAPTURE_SCOPE: ${{ github.head_ref == 'area/shanthala-nagar-459815995' && 'shanthala-nagar-marksquare' || github.head_ref == 'area/ashok-nagar-429921853' && 'ashok-nagar-garuda' || 'sadashivanagar' }}
+          AREA_CAPTURE_SCOPE: ${{ github.head_ref == 'area/shanthala-nagar-459815995' && 'shanthala-nagar-marksquare-north' || github.head_ref == 'area/ashok-nagar-429921853' && 'ashok-nagar-garuda' || 'sadashivanagar' }}
       - name: Capture unchanged base skywalk for comparison
         if: matrix.browser == 'chromium' && github.event_name == 'pull_request' && github.head_ref == 'area/sadashivanagar-461539035'
         env:
@@ -86,7 +86,7 @@ jobs:
           git restore --source="$BASE_COMMIT" -- src/ride/scene.ts
           npm run build
           AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=ashok-nagar-garuda AREA_GARUDA_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case garuda-mall
-      - name: Capture unchanged base Marksquare southern facade for comparison
+      - name: Capture unchanged base Marksquare northern facade for comparison
         if: matrix.browser == 'chromium' && github.event_name == 'pull_request' && github.head_ref == 'area/shanthala-nagar-459815995'
         env:
           BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
@@ -96,7 +96,7 @@ jobs:
           trap 'git restore --source=HEAD -- src/ride/scene.ts' EXIT
           git restore --source="$BASE_COMMIT" -- src/ride/scene.ts
           npm run build
-          AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=shanthala-nagar-marksquare AREA_MARKSQUARE_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case marksquare
+          AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=shanthala-nagar-marksquare-north AREA_MARKSQUARE_NORTH_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case marksquare-north
       - name: Upload area comparison screenshots
         if: matrix.browser == 'chromium' && (github.head_ref == 'area/sadashivanagar-461539035' || github.head_ref == 'area/ashok-nagar-429921853' || github.head_ref == 'area/shanthala-nagar-459815995') && always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

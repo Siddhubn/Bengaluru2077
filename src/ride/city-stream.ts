@@ -555,6 +555,9 @@ cityLandmarks.push({id:'ashok-nagar-garuda-mall',name:'Ashok Nagar · Garuda Mal
 // Public westbound State Bank Road approach to the Marksquare southern facade.
 cityLandmarks.push({id:'shanthala-nagar-marksquare',name:'Shanthala Nagar · Marksquare approach',nameKn:'ಶಾಂತಲಾ ನಗರ · ಮಾರ್ಕ್ ಸ್ಕ್ವೇರ್',
  x:840,z:-147,heading:-1.5156457613,nodeId:0,wayId:1102326203,road:'State Bank Road',clearRun:25});
+// Mapped permissive eastbound service driveway, not a public access guarantee.
+cityLandmarks.push({id:'shanthala-nagar-marksquare-north',name:'Shanthala Nagar · Marksquare north entrance',nameKn:'ಶಾಂತಲಾ ನಗರ · ಮಾರ್ಕ್ ಸ್ಕ್ವೇರ್ ಉತ್ತರ ಪ್ರವೇಶ',
+ x:753,z:-276,heading:1.62684977094,nodeId:0,wayId:1119414335,road:'Marksquare service driveway',clearRun:25});
 // Existing at-grade streets in Guttahalli and the adjoining orchard locality.
 cityLandmarks.push(
  {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',
