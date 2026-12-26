@@ -537,6 +537,9 @@ cityLandmarks.push(
 // skywalk, clear of the adjoining underpass carriageway and its deck.
 cityLandmarks.push({id:'sadashivanagar-bellary-skywalk',name:'Sadashivanagar · Bellary Road skywalk approach',nameKn:'ಸದಾಶಿವನಗರ · ಬಳ್ಳಾರಿ ರಸ್ತೆ',
  x:-1179.15,z:-4390,heading:-.0268,nodeId:0,wayId:161234109,road:'Bellary Road',clearRun:30});
+// Existing Brigade Road surface approach, outside St Patrick's compound.
+cityLandmarks.push({id:'ashok-nagar-st-patricks',name:"Ashok Nagar · St Patrick's Church gate",nameKn:'ಅಶೋಕ ನಗರ · ಸೇಂಟ್ ಪ್ಯಾಟ್ರಿಕ್ ಚರ್ಚ್',
+ x:1316.76,z:125,heading:-2.842558,nodeId:0,wayId:23029284,road:'Brigade Road',clearRun:22});
 // Existing at-grade streets in Guttahalli and the adjoining orchard locality.
 cityLandmarks.push(
  {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',

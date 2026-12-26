@@ -62,7 +62,8 @@ jobs:
       - run: python -m playwright install --with-deps ${{ matrix.browser }}
       - run: python scripts/smoke-browser.py --browser ${{ matrix.browser }}
         env:
-          AREA_CAPTURE_COMPARE: ${{ github.head_ref == 'area/sadashivanagar-461539035' && matrix.browser == 'chromium' && '1' || '0' }}
+          AREA_CAPTURE_COMPARE: ${{ (github.head_ref == 'area/sadashivanagar-461539035' || github.head_ref == 'area/ashok-nagar-429921853') && matrix.browser == 'chromium' && '1' || '0' }}
+          AREA_CAPTURE_SCOPE: ${{ github.head_ref == 'area/ashok-nagar-429921853' && 'ashok-nagar' || 'sadashivanagar' }}
       - name: Capture unchanged base skywalk for comparison
         if: matrix.browser == 'chromium' && github.event_name == 'pull_request' && github.head_ref == 'area/sadashivanagar-461539035'
         env:
@@ -74,8 +75,19 @@ jobs:
           git restore --source="$BASE_COMMIT" -- src/ride/scene.ts src/ride/skywalks.ts
           npm run build
           AREA_CAPTURE_COMPARE=1 AREA_SKYWALK_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case sadashivanagar-skywalk
+      - name: Capture unchanged base St Patrick entrance for comparison
+        if: matrix.browser == 'chromium' && github.event_name == 'pull_request' && github.head_ref == 'area/ashok-nagar-429921853'
+        env:
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin "$BASE_COMMIT"
+          trap 'git restore --source=HEAD -- src/ride/scene.ts' EXIT
+          git restore --source="$BASE_COMMIT" -- src/ride/scene.ts
+          npm run build
+          AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=ashok-nagar AREA_ST_PATRICK_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case ashok-nagar-gate
       - name: Upload area comparison screenshots
-        if: matrix.browser == 'chromium' && github.head_ref == 'area/sadashivanagar-461539035' && always()
+        if: matrix.browser == 'chromium' && (github.head_ref == 'area/sadashivanagar-461539035' || github.head_ref == 'area/ashok-nagar-429921853') && always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: area-ride-evidence

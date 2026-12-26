@@ -328,7 +328,7 @@ def test_sadashivanagar_skywalk(browser,base,code,require_3d):
             assert canvas.get_attribute('data-city-bellary-road-canopy') is None
         else:
             expect(canvas).to_have_attribute('data-city-bellary-road-canopy','true',timeout=TIMEOUT)
-        if browser.browser_type.name=='chromium' and os.getenv('AREA_CAPTURE_COMPARE')=='1' and os.getenv('RUNNER_TEMP'):
+        if browser.browser_type.name=='chromium' and os.getenv('AREA_CAPTURE_COMPARE')=='1' and os.getenv('AREA_CAPTURE_SCOPE','sadashivanagar')=='sadashivanagar' and os.getenv('RUNNER_TEMP'):
             evidence=Path(os.environ['RUNNER_TEMP'])/'area-evidence'
             evidence.mkdir(exist_ok=True)
             tag='before' if baseline else 'after'
@@ -353,6 +353,58 @@ def test_sadashivanagar_skywalk(browser,base,code,require_3d):
             page.screenshot(path=str(evidence/f'sadashivanagar-bellary-road-{tag}-approach.png'),animations='disabled')
             (evidence/f'sadashivanagar-bellary-road-{tag}-poses.json').write_text(json.dumps({'start':start_pose,'approach':end_pose},indent=2))
         print('Sadashivanagar skywalk: '+('baseline ride captured' if baseline else 'sourced canopy streamed from the existing Bellary Road ride start'),flush=True)
+    finally:
+        f.close()
+
+
+def test_ashok_nagar_gate(browser,base,code,require_3d):
+    # This is the public Brigade Road approach, not a relocated rider or
+    # a private compound. The render-only source model must stream in.
+    f=Fixture(browser,base,code)
+    try:
+        f.enter('/play?start=ashok-nagar-st-patricks')
+        page=f.page
+        if not ride_ready(page,require_3d):
+            print('Ashok Nagar gate: explicit WebGL fallback (no 3D pass)',flush=True)
+            return
+        expect(page.get_by_label('Start',exact=True)).to_have_value('ashok-nagar-st-patricks')
+        expect(page.get_by_test_id('ride-link-notice')).to_have_count(0)
+        canvas=page.locator('.ride-canvas')
+        def pose():
+            return canvas.evaluate("el=>({x:Number(el.dataset.riderX),z:Number(el.dataset.riderZ),heading:Number(el.dataset.riderHeading),surface:el.dataset.rideSurface,crashed:el.dataset.crashed})")
+        page.wait_for_function("()=>Number.isFinite(Number(document.querySelector('.ride-canvas')?.dataset.riderZ))")
+        start_pose=pose()
+        assert abs(start_pose['z']-125)<2 and abs(start_pose['x']-1316.76)<2 and math.cos(start_pose['heading'])<-.9, start_pose
+        baseline=os.getenv('AREA_ST_PATRICK_BASELINE')=='1'
+        if baseline:
+            assert canvas.get_attribute('data-st-patrick-gate') is None
+        else:
+            expect(canvas).to_have_attribute('data-st-patrick-gate','1',timeout=TIMEOUT)
+        if browser.browser_type.name=='chromium' and os.getenv('AREA_CAPTURE_COMPARE')=='1' and os.getenv('AREA_CAPTURE_SCOPE')=='ashok-nagar' and os.getenv('RUNNER_TEMP'):
+            evidence=Path(os.environ['RUNNER_TEMP'])/'area-evidence'
+            evidence.mkdir(exist_ok=True)
+            tag='before' if baseline else 'after'
+            page.get_by_role('button',name='Setup').click()
+            page.get_by_label('Street life').select_option('Off')
+            page.get_by_role('button',name='Close setup').click()
+            page.screenshot(path=str(evidence/f'ashok-nagar-st-patricks-{tag}-start.png'),animations='disabled')
+            start_pose=pose()
+            # Actual rider input on the existing southbound Brigade Road
+            # approach; no teleport, forced scene state or production calls.
+            canvas.focus();page.keyboard.down('w')
+            try:
+                page.wait_for_function("z=>Number(document.querySelector('.ride-canvas')?.dataset.riderZ)>z+9",arg=start_pose['z'],timeout=45_000)
+            except BrowserTimeout:
+                page.screenshot(path=str(evidence/f'ashok-nagar-st-patricks-{tag}-blocked.png'),animations='disabled')
+                print('Ashok Nagar approach timeout:',start_pose,pose(),flush=True)
+                raise
+            finally:
+                page.keyboard.up('w')
+            end_pose=pose()
+            assert end_pose['z']>start_pose['z']+9 and end_pose['x']<start_pose['x'] and abs(end_pose['x']-start_pose['x'])<5 and end_pose['crashed']=='false',end_pose
+            page.screenshot(path=str(evidence/f'ashok-nagar-st-patricks-{tag}-approach.png'),animations='disabled')
+            (evidence/f'ashok-nagar-st-patricks-{tag}-poses.json').write_text(json.dumps({'start':start_pose,'approach':end_pose},indent=2))
+        print('Ashok Nagar gate: '+('baseline ride captured' if baseline else 'sourced entrance streamed from the existing Brigade Road ride start'),flush=True)
     finally:
         f.close()
 
@@ -2052,7 +2104,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser', choices=['chromium', 'firefox', 'webkit'], default='chromium')
     parser.add_argument('--executable', help='Optional local browser executable for isolated testing')
-    parser.add_argument('--case', choices=['access-keyboard','home','city','central','west','sadashivanagar-skywalk','ride-deep-links','ride-return','weather','bmtc','ride-horn','cockpit-focus','ride-modal','ride-modal-mobile','reminder-capacity','atlas','film','film-readiness','atlas-manifest','atlas-discover','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-deadline','buildings-context'],
+    parser.add_argument('--case', choices=['access-keyboard','home','city','central','west','sadashivanagar-skywalk','ashok-nagar-gate','ride-deep-links','ride-return','weather','bmtc','ride-horn','cockpit-focus','ride-modal','ride-modal-mobile','reminder-capacity','atlas','film','film-readiness','atlas-manifest','atlas-discover','atlas-cache','atlas-keyboard','atlas-worker','film-worker','buildings3d','buildings2d','buildings-deadline','buildings-context'],
                         help='Run just one case when investigating a failed check')
     args = parser.parse_args()
     with sync_playwright() as p:
@@ -2071,6 +2123,7 @@ def main():
             'central': lambda b,u,c:test_ride(b,u,c,'central',require_3d),
             'west': lambda b,u,c:test_ride(b,u,c,'west',require_3d),
             'sadashivanagar-skywalk': lambda b,u,c:test_sadashivanagar_skywalk(b,u,c,require_3d),
+            'ashok-nagar-gate': lambda b,u,c:test_ashok_nagar_gate(b,u,c,require_3d),
             'ride-deep-links': lambda b,u,c:test_ride_deep_links(b,u,c,require_3d),
             'ride-return': lambda b,u,c:test_ride_return(b,u,c,require_3d),
             'weather': lambda b,u,c:test_weather_freshness(b,u,c,require_3d),
