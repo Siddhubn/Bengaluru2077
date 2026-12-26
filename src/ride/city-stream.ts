@@ -599,6 +599,9 @@ cityLandmarks.push({id:'hulimavu-royal-meenakshi-mall-west',name:'Hulimavu · Ro
 // Public northbound Bannerghatta Road alongside the eye hospital exterior.
 cityLandmarks.push({id:'hulimavu-narayana-nethralaya',name:'Hulimavu · Narayana Nethralaya approach',nameKn:'ಹುಳಿಮಾವು · ನಾರಾಯಣ ನೇತ್ರಾಲಯ',
  x:12.81,z:10775.2,heading:.2755,nodeId:0,wayId:1156863866,road:'Bannerghatta Road',clearRun:25});
+// Existing westbound public approach on the two-way 32nd Cross Road.
+cityLandmarks.push({id:'jayanagar-7th-block-parsec',name:'Jayanagar 7th Block · PARSEC approach',nameKn:'ಜಯನಗರ ೭ನೇ ಬ್ಲಾಕ್ · ಪಾರ್ಸೆಕ್',
+ x:-1640,z:4928,heading:-1.55257,nodeId:0,wayId:27554023,road:'32nd Cross Road',clearRun:25});
 // Existing at-grade streets in Guttahalli and the adjoining orchard locality.
 cityLandmarks.push(
  {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',

@@ -1,3 +1,4 @@
+import {parsecJayanagarFacade,parsecJayanagarId,parsecJayanagarWall} from './parsec-jayanagar-facade';
 import {narayanaNethralayaFacade,narayanaNethralayaId,narayanaNethralayaRenderHeight,narayanaNethralayaWall} from './narayana-nethralaya-facade';
 import {royalMeenakshiWestFacade,royalMeenakshiWestWall} from './royal-meenakshi-west-facade';
 import {royalMeenakshiFacade,royalMeenakshiId,royalMeenakshiRenderHeight,royalMeenakshiWall} from './royal-meenakshi-facade';
@@ -173,7 +174,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
 
 
  type Tree=RideTree;
- type ExteriorBatch={b:number[],c:number[],styles:number[],mayoHall?:boolean,evaMall?:boolean,stPatrickChurch?:boolean,garudaMall?:boolean,marksquareSouth?:boolean,marksquareNorth?:boolean,umiyaLandmark?:boolean,stMarksCathedral?:boolean,childrensLibrary?:boolean,prestigeMinskFacades?:number[];visvesvarayaTower?:boolean;fatimaBlock?:boolean;shantinagarTtmc?:boolean;shantinagarBmtcHq?:boolean;shantinagarBmtcEast?:boolean;gopalanArcade?:boolean;gopalanArcadeEast?:boolean;royalMeenakshi?:boolean;royalMeenakshiWest?:boolean;narayanaNethralaya?:boolean};
+ type ExteriorBatch={b:number[],c:number[],styles:number[],mayoHall?:boolean,evaMall?:boolean,stPatrickChurch?:boolean,garudaMall?:boolean,marksquareSouth?:boolean,marksquareNorth?:boolean,umiyaLandmark?:boolean,stMarksCathedral?:boolean,childrensLibrary?:boolean,prestigeMinskFacades?:number[];visvesvarayaTower?:boolean;fatimaBlock?:boolean;shantinagarTtmc?:boolean;shantinagarBmtcHq?:boolean;shantinagarBmtcEast?:boolean;gopalanArcade?:boolean;gopalanArcadeEast?:boolean;royalMeenakshi?:boolean;royalMeenakshiWest?:boolean;narayanaNethralaya?:boolean;parsecJayanagar?:boolean};
  const grid=new Map<string,ExteriorBatch&{x:number,z:number,r:number[],rc:number[],m:number[],trees:Tree[],g?:T.Group}>();
  const infrastructure=addStreetInfrastructure(city?{...world,structures:[],signals:[]}:world,heightAt);scene.add(infrastructure.group);
  const life=city?streetLife(city,heightAt):undefined;if(life)scene.add(life.group);
@@ -322,6 +323,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const detailed=buildingRoof(rings,{...b,...dimensions,height:h});
   const eaves=y+(detailed?.eaves??h);
   const push=(p:Point,y0:number,color:T.Color,mode:number)=>{c.b.push(p[0],y0,p[1]);c.c.push(color.r,color.g,color.b);c.styles.push(mode);};
+  const parsec=city&&b.id===parsecJayanagarId?parsecJayanagarFacade(b,y):undefined;
+  const parsecWall=parsec?.positions.length?new T.Color(parsecJayanagarWall):undefined;
   const narayana=narayanaHeight===undefined?undefined:narayanaNethralayaFacade(b,y);
   const narayanaWall=narayana?.positions.length?new T.Color(narayanaNethralayaWall):undefined;
   const royal=royalHeight===undefined?undefined:royalMeenakshiFacade(b,y);
@@ -363,15 +366,22 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    const gopalanFront=gopalanWall&&ring===rings[0]&&gopalan?.edges.has(j);
    const royalFront=royalWall&&ring===rings[0]&&royal?.edges.has(j);
    const narayanaFront=narayanaWall&&ring===rings[0]&&narayana?.edges.has(j);
+   const parsecFront=parsecWall&&ring===rings[0]&&parsec?.edges.has(j);
    const royalWestFront=royalWestWall&&ring===rings[0]&&royalWest?.edges.has(j);
    const gopalanEastFront=gopalanEastWall&&ring===rings[0]&&gopalanEast?.edges.has(j);
    const bmtcHqFront=bmtcHqWall&&ring===rings[0]&&bmtcHq?.edges.has(j);
-   const color=sourced?mayoWall:evaFront?evaWall:churchFront?churchWall:minskFront?minskPodiumWall:fatimaFront?fatimaWall:ttmcFront?ttmcWall:bmtcHqFront?bmtcHqWall:gopalanFront?gopalanWall:gopalanEastFront?gopalanEastWall:royalFront?royalWall:royalWestFront?royalWestWall:narayanaFront?narayanaWall:wall,face=sourced||evaFront||churchFront||minskFront||vvFront||fatimaFront||ttmcFront||bmtcHqFront||gopalanFront||gopalanEastFront||royalFront||royalWestFront||narayanaFront?0:partFacade;
-   // The hospital frontage includes its own complete, non-overlapping wall.
+   const color=sourced?mayoWall:evaFront?evaWall:churchFront?churchWall:minskFront?minskPodiumWall:fatimaFront?fatimaWall:ttmcFront?ttmcWall:bmtcHqFront?bmtcHqWall:gopalanFront?gopalanWall:gopalanEastFront?gopalanEastWall:royalFront?royalWall:royalWestFront?royalWestWall:narayanaFront?narayanaWall:parsecFront?parsecWall:wall,face=sourced||evaFront||churchFront||minskFront||vvFront||fatimaFront||ttmcFront||bmtcHqFront||gopalanFront||gopalanEastFront||royalFront||royalWestFront||narayanaFront||parsecFront?0:partFacade;
+   // These two photo-referenced frontages include complete, non-overlapping walls.
    // Retain the original below-ground skirt instead of drawing a second
    // coplanar wall behind the source-specific facade.
-   const wallTop=narayanaFront?y:eaves;
+   const wallTop=narayanaFront||parsecFront?y:eaves;
    if(wallTop>floor){push(a,floor,color,face);push(a,wallTop,color,face);push(d,floor,color,face);push(d,floor,color,face);push(a,wallTop,color,face);push(d,wallTop,color,face);}
+  }
+  if(parsec?.positions.length){
+   for(const v of parsec.positions)c.b.push(v);
+   for(const v of parsec.colors)c.c.push(v);
+   for(let i=0;i<parsec.positions.length/3;i++)c.styles.push(0);
+   if(batch)batch.parsecJayanagar=true;
   }
   if(narayana?.positions.length){
    for(const v of narayana.positions)c.b.push(v);
@@ -1071,7 +1081,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
      heightBasis:b.basis==='tag'?'Sourced':b.basis==='levels'?'Derived':'Estimated',part:b.part,
      roofShape:b.roof,roofHeight:b.roofHeight,wallMaterial:b.material,wallColour:b.colour,rings:b.rings},c.batch);
    }
-   if(c.at===c.features.length){c.m=mesh(c.batch.b,buildings,c.batch.c,c.batch.styles);c.m.userData.mayoHallFacade=c.batch.mayoHall===true;c.m.userData.evaMallFacade=c.batch.evaMall===true;c.m.userData.stPatrickChurchFacade=c.batch.stPatrickChurch===true;c.m.userData.garudaMallFacade=c.batch.garudaMall===true;c.m.userData.marksquareSouthFacade=c.batch.marksquareSouth===true;c.m.userData.marksquareNorthFacade=c.batch.marksquareNorth===true;c.m.userData.umiyaLandmarkFacade=c.batch.umiyaLandmark===true;c.m.userData.stMarksCathedral=c.batch.stMarksCathedral===true;c.m.userData.childrensLibrary=c.batch.childrensLibrary===true;if(c.batch.prestigeMinskFacades)c.m.userData.prestigeMinskFacades=c.batch.prestigeMinskFacades;c.m.userData.visvesvarayaTower=c.batch.visvesvarayaTower===true;c.m.userData.fatimaBlock=c.batch.fatimaBlock===true;c.m.userData.shantinagarTtmc=c.batch.shantinagarTtmc===true;c.m.userData.shantinagarBmtcHq=c.batch.shantinagarBmtcHq===true;c.m.userData.shantinagarBmtcEast=c.batch.shantinagarBmtcEast===true;c.m.userData.gopalanArcade=c.batch.gopalanArcade===true;c.m.userData.gopalanArcadeEast=c.batch.gopalanArcadeEast===true;c.m.userData.royalMeenakshi=c.batch.royalMeenakshi===true;c.m.userData.royalMeenakshiWest=c.batch.royalMeenakshiWest===true;c.m.userData.narayanaNethralaya=c.batch.narayanaNethralaya===true;c.batch={b:[],c:[],styles:[]};scene.add(c.m);c.m.visible=d<=range;if(c.m.visible)rendered+=c.features.length;}
+   if(c.at===c.features.length){c.m=mesh(c.batch.b,buildings,c.batch.c,c.batch.styles);c.m.userData.mayoHallFacade=c.batch.mayoHall===true;c.m.userData.evaMallFacade=c.batch.evaMall===true;c.m.userData.stPatrickChurchFacade=c.batch.stPatrickChurch===true;c.m.userData.garudaMallFacade=c.batch.garudaMall===true;c.m.userData.marksquareSouthFacade=c.batch.marksquareSouth===true;c.m.userData.marksquareNorthFacade=c.batch.marksquareNorth===true;c.m.userData.umiyaLandmarkFacade=c.batch.umiyaLandmark===true;c.m.userData.stMarksCathedral=c.batch.stMarksCathedral===true;c.m.userData.childrensLibrary=c.batch.childrensLibrary===true;if(c.batch.prestigeMinskFacades)c.m.userData.prestigeMinskFacades=c.batch.prestigeMinskFacades;c.m.userData.visvesvarayaTower=c.batch.visvesvarayaTower===true;c.m.userData.fatimaBlock=c.batch.fatimaBlock===true;c.m.userData.shantinagarTtmc=c.batch.shantinagarTtmc===true;c.m.userData.shantinagarBmtcHq=c.batch.shantinagarBmtcHq===true;c.m.userData.shantinagarBmtcEast=c.batch.shantinagarBmtcEast===true;c.m.userData.gopalanArcade=c.batch.gopalanArcade===true;c.m.userData.gopalanArcadeEast=c.batch.gopalanArcadeEast===true;c.m.userData.royalMeenakshi=c.batch.royalMeenakshi===true;c.m.userData.royalMeenakshiWest=c.batch.royalMeenakshiWest===true;c.m.userData.narayanaNethralaya=c.batch.narayanaNethralaya===true;c.m.userData.parsecJayanagar=c.batch.parsecJayanagar===true;c.batch={b:[],c:[],styles:[]};scene.add(c.m);c.m.visible=d<=range;if(c.m.visible)rendered+=c.features.length;}
   }
   if(benchmark&&work){benchmark.sample('buildings.meshBatch',performance.now()-meshStarted);benchmark.count('buildings.meshedFeatures',work);}
   canvas.dataset.mayoHallFacade=String(chunks.some(({c})=>c.m?.visible&&c.m.userData.mayoHallFacade));
@@ -1103,6 +1113,9 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   if(Math.abs(x-47)<range+120&&Math.abs(z-10778)<range+120){
    canvas.dataset.narayanaNethralaya=String(chunks.some(({c})=>c.m?.visible&&c.m.userData.narayanaNethralaya));
   }else if(canvas.dataset.narayanaNethralaya!=='false')canvas.dataset.narayanaNethralaya='false';
+  if(Math.abs(x+1666)<range+120&&Math.abs(z-4916)<range+120){
+   canvas.dataset.parsecJayanagar=String(chunks.some(({c})=>c.m?.visible&&c.m.userData.parsecJayanagar));
+  }else if(canvas.dataset.parsecJayanagar!=='false')canvas.dataset.parsecJayanagar='false';
   if(Math.abs(x-100)<range+120&&Math.abs(z-10620)<range+120){
    canvas.dataset.royalMeenakshi=String(chunks.some(({c})=>c.m?.visible&&c.m.userData.royalMeenakshi));
    canvas.dataset.royalMeenakshiWest=String(chunks.some(({c})=>c.m?.visible&&c.m.userData.royalMeenakshiWest));
@@ -1164,6 +1177,11 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
  let lookAtBuilding:{x:number;z:number;distance:number;peak:number;yaw:number;street:boolean;fov?:number}|null=null;
  function viewBuilding(id:number|null,approach?:{x:number;z:number}) {
   if(id===null){lookAtBuilding=null;return true;}
+  if(city&&id===parsecJayanagarId){
+   // Camera only: on the public-road side of the observed museum frontage.
+   lookAtBuilding={x:-1666.55,z:4915.75,distance:12,peak:7,yaw:0,street:true,fov:61};
+   return true;
+  }
   if(city&&id===narayanaNethralayaId){
    // Camera is on the building-facing side of the real Pink Line tracks.
    lookAtBuilding={x:46.95,z:10778.45,distance:17,peak:16.45,yaw:-1.804,street:true,fov:100};
