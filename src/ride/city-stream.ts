@@ -564,6 +564,9 @@ cityLandmarks.push({id:'shanthala-nagar-national-flag-park',name:'Shanthala Naga
 // Existing public southbound Lavelle Road approach to Umiya Landmark.
 cityLandmarks.push({id:'shanthala-nagar-umiya-landmark',name:'Shanthala Nagar · Umiya Landmark approach',nameKn:'ಶಾಂತಲಾ ನಗರ · ಉಮಿಯಾ ಲ್ಯಾಂಡ್‌ಮಾರ್ಕ್',
  x:518,z:-534,heading:2.7093873379,nodeId:0,wayId:46728567,road:'Lavelle Road',clearRun:25});
+// Existing public westbound MG Road approach, outside the private cathedral grounds.
+cityLandmarks.push({id:'shanthala-nagar-st-marks-cathedral',name:"Shanthala Nagar · St. Mark's Cathedral approach",nameKn:'ಶಾಂತಲಾ ನಗರ · ಸೇಂಟ್ ಮಾರ್ಕ್ಸ್ ಕ್ಯಾಥೆಡ್ರಲ್',
+ x:730,z:-548,heading:-1.53894613084,nodeId:0,wayId:161416663,road:'Mahatma Gandhi Road',clearRun:25});
 // Existing at-grade streets in Guttahalli and the adjoining orchard locality.
 cityLandmarks.push(
  {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',

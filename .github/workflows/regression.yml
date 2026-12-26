@@ -63,7 +63,7 @@ jobs:
       - run: python scripts/smoke-browser.py --browser ${{ matrix.browser }}
         env:
           AREA_CAPTURE_COMPARE: ${{ (github.head_ref == 'area/sadashivanagar-461539035' || github.head_ref == 'area/ashok-nagar-429921853' || github.head_ref == 'area/shanthala-nagar-459815995') && matrix.browser == 'chromium' && '1' || '0' }}
-          AREA_CAPTURE_SCOPE: ${{ github.head_ref == 'area/shanthala-nagar-459815995' && 'shanthala-nagar-umiya-landmark' || github.head_ref == 'area/ashok-nagar-429921853' && 'ashok-nagar-garuda' || 'sadashivanagar' }}
+          AREA_CAPTURE_SCOPE: ${{ github.head_ref == 'area/shanthala-nagar-459815995' && 'shanthala-nagar-st-marks-cathedral' || github.head_ref == 'area/ashok-nagar-429921853' && 'ashok-nagar-garuda' || 'sadashivanagar' }}
       - name: Capture unchanged base skywalk for comparison
         if: matrix.browser == 'chromium' && github.event_name == 'pull_request' && github.head_ref == 'area/sadashivanagar-461539035'
         env:
@@ -86,7 +86,7 @@ jobs:
           git restore --source="$BASE_COMMIT" -- src/ride/scene.ts
           npm run build
           AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=ashok-nagar-garuda AREA_GARUDA_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case garuda-mall
-      - name: Capture unchanged base Umiya Landmark facade for comparison
+      - name: Capture unchanged base St Marks Cathedral for comparison
         if: matrix.browser == 'chromium' && github.event_name == 'pull_request' && github.head_ref == 'area/shanthala-nagar-459815995'
         env:
           BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
@@ -95,8 +95,22 @@ jobs:
           git fetch --depth=1 origin "$BASE_COMMIT"
           trap 'git restore --source=HEAD -- src/ride/scene.ts' EXIT
           git restore --source="$BASE_COMMIT" -- src/ride/scene.ts
+          # Use the same southwest inspection camera on both renderings;
+          # otherwise the previous default east view hides the portico.
+          python - <<'PY'
+          from pathlib import Path
+          p = Path('src/ride/scene.ts')
+          s = p.read_text()
+          old = '373431282:1.40} as Record<number,number>'
+          new = '373431282:1.40,208745480:-.72} as Record<number,number>'
+          if old in s:
+              assert s.count(old) == 1
+              p.write_text(s.replace(old,new))
+          else:
+              assert new in s
+          PY
           npm run build
-          AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=shanthala-nagar-umiya-landmark AREA_UMIYA_LANDMARK_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case umiya-landmark
+          AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=shanthala-nagar-st-marks-cathedral AREA_ST_MARKS_CATHEDRAL_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case st-marks-cathedral
       - name: Upload area comparison screenshots
         if: matrix.browser == 'chromium' && (github.head_ref == 'area/sadashivanagar-461539035' || github.head_ref == 'area/ashok-nagar-429921853' || github.head_ref == 'area/shanthala-nagar-459815995') && always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
