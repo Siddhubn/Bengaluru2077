@@ -848,7 +848,10 @@ def test_childrens_library(browser,base,code,require_3d):
             print('Children’s Library: explicit WebGL fallback',flush=True)
             return
         expect(page.get_by_label('Start',exact=True)).to_have_value(start)
-        expect(page.get_by_test_id('ride-link-notice')).to_have_count(0)
+        notice=page.get_by_test_id('ride-link-notice')
+        if notice.count():
+            print('Children’s Library link diagnostic:',notice.inner_text(),flush=True)
+        expect(notice).to_have_count(0)
         banner=page.get_by_role('region',name='Building view')
         expect(banner.get_by_role('heading',name="Indira Priyadarshini Children's Library")).to_be_visible()
         canvas=page.locator('.ride-canvas')
@@ -879,6 +882,12 @@ def test_childrens_library(browser,base,code,require_3d):
         returned=pose()
         assert all(abs(returned[k]-start_pose[k])<=v for k,v in [('x',.03),('z',.03),('heading',.001),('height',.05)]),(start_pose,returned)
         assert returned['surface']=='road' and returned['crashed']=='false',returned
+        if not baseline:
+            page.get_by_role('button',name='Street details',exact=True).click()
+            view=page.get_by_role('button',name="View Indira Priyadarshini Children's Library in the ride")
+            expect(view).to_be_visible()
+            expect(view.locator('..').get_by_text('Photo-referenced exterior',exact=True)).to_be_visible()
+            page.get_by_role('button',name='Close street details').click()
         if capture:
             page.get_by_role('button',name='Setup').click()
             page.get_by_label('Street life').select_option('Off')
