@@ -1389,6 +1389,7 @@ def test_parsec_jayanagar(browser,base,code,require_3d):
                 after=pose()
                 assert all(p['surface']=='road' and p['crashed']=='false' for p in [before,after]),(before,after)
                 frames[label]={'before':before,'after':after}
+                (evidence/f'{scope}-{tag}-poses.json').write_text(json.dumps({'start':start_pose,'returned':returned,'approach':frames.get('approach',{}).get('before'),'frames':frames},indent=2))
             canvas.focus();page.keyboard.down('w')
             try:
                 page.wait_for_function("x=>Number(document.querySelector('.ride-canvas')?.dataset.riderX)<x-13",arg=returned['x'],timeout=60_000)
@@ -1406,7 +1407,7 @@ def test_parsec_jayanagar(browser,base,code,require_3d):
             # glitch from a persistent missing strip, without changing controls.
             page.wait_for_timeout(150)
             capture_frame('approach-followup')
-            page.get_by_role('button',name='Pause',exact=True).click()
+            page.get_by_role('button',name='Pause ride',exact=True).click()
             expect(ride).to_have_attribute('data-paused','true')
             page.wait_for_timeout(800)
             capture_frame('settled-approach')
