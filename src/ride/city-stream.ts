@@ -590,6 +590,9 @@ cityLandmarks.push({id:'rajarajeshwari-nagar-gopalan-arcade',name:'Rajarajeshwar
 // Mapped northbound Kenchenahalli Main Road, no private mall access.
 cityLandmarks.push({id:'rajarajeshwari-nagar-gopalan-arcade-east',name:'Rajarajeshwari Nagar · Gopalan Arcade east approach',nameKn:'ರಾಜರಾಜೇಶ್ವರಿ ನಗರ · ಗೋಪಾಲನ್ ಆರ್ಕೇಡ್ ಪೂರ್ವ',
  x:-8307.4,z:4060,heading:.485,nodeId:0,wayId:737176633,road:'Kenchenahalli Main Road',clearRun:25});
+// Existing public northbound Bannerghatta Road, outside the mall parcel.
+cityLandmarks.push({id:'hulimavu-royal-meenakshi-mall',name:'Hulimavu · Royal Meenakshi Mall approach',nameKn:'ಹುಳಿಮಾವು · ರಾಯಲ್ ಮೀನಾಕ್ಷಿ ಮಾಲ್',
+ x:32.42,z:10692.63,heading:.1326,nodeId:0,wayId:1156863866,road:'Bannerghatta Road',clearRun:25});
 // Existing at-grade streets in Guttahalli and the adjoining orchard locality.
 cityLandmarks.push(
  {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',
