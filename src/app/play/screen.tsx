@@ -1,4 +1,5 @@
 'use client';
+import {royalMeenakshiId,royalMeenakshiInspection} from '../../ride/royal-meenakshi-source';
 import {gopalanArcadeId,gopalanArcadeInspection} from '../../ride/gopalan-arcade-source';
 import {shantinagarBmtcHqId,shantinagarBmtcHqInspection} from '../../ride/shantinagar-bmtc-hq-source';
 import {shantinagarTtmcId,shantinagarTtmcInspection} from '../../ride/shantinagar-ttmc-source';
@@ -48,11 +49,11 @@ const pinnedViews=[
 function atlasLink(lat:number,lon:number,way:number,underground=false){return `/atlas/index.html?view=explore&lat=${lat}&lon=${lon}&distance=430&polar=0.93&feature=way%2F${way}${underground?'&cutaway=1':''}`;}
 const buildingNames:Record<number,string>={1113115280:'Prestige Minsk Square',208745480:"St. Mark's Cathedral",52058543:'Bengaluru General Post Office',372861582:'UB Tower complex',373431282:'Concorde, UB City'};
 const buildingName=(b:{id:number;name?:string})=>buildingNames[b.id]??b.name??'Mapped building';
-const referenceExteriors=new Set([5284317,446900,52032473,52058543,208745480,52059624,1113115280,fatimaBlockId,shantinagarTtmcId,shantinagarBmtcHqId,gopalanArcadeId]);
+const referenceExteriors=new Set([5284317,446900,52032473,52058543,208745480,52059624,1113115280,fatimaBlockId,shantinagarTtmcId,shantinagarBmtcHqId,gopalanArcadeId,royalMeenakshiId]);
 const buildingShowcase=[5284317,446900,3366845,52032473,52058543,372861582,373431282,1124083558];
-const cityBuildingShowcase=[...buildingShowcase,208745480,52059624,1113115280,fatimaBlockId,shantinagarTtmcId,shantinagarBmtcHqId,gopalanArcadeId];
+const cityBuildingShowcase=[...buildingShowcase,208745480,52059624,1113115280,fatimaBlockId,shantinagarTtmcId,shantinagarBmtcHqId,gopalanArcadeId,royalMeenakshiId];
 // Packed-only sources are inspection candidates, never world/collision features.
-const packedInspectionCandidates=[fatimaBlockInspection,shantinagarTtmcInspection,shantinagarBmtcHqInspection,gopalanArcadeInspection];
+const packedInspectionCandidates=[fatimaBlockInspection,shantinagarTtmcInspection,shantinagarBmtcHqInspection,gopalanArcadeInspection,royalMeenakshiInspection];
 const inspectionCandidates=(buildings:Sector['buildings'],city:boolean)=>city?[...buildings,...packedInspectionCandidates.filter(p=>!buildings.some(b=>b.id===p.id&&!b.part))]:buildings;
 function StreetDetails({world,mode,snapshot,close,inspect}:{world:Sector;mode:RideWorldMode;snapshot:CityStreetSnapshot|null;close:()=>void;inspect:(id:number)=>void}){
  const city=mode==='city',scope=streetDetailsScope(world,mode,snapshot);
