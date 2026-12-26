@@ -561,6 +561,9 @@ cityLandmarks.push({id:'shanthala-nagar-marksquare-north',name:'Shanthala Nagar 
 // Public eastbound State Bank Road approach to the civic flag plaza.
 cityLandmarks.push({id:'shanthala-nagar-national-flag-park',name:'Shanthala Nagar · National Flag Park approach',nameKn:'ಶಾಂತಲಾ ನಗರ · ರಾಷ್ಟ್ರಧ್ವಜ ಉದ್ಯಾನ',
  x:666,z:-167,heading:1.61128410396,nodeId:0,wayId:23029705,road:'State Bank Road',clearRun:25});
+// Existing public southbound Lavelle Road approach to Umiya Landmark.
+cityLandmarks.push({id:'shanthala-nagar-umiya-landmark',name:'Shanthala Nagar · Umiya Landmark approach',nameKn:'ಶಾಂತಲಾ ನಗರ · ಉಮಿಯಾ ಲ್ಯಾಂಡ್‌ಮಾರ್ಕ್',
+ x:518,z:-534,heading:2.7093873379,nodeId:0,wayId:46728567,road:'Lavelle Road',clearRun:25});
 // Existing at-grade streets in Guttahalli and the adjoining orchard locality.
 cityLandmarks.push(
  {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',
