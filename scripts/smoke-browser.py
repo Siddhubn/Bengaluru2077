@@ -1057,12 +1057,17 @@ def test_shantinagar_ttmc(browser,base,code,require_3d):
             expect(canvas).to_have_attribute('data-shantinagar-ttmc','true',timeout=TIMEOUT)
         start_pose=pose()
         assert abs(start_pose['x']+210)<2 and abs(start_pose['z']-1806.26)<2 and abs(start_pose['heading']-2.24)<.05,start_pose
-        scope='shanti-nagar-ttmc-b-block'
-        capture=browser.browser_type.name=='chromium' and os.getenv('AREA_CAPTURE_COMPARE')=='1' and os.getenv('AREA_CAPTURE_SCOPE')==scope and os.getenv('RUNNER_TEMP')
+        east_baseline=os.getenv('AREA_SHANTINAGAR_BMTC_EAST_BASELINE')=='1'
+        if baseline or east_baseline:
+            assert canvas.get_attribute('data-shantinagar-bmtc-east') is None
+        else:
+            expect(canvas).to_have_attribute('data-shantinagar-bmtc-east','true',timeout=TIMEOUT)
+        scope=os.getenv('AREA_CAPTURE_SCOPE')
+        capture=browser.browser_type.name=='chromium' and os.getenv('AREA_CAPTURE_COMPARE')=='1' and scope in ('shanti-nagar-ttmc-b-block','shanti-nagar-bmtc-east') and os.getenv('RUNNER_TEMP')
         if capture:
             evidence=Path(os.environ['RUNNER_TEMP'])/'area-evidence'
             evidence.mkdir(exist_ok=True)
-            tag='before' if baseline else 'after'
+            tag='before' if baseline or east_baseline else 'after'
             # Use the existing user-selectable Day environment and a wider
             # desktop viewport so the HUD does not cover the entrance elevation.
             # The exact same settings apply to the base and PR; no camera
@@ -1110,7 +1115,7 @@ def test_shantinagar_ttmc(browser,base,code,require_3d):
             assert math.hypot(end['x']-returned['x'],end['z']-returned['z'])>=25 and end['z']>returned['z'] and end['x']>returned['x'] and end['surface']=='road' and end['crashed']=='false',end
             page.screenshot(path=str(evidence/f'{scope}-{tag}-approach.png'),animations='disabled')
             (evidence/f'{scope}-{tag}-poses.json').write_text(json.dumps({'start':start_pose,'returned':returned,'approach':end},indent=2))
-        print('Shantinagara TTMC B Block: '+('baseline inspection and ride captured' if baseline else 'source-matched exterior rendered; returned to unchanged public BTS Main Road pose'),flush=True)
+        print('Shantinagara TTMC B Block: '+('baseline inspection and ride captured' if baseline or east_baseline else 'source-matched B and east C exteriors rendered; returned to unchanged public BTS Main Road pose'),flush=True)
     finally:
         f.close()
 

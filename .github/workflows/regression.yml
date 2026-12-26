@@ -63,7 +63,7 @@ jobs:
       - run: python scripts/smoke-browser.py --browser ${{ matrix.browser }}
         env:
           AREA_CAPTURE_COMPARE: ${{ (github.head_ref == 'area/sadashivanagar-461539035' || github.head_ref == 'area/ashok-nagar-429921853' || github.head_ref == 'area/shanthala-nagar-459815995' || github.head_ref == 'area/sampangirama-nagar-428464052' || github.head_ref == 'area/vasanth-nagar-461755226' || github.head_ref == 'area/shanti-nagar-428464054') && matrix.browser == 'chromium' && '1' || '0' }}
-          AREA_CAPTURE_SCOPE: ${{ github.head_ref == 'area/shanti-nagar-428464054' && 'shanti-nagar-bmtc-head-office' || github.head_ref == 'area/vasanth-nagar-461755226' && 'vasanth-nagar-mount-carmel-pu-college' || github.head_ref == 'area/sampangirama-nagar-428464052' && 'sampangirama-nagar-woodland' || github.head_ref == 'area/shanthala-nagar-459815995' && 'shanthala-nagar-st-marks-cathedral' || github.head_ref == 'area/ashok-nagar-429921853' && 'ashok-nagar-garuda' || 'sadashivanagar' }}
+          AREA_CAPTURE_SCOPE: ${{ github.head_ref == 'area/shanti-nagar-428464054' && 'shanti-nagar-bmtc-east' || github.head_ref == 'area/vasanth-nagar-461755226' && 'vasanth-nagar-mount-carmel-pu-college' || github.head_ref == 'area/sampangirama-nagar-428464052' && 'sampangirama-nagar-woodland' || github.head_ref == 'area/shanthala-nagar-459815995' && 'shanthala-nagar-st-marks-cathedral' || github.head_ref == 'area/ashok-nagar-429921853' && 'ashok-nagar-garuda' || 'sadashivanagar' }}
       - name: Capture unchanged base skywalk for comparison
         if: matrix.browser == 'chromium' && github.event_name == 'pull_request' && github.head_ref == 'area/sadashivanagar-461539035'
         env:
@@ -147,7 +147,7 @@ jobs:
           PYBASE
           npm run build
           AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=vasanth-nagar-mount-carmel-pu-college AREA_FATIMA_BLOCK_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case fatima-block
-      - name: Capture unchanged base BMTC Head Office C Block for comparison
+      - name: Capture unchanged base BMTC C Block east side for comparison
         if: matrix.browser == 'chromium' && github.event_name == 'pull_request' && github.head_ref == 'area/shanti-nagar-428464054'
         env:
           BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
@@ -156,22 +156,9 @@ jobs:
           git fetch --depth=1 origin "$BASE_COMMIT"
           trap 'git restore --source=HEAD -- src/ride/scene.ts' EXIT
           git restore --source="$BASE_COMMIT" -- src/ride/scene.ts
-          # Equal city-only building camera, original generic source shell.
-          python - <<'PYBASE'
-          from pathlib import Path
-          p = Path('src/ride/scene.ts')
-          s = p.read_text()
-          old = '  if(id===null){lookAtBuilding=null;return true;}'
-          new = old + '''
-            if(city&&id===1455412267){
-             lookAtBuilding={x:-232,z:1836,distance:36,peak:21.7,yaw:2.92,street:true};
-             return true;
-            }'''
-          assert s.count(old)==1
-          p.write_text(s.replace(old,new))
-          PYBASE
+          # Same existing B Block inspection, original C Block east side.
           npm run build
-          AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=shanti-nagar-bmtc-head-office AREA_SHANTINAGAR_BMTC_HQ_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case shantinagar-bmtc-hq
+          AREA_CAPTURE_COMPARE=1 AREA_CAPTURE_SCOPE=shanti-nagar-bmtc-east AREA_SHANTINAGAR_BMTC_EAST_BASELINE=1 python scripts/smoke-browser.py --browser chromium --case shantinagar-ttmc
       - name: Upload area comparison screenshots
         if: matrix.browser == 'chromium' && (github.head_ref == 'area/sadashivanagar-461539035' || github.head_ref == 'area/ashok-nagar-429921853' || github.head_ref == 'area/shanthala-nagar-459815995' || github.head_ref == 'area/sampangirama-nagar-428464052' || github.head_ref == 'area/vasanth-nagar-461755226' || github.head_ref == 'area/shanti-nagar-428464054') && always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
