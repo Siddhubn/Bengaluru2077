@@ -546,6 +546,9 @@ cityLandmarks.push({id:'ashok-nagar-mayo-hall',name:'Ashok Nagar · Mayo Hall ap
 // Existing southbound Brigade Road approach to the EVA Mall frontage.
 cityLandmarks.push({id:'ashok-nagar-eva-mall',name:'Ashok Nagar · EVA Mall approach',nameKn:'ಅಶೋಕ ನಗರ · ಇವಾ ಮಾಲ್',
  x:1351.3,z:-5,heading:-2.97774,nodeId:0,wayId:764406991,road:'Brigade Road',clearRun:25});
+// Permissive mapped one-way courtyard driveway; no pedestrian access changed.
+cityLandmarks.push({id:'ashok-nagar-st-patricks-church',name:"Ashok Nagar · St Patrick's Church court",nameKn:'ಅಶೋಕ ನಗರ · ಸೇಂಟ್ ಪ್ಯಾಟ್ರಿಕ್ ಚರ್ಚ್',
+ x:1233.5,z:141.8,heading:-2.7513573,nodeId:0,wayId:403474595,road:"St Patrick's Church driveway",clearRun:4});
 // Existing at-grade streets in Guttahalli and the adjoining orchard locality.
 cityLandmarks.push(
  {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',
