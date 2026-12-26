@@ -571,6 +571,10 @@ cityLandmarks.push({id:'shanthala-nagar-st-marks-cathedral',name:"Shanthala Naga
 // approach itself is pedestrian-only and is never made a riding surface.
 cityLandmarks.push({id:'sampangirama-nagar-childrens-library',name:"Sampangirama Nagar · Children's Library approach",nameKn:'ಸಂಪಂಗಿರಾಮ ನಗರ · ಮಕ್ಕಳ ಗ್ರಂಥಾಲಯ',
  x:-483.1,z:-445.24,heading:-.305201,nodeId:0,wayId:52057928,road:'Cubbon Park service road',clearRun:12});
+// Existing public northwest-bound Cubbon Road approach. Site access and
+// private lower building drives are not ride surfaces added by this start.
+cityLandmarks.push({id:'vasanth-nagar-prestige-minsk-square',name:'Vasanth Nagar · Prestige Minsk Square approach',nameKn:'ವಸಂತ ನಗರ · ಪ್ರೆಸ್ಟೀಜ್ ಮಿನ್ಸ್ಕ್ ಸ್ಕ್ವೇರ್',
+ x:242.5,z:-1064,heading:-1.236,nodeId:0,wayId:359476587,road:'Cubbon Road',clearRun:25});
 // Existing at-grade streets in Guttahalli and the adjoining orchard locality.
 cityLandmarks.push(
  {id:'guttahalli',name:'Guttahalli · Palace Guttahalli Main Road',nameKn:'ಗುಟ್ಟಹಳ್ಳಿ · ಮುಖ್ಯ ರಸ್ತೆ',

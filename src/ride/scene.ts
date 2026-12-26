@@ -1,3 +1,4 @@
+import {prestigeMinskFacade,prestigeMinskMatches,prestigeMinskPodium} from './prestige-minsk-facade';
 import {cubbonWoodlandTrees,cubbonWoodlandTile,cubbonTreeParts} from './cubbon-woodland';
 import {childrensLibraryMatches,childrensLibraryGeometry} from './childrens-library';
 import {stMarksCathedralPlan,cathedralShellMatches,cathedralPartMatches,cathedralGeometry} from './st-marks-cathedral';
@@ -160,7 +161,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
 
 
  type Tree=RideTree;
- type ExteriorBatch={b:number[],c:number[],styles:number[],mayoHall?:boolean,evaMall?:boolean,stPatrickChurch?:boolean,garudaMall?:boolean,marksquareSouth?:boolean,marksquareNorth?:boolean,umiyaLandmark?:boolean,stMarksCathedral?:boolean,childrensLibrary?:boolean};
+ type ExteriorBatch={b:number[],c:number[],styles:number[],mayoHall?:boolean,evaMall?:boolean,stPatrickChurch?:boolean,garudaMall?:boolean,marksquareSouth?:boolean,marksquareNorth?:boolean,umiyaLandmark?:boolean,stMarksCathedral?:boolean,childrensLibrary?:boolean,prestigeMinskFacades?:number[]};
  const grid=new Map<string,ExteriorBatch&{x:number,z:number,r:number[],rc:number[],m:number[],trees:Tree[],g?:T.Group}>();
  const infrastructure=addStreetInfrastructure(city?{...world,structures:[],signals:[]}:world,heightAt);scene.add(infrastructure.group);
  const life=city?streetLife(city,heightAt):undefined;if(life)scene.add(life.group);
@@ -190,6 +191,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   return [(b.sourceType??'way')+':'+b.id,center] as const;
  }));
  const size=Math.max(160,world.tileSize??200);
+ const minskBaseCells=new Map<number,ReturnType<typeof cell>>();
  let evaMallBaseCell:ReturnType<typeof cell>|undefined,stPatrickChurchBaseCell:ReturnType<typeof cell>|undefined,marksquareSouthBaseCell:ReturnType<typeof cell>|undefined,marksquareNorthBaseCell:ReturnType<typeof cell>|undefined,umiyaLandmarkBaseCell:ReturnType<typeof cell>|undefined,stMarksCathedralBaseCell:ReturnType<typeof cell>|undefined,childrensLibraryBaseCell:ReturnType<typeof cell>|undefined;
  function cell(x:number,z:number){
   const i=Math.floor(x/size),j=Math.floor(z/size),key=i+':'+j;
@@ -303,6 +305,8 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const detailed=buildingRoof(rings,{...b,...dimensions,height:h});
   const eaves=y+(detailed?.eaves??h);
   const push=(p:Point,y0:number,color:T.Color,mode:number)=>{c.b.push(p[0],y0,p[1]);c.c.push(color.r,color.g,color.b);c.styles.push(mode);};
+  const minsk=city&&prestigeMinskMatches(b)?prestigeMinskFacade(b,y):undefined;
+  const minskPodiumWall=b.id===prestigeMinskPodium&&minsk?.positions.length?new T.Color(0x42749a):undefined;
   const mayo=city&&b.id===mayoHallId&&!b.part?mayoHallFacade(b.id,b.sourceType??'way',rings[0],y,eaves):undefined;
   const mayoWall=mayo?.positions.length?new T.Color(mayoHallWall):undefined;
   const eva=evaHeight===undefined?undefined:evaMallFacade(rings[0],y,evaHeight);
@@ -317,8 +321,16 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
    const a=ring[j],d=ring[(j+1)%ring.length],sourced=mayoWall&&ring===rings[0]&&mayo?.edges.has(j);
    const evaFront=evaWall&&ring===rings[0]&&eva?.edge===j;
    const churchFront=churchWall&&ring===rings[0]&&church?.edges.has(j);
-   const color=sourced?mayoWall:evaFront?evaWall:churchFront?churchWall:wall,face=sourced||evaFront||churchFront?0:partFacade;
+   const minskFront=minskPodiumWall&&ring===rings[0]&&minsk?.edges.has(j);
+   const color=sourced?mayoWall:evaFront?evaWall:churchFront?churchWall:minskFront?minskPodiumWall:wall,face=sourced||evaFront||churchFront||minskFront?0:partFacade;
    push(a,floor,color,face);push(a,eaves,color,face);push(d,floor,color,face);push(d,floor,color,face);push(a,eaves,color,face);push(d,eaves,color,face);
+  }
+  if(minsk?.positions.length){
+   for(const v of minsk.positions)c.b.push(v);
+   for(const v of minsk.colors)c.c.push(v);
+   for(let i=0;i<minsk.positions.length/3;i++)c.styles.push(0);
+   if(batch)(batch.prestigeMinskFacades??=[]).push(b.id);
+   else minskBaseCells.set(b.id,cell(...(origin??[ctr[0],ctr[1]])));
   }
   if(mayo?.positions.length){
    // Same buffered building chunk, same disposal and visibility lifecycle.
@@ -951,7 +963,7 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
      heightBasis:b.basis==='tag'?'Sourced':b.basis==='levels'?'Derived':'Estimated',part:b.part,
      roofShape:b.roof,roofHeight:b.roofHeight,wallMaterial:b.material,wallColour:b.colour,rings:b.rings},c.batch);
    }
-   if(c.at===c.features.length){c.m=mesh(c.batch.b,buildings,c.batch.c,c.batch.styles);c.m.userData.mayoHallFacade=c.batch.mayoHall===true;c.m.userData.evaMallFacade=c.batch.evaMall===true;c.m.userData.stPatrickChurchFacade=c.batch.stPatrickChurch===true;c.m.userData.garudaMallFacade=c.batch.garudaMall===true;c.m.userData.marksquareSouthFacade=c.batch.marksquareSouth===true;c.m.userData.marksquareNorthFacade=c.batch.marksquareNorth===true;c.m.userData.umiyaLandmarkFacade=c.batch.umiyaLandmark===true;c.m.userData.stMarksCathedral=c.batch.stMarksCathedral===true;c.m.userData.childrensLibrary=c.batch.childrensLibrary===true;c.batch={b:[],c:[],styles:[]};scene.add(c.m);c.m.visible=d<=range;if(c.m.visible)rendered+=c.features.length;}
+   if(c.at===c.features.length){c.m=mesh(c.batch.b,buildings,c.batch.c,c.batch.styles);c.m.userData.mayoHallFacade=c.batch.mayoHall===true;c.m.userData.evaMallFacade=c.batch.evaMall===true;c.m.userData.stPatrickChurchFacade=c.batch.stPatrickChurch===true;c.m.userData.garudaMallFacade=c.batch.garudaMall===true;c.m.userData.marksquareSouthFacade=c.batch.marksquareSouth===true;c.m.userData.marksquareNorthFacade=c.batch.marksquareNorth===true;c.m.userData.umiyaLandmarkFacade=c.batch.umiyaLandmark===true;c.m.userData.stMarksCathedral=c.batch.stMarksCathedral===true;c.m.userData.childrensLibrary=c.batch.childrensLibrary===true;if(c.batch.prestigeMinskFacades)c.m.userData.prestigeMinskFacades=c.batch.prestigeMinskFacades;c.batch={b:[],c:[],styles:[]};scene.add(c.m);c.m.visible=d<=range;if(c.m.visible)rendered+=c.features.length;}
   }
   if(benchmark&&work){benchmark.sample('buildings.meshBatch',performance.now()-meshStarted);benchmark.count('buildings.meshedFeatures',work);}
   canvas.dataset.mayoHallFacade=String(chunks.some(({c})=>c.m?.visible&&c.m.userData.mayoHallFacade));
@@ -963,6 +975,13 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   canvas.dataset.umiyaLandmarkFacade=String(!!umiyaLandmarkBaseCell?.g?.visible||chunks.some(({c})=>c.m?.visible&&c.m.userData.umiyaLandmarkFacade));
   canvas.dataset.stMarksCathedral=String(!!stMarksCathedralBaseCell?.g?.visible||chunks.some(({c})=>c.m?.visible&&c.m.userData.stMarksCathedral));
   canvas.dataset.childrensLibrary=String(!!childrensLibraryBaseCell?.g?.visible||chunks.some(({c})=>c.m?.visible&&c.m.userData.childrensLibrary));
+  // No extra per-frame landmark collection in distant city districts.
+  if(Math.abs(x-177)<range+150&&Math.abs(z+1166)<range+150){
+   const minskIds=new Set([...minskBaseCells].filter(([,c])=>c.g?.visible).map(([id])=>id));
+   for(const {c} of chunks)if(c.m?.visible&&c.m.userData.prestigeMinskFacades)for(const id of c.m.userData.prestigeMinskFacades)minskIds.add(id);
+   canvas.dataset.prestigeMinskFacades=String(minskIds.size);
+  }else if(canvas.dataset.prestigeMinskFacades!=='0')canvas.dataset.prestigeMinskFacades='0';
+
   if(canvas.dataset.cityBuildings!==String(rendered))canvas.dataset.cityBuildings=String(rendered);
   if(canvas.dataset.cityRoadTiles!==String(district.size))canvas.dataset.cityRoadTiles=String(district.size);
   canvas.dataset.citySpeedHumps=String([...district.keys()].reduce((n,id)=>n+speedHumpsInTile(id).length,0));
@@ -1004,6 +1023,12 @@ export function createScene(canvas:HTMLCanvasElement,world:Sector,heightAt:(x:nu
   const x=(loX+hiX)/2,z=(loZ+hiZ)/2,l=Math.hypot(hiX-loX,hiZ-loZ);
   const yaw=({5284317:.88,52032473:2.23,1124083558:2.19,52058543:1.58,446900:.48,3366845:.60,372861582:1.40,373431282:1.40,208745480:-.72} as Record<number,number>)[id]??1.08;
   const peak=Math.max(...[...footprint,...parts].map(b=>(b.id===gpoId||b.parentId===gpoId?gpoRenderHeights(b):libraryExteriorDimensions(b)).height));
+  if(city&&id===1113115280){
+   // The four mapped volumes share one public-facing visual composition.
+   // Inspect the whole complex from the Cubbon Road side without relocating the rider.
+   lookAtBuilding={x:177,z:-1166,distance:120,peak:59,yaw:.52,street:true};
+   return true;
+  }
   // This long rectangle is entered from its short east end via the mapped
   // pedestrian approach. Keep the ride inspection on that elevation only.
   if(city&&id===52059624){
