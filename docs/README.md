@@ -6,6 +6,7 @@ These notes describe the checked-in application and its source data, including t
 - **[Experiences](experiences/)**: [City Free Ride](experiences/CITY-RIDE.md), [motorcycle physics](experiences/PHYSICS.md), [Buildings](experiences/CITY-BUILDINGS.md), [Digital Twin](experiences/DIGITAL-TWIN.md), [City Signal](experiences/CITY-SIGNAL.md), and the [Hebbal](experiences/HEBBAL-RIDE.md) and [West](experiences/WEST-RIDE.md) ride pilots.
 - **[Data and source provenance](data/)**: [data sources](data/DATA_SOURCES.md), [atlas data and reproduction](data/Map-data.md), [geometry](data/TWIN-GEOMETRY.md), [grade coverage](data/GRADE-COVERAGE.md), [underpass coverage](data/UNDERPASS-COVERAGE.md), and infrastructure/vehicle source notes.
 - **Existing focused field notes:** `docs/` also retains the individual corridor, neighborhood, cockpit, capacity and [game PWA](GAME-PWA.md) references at their existing paths.
+- **[Bengaluru area appearance inventory](areas/README.md)**: ward, locality, road-tile and polygon coverage crosswalk, source provenance, individual GitHub scope issues, and reconstruction acceptance criteria.
 
 ## Static atlas and compatibility
 
