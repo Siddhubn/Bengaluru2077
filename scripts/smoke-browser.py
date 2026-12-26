@@ -2258,9 +2258,41 @@ def test_atlas_keyboard(browser,base,code,require_3d):
         def coords(view):
             return ((float(view['lon'])-77.5946)*scale*math.cos(math.radians(12.9716)),
                     (12.9716-float(view['lat']))*scale)
-        def hold(frame,key,duration=2000):
+        def hold(frame,key,duration):
             frame.locator('#viewport').focus()
-            page.keyboard.down(key);page.wait_for_timeout(duration);page.keyboard.up(key)
+            page.keyboard.down(key)
+            try:
+                page.wait_for_timeout(duration)
+            finally:
+                page.keyboard.up(key)
+        def drive_until(frame,key,start,sign,arrived,within_bounds,chunk=700):
+            # Motion advances on rendered frames (dt is capped), not elapsed
+            # wall-clock time. Re-focus and sample the real shared camera view
+            # after each input pulse; never count a timeout as success.
+            previous=start
+            deadline=time.monotonic()+30
+            for _ in range(16):
+                if time.monotonic()>=deadline:
+                    break
+                hold(frame,key,chunk)
+                current=coords(share(frame))
+                assert sign*(current[1]-previous[1])>=-.12,(key,previous,current)
+                assert abs(current[0]-start[0])<.25,(key,start,current)
+                assert within_bounds(current),(key,start,current)
+                if arrived(current):
+                    return current
+                previous=current
+            raise AssertionError(('camera failed to reach expected position',key,start,previous))
+        def confirm_stop(frame,key,position,within_stop,tolerance):
+            # Continue driving against the obstruction, not merely observe
+            # the first sample near it. Both pulses must remain within bounds.
+            for _ in range(2):
+                hold(frame,key,1000)
+                current=coords(share(frame))
+                assert within_stop(current),(key,position,current)
+                assert abs(current[0]-position[0])<.25,(key,position,current)
+                assert abs(current[1]-position[1])<tolerance,(key,position,current)
+            return current
         # Mapped building way/38757928 in central tile: south bbox edge
         # z=352.3772m. Street camera begins 0.7m outside it, facing north;
         # the target is 5m ahead of the camera, as in real street mode.
@@ -2271,15 +2303,24 @@ def test_atlas_keyboard(browser,base,code,require_3d):
             print('atlas keyboard: explicit WebGL fallback (no 3D pass)',flush=True)
             return
         assert 'WASD or arrow keys' in frame.locator('#camera-help').text_content()
-        start=coords(share(frame));hold(frame,'w');blocked=coords(share(frame))
+        start=coords(share(frame))
+        # The actual street guard admits the outer .25m of the bbox.
+        # Convert the south edge to the shared target (5m ahead), allowing
+        # a capped 45ms/5m/s movement step and six-decimal URL rounding.
+        wall=352.3772-.25-5
+        safe=lambda p:p[1]>=wall-.06
+        at_wall=lambda p:safe(p) and p[1]<=wall+.30
+        blocked=drive_until(frame,'w',start,-1,at_wall,safe)
+        blocked=confirm_stop(frame,'w',blocked,at_wall,.30)
         delta=start[1]-blocked[1]
         assert .1<delta<1.35,(start,blocked,delta)
         assert abs(start[0]-blocked[0])<.25
-        # Back away, then approach the same wall through the arrow alias;
-        # both must end at the same loaded obstruction, not tunnel inside.
-        hold(frame,'s',700);back=coords(share(frame))
-        assert back[1]>blocked[1]+.1
-        hold(frame,'ArrowUp',2800);arrow_blocked=coords(share(frame))
+        # Back beyond the alias comparison tolerance, then approach the same
+        # mapped obstruction. A stationary or partially approaching key
+        # cannot satisfy the comparison by simply starting near the wall.
+        back=drive_until(frame,'s',blocked,1,lambda p:p[1]>blocked[1]+.6,safe,chunk=200)
+        arrow_blocked=drive_until(frame,'ArrowUp',back,-1,at_wall,safe)
+        arrow_blocked=confirm_stop(frame,'ArrowUp',arrow_blocked,at_wall,.30)
         assert abs(arrow_blocked[0]-blocked[0])<.25
         assert abs(arrow_blocked[1]-blocked[1])<.45,(blocked,back,arrow_blocked)
         print('atlas keyboard: W and ArrowUp stop at real mapped way/38757928',flush=True)
@@ -2289,11 +2330,17 @@ def test_atlas_keyboard(browser,base,code,require_3d):
                'polar':math.pi/2,'ty':100,'speed':1}
         frame=open_view(drone);assert frame is not None
         assert 'WASD or arrow keys' in frame.locator('#camera-help').text_content()
-        old=coords(share(frame));hold(frame,'w',700);boundary=coords(share(frame))
-        assert boundary[1]>old[1]+.7 and 26799.5<=boundary[1]<=26800.2,(old,boundary)
-        hold(frame,'s',200);back=coords(share(frame));assert back[1]<boundary[1]-.5
-        hold(frame,'ArrowUp',1000);other=coords(share(frame))
-        assert 26799.5<=other[1]<=26800.2 and abs(boundary[1]-other[1])<.15,(boundary,back,other)
+        old=coords(share(frame))
+        safe=lambda p:p[1]<=26800.2
+        at_boundary=lambda p:26799.5<=p[1]<=26800.2
+        reached_limit=lambda p:26799.94<=p[1]<=26800.06
+        boundary=drive_until(frame,'w',old,1,reached_limit,safe)
+        boundary=confirm_stop(frame,'w',boundary,at_boundary,.15)
+        assert boundary[1]>old[1]+.7 and at_boundary(boundary),(old,boundary)
+        back=drive_until(frame,'s',boundary,-1,lambda p:p[1]<boundary[1]-.5,safe,chunk=200)
+        other=drive_until(frame,'ArrowUp',back,1,reached_limit,safe)
+        other=confirm_stop(frame,'ArrowUp',other,at_boundary,.15)
+        assert at_boundary(other) and abs(boundary[1]-other[1])<.15,(boundary,back,other)
         print('atlas keyboard: W and ArrowUp respect the same drone world limit',flush=True)
         # Stop instantly on leaving the viewport even with an arrow held.
         viewport=frame.locator('#viewport')
